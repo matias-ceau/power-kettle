@@ -9,6 +9,11 @@ constexpr int kPinScl = 7;
 constexpr int kPinImuInt1 = 3;
 constexpr int kPinBattery = 4;  // ADC via 2 x 100 kOhm divider (Vbat / 2)
 constexpr int kPinLed = 8;      // on-board LED, active low
+constexpr int kPinStatusLed = 10;  // indicator LED on the box, active high (1 kOhm in series)
+// Power button: push button to GND, internal pull-up. Must be one of GPIO0..5:
+// only those can wake the C3 from deep sleep.
+constexpr int kPinButton = 5;
+constexpr int kPinBootButton = 9;  // on-board BOOT button: can ask for sleep, cannot wake
 
 constexpr uint32_t kI2cClockHz = 400000;
 constexpr uint8_t kBmi160Addr = 0x68;  // SDO low; 0x69 when SDO high
@@ -26,6 +31,7 @@ constexpr uint32_t kSendMaxAgeMs = 50;       // flush a partial packet after thi
 constexpr int kMaxPacketsPerLoop = 4;
 constexpr uint32_t kStatusPeriodMs = 1000;
 constexpr uint16_t kLowBatteryMv = 3500;
+constexpr uint32_t kButtonHoldMs = 1500;     // hold this long to switch off
 
 // BLE.
 constexpr const char* kDeviceName = "PowerKettle";

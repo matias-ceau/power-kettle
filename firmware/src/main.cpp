@@ -48,6 +48,12 @@ uint32_t last_imu_retry_ms = 0;
 bool status_due = false;
 uint16_t battery_mv = 0;
 
+// Power button: ignored until it has been seen released once after boot, so
+// the press that woke the device is not also counted as a "switch off" hold.
+bool button_armed = false;
+uint32_t button_down_ms = 0;
+bool button_was_down = false;
+
 void IRAM_ATTR on_imu_int1() { imu_irq = true; }
 
 // Runs on the NimBLE host task: only hand the command to the loop.
@@ -192,6 +198,31 @@ void send_status() {
   ble.send_status(buf, sizeof(buf));
 }
 
+// Holding the button for kButtonHoldMs switches the device off. This is the
+// only way it goes to sleep: there is no idle timeout.
+void handle_button(uint32_t now) {
+  bool down = button_pressed();
+  if (!button_armed) {
+    button_armed = !down;
+    return;
+  }
+  if (!down) {
+    button_was_down = false;
+    return;
+  }
+  if (!button_was_down) {
+    button_was_down = true;
+    button_down_ms = now;
+    return;
+  }
+  if (now - button_down_ms < kButtonHoldMs) return;
+  Serial.println("[power] button held: switching off");
+  streaming = false;
+  detachInterrupt(digitalPinToInterrupt(kPinImuInt1));
+  imu.suspend();
+  power_off();
+}
+
 }  // namespace
 
 void setup() {
@@ -217,6 +248,7 @@ void setup() {
 void loop() {
   uint32_t now = millis();
 
+  handle_button(now);
   process_commands();
 
   if (streaming && !ble.connected()) {

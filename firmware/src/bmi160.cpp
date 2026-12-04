@@ -174,6 +174,12 @@ bool Bmi160::configure(uint16_t odr_hz, uint8_t acc_g, uint16_t gyro_dps) {
 
 void Bmi160::flush_fifo() { write_reg(reg::kCmd, cmd::kFifoFlush); }
 
+void Bmi160::suspend() {
+  if (wire_ == nullptr) return;
+  write_reg(reg::kCmd, cmd::kSoftReset);
+  delay(100);
+}
+
 size_t Bmi160::read_frames(pk::Sample* out, size_t max) {
   uint8_t lenbuf[2];
   last_read_lost_data_ = false;

@@ -37,120 +37,163 @@ Inside:
   the bell moves 400 times per second;
 - an **ESP32-C3 SuperMini**, a thumb-sized computer with Bluetooth that reads
   the sensor and sends the numbers to your phone;
-- a **LiPo battery** with a **TP4056** charger board, a **slide switch** and a
-  small **5 V boost** board.
+- a **LiPo battery** with a **TP4056** charger board and a small **5 V boost**
+  board;
+- a **push button** and an **indicator LED** on the box, and a separate
+  **USB-C charge port**.
 
 The box does no analysis. It just sends raw numbers; the phone saves them and
 a Python program analyses them later.
 
-Power in two lines:
+How it behaves:
 
-- **Running:** LiPo, TP4056 (it also cuts the battery off if it gets too
-  empty), slide switch, boost (battery 3.0 to 4.2 V up to a steady 5 V), the
-  C3's **5V** pin. The C3's own regulator turns that into 3.3 V, which also
-  powers the sensor.
-- **Charging:** a USB cable in the **TP4056's** USB-C port, switch OFF. The
-  C3's USB-C is for flashing and the serial log.
+- **On / off:** press the button to wake the device; hold it for 1.5 s to
+  switch it off. "Off" is a deep sleep of the C3. It never goes to sleep by
+  itself: it stays on until you hold the button.
+- **LED:** slow blink = waiting for the phone, solid = connected, fast blink =
+  low battery, dark = off.
+- **Charging:** a USB cable in the **charge port** (the separate USB-C
+  breakout). While the charger is plugged in, two transistors cut the device
+  off, so it cannot run while charging. Unplugging the charger powers it up
+  again, awake: hold the button if you want it off.
+- **Flashing:** a USB cable in the **C3's** own USB-C. It powers the C3 for as
+  long as it is in, and it never charges the battery.
+
+Power path when running: LiPo, TP4056 (it also cuts the battery off if it gets
+too empty), boost (battery 3.0 to 4.2 V up to a steady 5 V), a diode, the C3's
+**5V** pin. The C3's own regulator turns that into 3.3 V, which also powers
+the sensor.
 
 ## 2. Parts and tools
 
-| Part | Notes | Search terms |
-|---|---|---|
-| ESP32-C3 SuperMini | Owned. Bluetooth 5, USB-C (flashing and serial log). Has an onboard 3.3 V regulator fed from its 5V pin. | "ESP32-C3 SuperMini" |
-| BMI160 breakout (purple GY-BMI160) | Owned. The motion sensor. | "GY-BMI160" |
-| 1S LiPo battery, about 300 mAh, e.g. size 402535 | About 3 h of streaming (the soak test measures yours). Mind the plug type (section 5, step 3). | "402535 3.7V 300mAh lipo" |
-| TP4056 USB-C charger **with protection** | The protected version has **two extra small chips next to the TP4056 chip, marked DW01A and 8205A**, and 6 solder pads: IN+, IN− (not used: its USB-C port is the input), **B+, B−** (battery), **OUT+, OUT−** (load). The plain 4-pad one has no over-discharge protection; do not use it. Its USB-C port is the charging port. | "TP4056 type-c 6 pin protection DW01" |
-| **4.7 kΩ resistor** (SMD, same size as the one you are replacing, probably 0805 or 0603) | **Mandatory.** Replaces the TP4056's charge-current resistor so the battery is charged gently (section 5, step 1). | "4.7k ohm resistor SMD 0805" (or 0603) |
-| Small **5 V boost** board | Owned. Battery voltage up to 5 V for the C3's 5V pin. Any small board that starts from 3 V or less and gives at least 200 mA. If you later swap in an adjustable one (XL6009 type), set it to **5.0 V and measure it before connecting the C3**: those can output far more than the C3 survives. | "mini boost 5V 3.7V" |
-| Slide switch | Battery on/off. Small SPDT or SPST slide switch. | "SS12D00 slide switch" or "mini slide switch 3 pin" |
-| 4-LED battery level indicator, **1S** version (optional) | Shows the battery level on the box whenever the switch is ON. Must be the 1S (one cell, 3.7 / 4.2 V) version; many of these boards are set to 1S to 8S by a solder jumper, so check yours is on 1S. | "1S lithium battery capacity indicator 4 LED" |
-| 2 x 100 kΩ resistors | Battery voltage divider (quarter-watt, any 1 % or 5 %). | "100k ohm resistor 1/4W" |
-| 100 Ω resistor, half-watt (test only) | A dummy load to check the boost before it meets the C3 (section 5, step 4). Gets warm; that is normal. | "100 ohm resistor 1/2W" |
-| Pot magnet, 20 to 25 mm, countersunk | Holds the box on the bell. Pull strength matters: about 30 N shear against about 7 N needed. | "pot magnet 25mm countersunk neodymium" |
-| Small ABS project box, about 60 x 40 x 20 mm | No 3D printer needed. | "ABS enclosure 60x40x20" |
-| Two-part epoxy (5 to 30 min type) | For magnet and sensor board. | "epoxy AB 5 minute" |
+Everything in this list is in the `hardware` inventory except the box, magnet
+and epoxy.
+
+| Part | Notes |
+|---|---|
+| ESP32-C3 SuperMini | Bluetooth 5, USB-C (flashing and serial log). Has an onboard 3.3 V regulator fed from its 5V pin. |
+| BMI160 breakout (purple GY-BMI160) | The motion sensor. |
+| LiPo cell, **Creative 520 mAh** (PL-433040, salvaged) | About 5 h of streaming if the cell were new; it is old, so expect less (the soak test measures yours). |
+| TP4056 charger module, 4.2 V 1 A, **with protection** | The protected version has **two extra small chips next to the TP4056 chip, marked DW01A and 8205A**, and 6 solder pads: **IN+, IN−** (charger input), **B+, B−** (battery), **OUT+, OUT−** (load). The plain 4-pad one has no over-discharge protection; do not use it. Its own USB-C socket is **not used**: see the next two rows. |
+| USB-C female breakout, 4 pads (**V, D+, D−, G**) | The charge port. Only V and G are used. |
+| **3 × 22 Ω** resistors, quarter-watt | Wired side by side (in parallel, 7.3 Ω together) between the charge port and the TP4056. They limit the charge current to about 270 mA at most, so the 1 A charger chip does not overload the small cell and its tiny resistor does not have to be changed. |
+| Small **5 V boost** board | Battery voltage up to 5 V for the C3's 5V pin. Any small board that starts from 3 V or less and gives at least 200 mA. If you use an adjustable one (XL6009 type), set it to **5.0 V and measure it before connecting the C3**: those can output far more than the C3 survives. |
+| **IRLZ44N** MOSFET (TO-220) | The switch that cuts the device off while charging. |
+| **2N7000** MOSFET (TO-92) | Tells the IRLZ44N that a charger is plugged in. |
+| **1N5819** diode (1N5817 also works) | Between the boost and the C3, so the C3's USB can take over when its cable is in. |
+| 4 × 100 kΩ, 1 × 10 kΩ, 1 × 1 kΩ resistors | Battery divider (2 × 100 kΩ), transistor circuit (2 × 100 kΩ, 10 kΩ), LED (1 kΩ). |
+| Push button (normally open) | On / off. |
+| LED, 5 mm or 3 mm, any colour | Indicator on the box. |
+| 100 Ω resistor (test only) | A dummy load to check the boost before it meets the C3 (section 5, step 5). It gets hot within seconds; that is normal. |
+| Pot magnet, 20 to 25 mm, countersunk | Holds the box on the bell. Pull strength matters: about 30 N shear against about 7 N needed. |
+| Small ABS project box, about 60 x 40 x 20 mm | No 3D printer needed. The IRLZ44N is bulky; bend its legs so it lies flat. |
+| Two-part epoxy (5 to 30 min type) | For magnet and sensor board. |
 
 Also: thin hookup wire (silicone, 26 to 30 AWG, red, black and a few other
 colours), heat-shrink tubing or Kapton tape, a thin rubber pad or a steel
-washer (see section 9), a **2-pin connector pigtail that matches your
-battery's plug** (strongly recommended, section 5, step 3), and masking tape
-and a marker for labelling the two USB ports.
+washer (see section 9), a **USB-A to USB-C cable** for charging, and masking
+tape and a marker for labelling the two USB ports.
 
-Tools: soldering iron with a fine tip, solder, flux (helps a lot on small
-pads), solder wick, wire cutters and strippers, **multimeter** (resistance,
-continuity beep, DC voltage), tweezers, a USB **data** cable (not a
-charge-only cable) for flashing, and a desktop or laptop with Chrome.
+Tools: soldering iron with a fine tip, solder, flux, solder wick, wire cutters
+and strippers, **multimeter** (resistance, continuity beep, DC voltage, mA),
+tweezers, a USB **data** cable (not a charge-only cable) for flashing, and a
+desktop or laptop with Chrome.
 
-Safety with the LiPo: never short the two wires together, never puncture or
+Safety with the LiPo: never short the two tabs together, never puncture or
 bend the cell, never solder on it while it is connected to anything powered,
-and keep the protected TP4056 in the circuit. If it ever gets hot, swells or
-smells, disconnect it and stop using it.
+and keep the protected TP4056 in the circuit. This cell is old: do the first
+few charges somewhere fireproof while you are around. If it ever gets hot,
+swells or smells, disconnect it and stop using it.
 
 ## 3. Wiring
 
-> **The switch has two positions: "ON" and "OFF / CHARGE / USB".**
-> Any time a USB cable goes in, the switch is in the OFF position. Label the
-> two positions on the box.
+> **Two USB ports, two jobs.**
+> **Charge port** (the breakout): charging only, with a **USB-A to USB-C**
+> cable. The device is off while the charger is in.
+> **C3 port:** flashing and the serial log only. It never charges the battery.
 >
-> **Only the TP4056's USB-C charges the battery.** The C3's USB-C is wired to
-> the boost's output side, so it can power the C3 for flashing but cannot
-> reach the battery.
->
-> Why: while charging, the switch must be OFF so the charger sees the battery
-> as full and stops. With a cable in the C3 and the switch ON, the boost and
-> the computer would both drive the C3's 5V pin. The boost blocks current
-> going backwards, so the battery is safe either way; it is just not something
-> to leave.
+> **Never plug a charger into the TP4056's own USB-C socket.** It would bypass
+> the three 22 Ω resistors and charge the cell at 1 A, about twice what it
+> tolerates. Fill the socket with hot glue or tape it over.
 
 ![Wiring diagram](wiring.svg)
 
 Plain-text version of the same wiring (if the picture does not display, open
-[wiring.svg](wiring.svg) directly):
+[wiring.svg](wiring.svg) directly).
+
+There are **two grounds** in this build. **OUT−** is the battery-side ground.
+**GND** (circuit ground) is everything after the IRLZ44N: the boost's minus
+pads, the C3's GND and whatever hangs on it. The IRLZ44N joins them when the
+device may run and separates them while charging, so never connect GND to
+OUT− or B− directly.
 
 | From | To | Why |
 |---|---|---|
-| LiPo | TP4056 **B+** / **B−** | Battery connects to the charger board's battery pads. **B− is NOT ground.** Only the battery's negative wire goes to B−; the ground of the circuit is **OUT−**. B− is the unprotected battery side: anything else connected to it bypasses the protection chip. |
-| TP4056 **OUT+** | slide switch → boost **IN+** | The switch cuts power to everything after it. |
-| slide switch output (same point as boost **IN+**) | LED gauge **+**; gauge **−** to ground (boost **IN−**) | Optional. It must sit on the battery side of the boost: after the boost it would always see 5 V. Being after the switch, it is off when the device is off. |
-| TP4056 **OUT−** | boost **IN−** | Ground. |
-| boost **OUT+** (5 V) | C3 **5V** | The C3's own regulator makes 3.3 V from it. **Measure the boost output before making this connection** (section 5, step 4). |
-| boost **OUT−** | C3 **GND** | Ground. |
+| LiPo | TP4056 **B+** / **B−** | Battery connects to the charger board's battery pads. Only the battery's negative tab goes to B−. |
+| Charge port **V** | three 22 Ω in parallel → TP4056 **IN+** | Charger power, current-limited by the resistors. |
+| Charge port **G** | TP4056 **IN−** | Charger ground. |
+| Charge port **V** (before the resistors) | 10 kΩ → 2N7000 **gate**; gate → 100 kΩ → **OUT−** | "A charger is plugged in" signal. The 100 kΩ keeps the gate low when nothing is plugged in. |
+| 2N7000 **source** | **OUT−** | |
+| 2N7000 **drain** | IRLZ44N **gate**; gate → 100 kΩ → **OUT+** | No charger: the 100 kΩ holds the IRLZ44N on. Charger in: the 2N7000 pulls the gate to ground and the IRLZ44N opens. |
+| TP4056 **OUT−** | IRLZ44N **source** | Battery-side ground. |
+| IRLZ44N **drain** | boost **IN−** | This is **GND**, the circuit ground. |
+| TP4056 **OUT+** | boost **IN+** | Battery positive, straight through. |
+| boost **OUT+** (5 V) | 1N5819 → C3 **5V** (stripe at the C3 end) | The C3's own regulator makes 3.3 V from it. With the diode, a cable in the C3's USB simply takes over and cannot push current back into the boost. **Measure the boost output before making this connection** (section 5, step 5). |
+| boost **OUT−** | C3 **GND** | Circuit ground. |
 | C3 **3V3** | BMI160 **3V3** | Powers the sensor from the C3's regulator. Use the board's **3V3** pin, not its VIN pin (VIN goes through the breakout's own regulator, which we skip). |
-| C3 **GND** | BMI160 **GND** | Common ground. |
+| C3 **GND** | BMI160 **GND** | Circuit ground. |
 | C3 **GPIO6** | BMI160 **SDA** | I²C data line (the two-wire bus the sensor talks over). |
 | C3 **GPIO7** | BMI160 **SCL** | I²C clock line. Runs at 400 kHz. |
 | C3 **GPIO3** | BMI160 **INT1** | Sensor taps this pin when 20 new samples are ready. |
-| TP4056 **OUT+** (before the switch) → 100 kΩ → C3 **GPIO4** → 100 kΩ → GND | divider, see diagram | Battery voltage sensing. The C3's ADC (analogue-to-digital converter, the part that measures voltage) can only measure about 0 to 2.5 V in the mode the firmware uses, so two equal resistors halve the battery's 3.0 to 4.2 V. The firmware doubles the reading. |
+| TP4056 **OUT+** → 100 kΩ → C3 **GPIO4** → 100 kΩ → **GND** | divider, see diagram | Battery voltage sensing. The C3's ADC (analogue-to-digital converter, the part that measures voltage) can only measure about 0 to 2.5 V in the mode the firmware uses, so two equal resistors halve the battery's 3.0 to 4.2 V. The firmware doubles the reading. |
+| C3 **GPIO5** | push button → **GND** | On / off. The firmware turns on the pin's internal pull-up; no resistor needed. It must be one of GPIO0 to GPIO5: only those can wake the C3 from sleep. |
+| C3 **GPIO10** | 1 kΩ → LED long leg; LED short leg → **GND** | Indicator LED on the box. |
 | BMI160 **CS** | 3V3 (high) | Tells the sensor to use I²C rather than SPI. |
 | BMI160 **SAO** (sometimes labelled SDO) | GND (low) | Selects I²C address 0x68, which is what the firmware expects. |
 
-The TP4056's IN+ / IN− pads stay empty: its USB-C port is the input.
+**Transistor legs.** Hold the part with its flat or printed side facing you
+and the legs pointing down. Left to right:
+
+- **IRLZ44N:** gate, drain, source. The metal tab is also the drain: wrap the
+  tab in Kapton tape so it cannot touch anything.
+- **2N7000:** source, gate, drain.
+
+Check the markings on your parts against a datasheet if they look different.
 
 Pins to leave alone: **GPIO2, GPIO8, GPIO9**. These are "strapping" pins that
 the C3 reads at power-up to decide how to boot, so loads on them can stop it
-starting. GPIO8 is the onboard LED, which the firmware uses for status only.
-GPIO9 is the BOOT button.
+starting. GPIO8 is the onboard LED, which blinks along with the indicator LED.
+GPIO9 is the onboard BOOT button; holding it also switches the device off,
+which is handy on the bench, but it cannot wake it.
 
 Notes:
 
-- The divider taps **OUT+ before the switch**. On a protected TP4056, OUT+ is
-  electrically the same wire as B+ (the battery positive), so the reading is
-  the true battery voltage.
-- The divider draws about 18 µA from the battery all the time, even with the
-  switch off (with the switch off, a few more µA leak into the unpowered C3
-  through GPIO4). That is negligible, but it is why you should not leave the
-  battery for months without charging.
+- **Charging through a USB-C to USB-C cable will probably not work.** A
+  charger with a USB-C socket only switches its power on when it sees two
+  small resistors on the port's CC pins, and a 4-pad breakout does not bring
+  those pins out. A resistor between D+ and D− does not help; leave them
+  empty. A **USB-A to USB-C** cable (from any USB-A charger, power bank or
+  computer) always works. If your breakout happens to have two tiny resistors
+  marked 512 on it, it already has the CC resistors and C-to-C works too.
+- **Charge current.** The TP4056 is set for 1 A, too much for a 520 mAh cell.
+  All of the charge current has to pass through the three 22 Ω resistors, so
+  it cannot exceed (5 V − battery voltage) ÷ 7.3 Ω: about 270 mA with an empty
+  cell, about 150 mA for most of the charge. A full charge takes roughly 4 h.
+  The resistors get warm; keep them off the cell. The charger's LED may
+  flicker while the cell is low (below about 3.6 V): that is the chip running
+  into the limit, and the current stays capped.
+- **Off is a sleep, not a disconnect.** With the device off, the boost still
+  idles and the C3 sleeps, so the battery drains slowly. Section 7 measures
+  how slowly. On top of that the divider and the gate resistor draw about
+  20 µA all the time.
 - **Low battery.** The boost keeps the 5 V steady almost until the battery is
   empty, so the device keeps working well below the point where a LiPo should
   be recharged; the TP4056's protection only cuts it off at about 2.5 V, which
   is hard on the cell. So: when the LED blinks fast or the app says "Low
-  battery" (below 3.5 V), stop and charge. Do not leave the device switched
-  on overnight.
-- **LED gauge (optional).** Its LEDs take a few mA for as long as the switch
-  is ON, which costs a few per cent of the runtime. The level it shows dips a
-  little while the device is running, because the battery voltage sags under
-  load; the app's battery reading and the low-battery warning stay the
-  reference.
+  battery" (below 3.5 V), stop and charge. The device does not switch itself
+  off: if you leave it on, it runs until the protection cuts in.
+- **Both cables in at once** is harmless. The C3 runs from its own cable and
+  the battery charges.
 - The boost switches at high frequency, which can add electrical noise; the
   C3's regulator after it smooths most of that out. Keep the boost at the far
   end of the box from the sensor if you can. The soak test (section 8)
@@ -205,138 +248,132 @@ Steps (board unpowered, nothing connected to it):
 Three principles:
 
 - **Solder the wires onto the TP4056 before the battery goes on.** Once the
-  battery is attached, OUT+ and B+ are always live.
-- **Switch OFF while soldering anything after the switch**, every time, and
-  unplug the battery's connector if you have one.
+  battery is attached, OUT+ and B+ are always live, and there is no switch to
+  turn them off.
+- **Unplug every USB cable before soldering**, and work on one wire at a
+  time, covering each finished joint.
 - Test each stage before the next one hides it. In particular, **the boost's
   output is measured before it ever touches the C3.**
 
-### Step 1: the TP4056 board (mandatory charge-current fix, no battery)
+### Step 1: check the TP4056 board (no battery)
 
 *No battery: nothing is connected to this board yet.*
 
-**Why this matters.** The TP4056 charges at a current set by one small
-resistor ("R_PROG", on the chip's pin 2). The rule of thumb is
-**charge current in mA = 1200 ÷ R in kΩ**. These modules are almost always
-sold with a **1.2 kΩ** resistor, which means **1000 mA**. Your battery holds
-only 300 mAh, so 1000 mA is about 3.3 times its capacity per hour (3.3 C).
-Normal LiPo cells are meant to be charged at 1 C or less (300 mA here). Charging
-at 3.3 C makes the cell hot, wears it out fast and can make it swell or catch
-fire. So before it ever sees the battery, change the resistor to **4.7 kΩ**:
-1200 ÷ 4.7 ≈ **255 mA**, under 1 C.
-
-1. Find the **TP4056 chip**: an 8-pin chip with "TP4056" printed on it.
-   Pin 1 is at the dot or the corner marked on the chip; pin 2 is the next pin
-   along the same side (its name is PROG).
-2. Find the small rectangular resistor connected to **pin 2**, usually
-   right next to the chip. It is typically marked **122** (that code means
-   12 followed by two zeros: 1200 Ω = 1.2 kΩ). Other markings for the same
-   value: 1201, 1.2k. Confirm with the multimeter: measured from pin 2 to
-   the board's ground (the OUT− pad), it should read about 1.2 kΩ.
-   A different value is possible (marked 102 = 1 kΩ, 152 = 1.5 kΩ, 222 =
-   2.2 kΩ...): in that case divide 1200 by what you find to see what current
-   you have, and still replace it with 4.7 kΩ (marked **472**).
-3. Remove that resistor: add fresh solder to both ends, then heat both ends
-   alternately and nudge the resistor off with tweezers (or use solder wick
-   and a hot iron, or a hot-air tool). Clean the pads with flux and wick.
-4. Solder the **4.7 kΩ** resistor (marked 472) in its place. Cool; wipe off
-   flux with alcohol. Check there is no solder bridge to the neighbouring chip
-   pins.
-5. Measure pin 2 to ground again: about **4.7 kΩ**. If you read 1.2 kΩ, you
-   fitted nothing or fitted the wrong part. Fix before going on.
-6. Confirm the board is the **protected** kind: two extra small chips near
-   the TP4056 marked **DW01A** and **8205A**. If you cannot find them, do not
-   use the board.
-7. Two continuity checks (multimeter on the beep setting):
+1. Confirm the board is the **protected** kind: two extra small chips near
+   the TP4056 marked **DW01A** and **8205A**, and six pads. If you cannot find
+   them, do not use the board.
+2. Two continuity checks (multimeter on the beep setting):
    - **B+ to OUT+: beeps.** Same wire.
    - **B− to OUT−: no beep.** The protection chip sits between them; they must
      never be joined.
+3. **Block the board's own USB-C socket** with hot glue or tape. Nothing ever
+   plugs in there.
 
-### Step 2: pre-wire the TP4056 pads (still no battery)
+### Step 2: charge port and pre-wiring (still no battery)
 
 *No battery.* Soldering is easier while the board is dead. Use wires long
 enough to reach where each part will sit in the box.
 
-1. **OUT+**: a red wire (to the switch).
-2. **OUT−**: a black wire (to the boost's IN−).
-3. **OUT+** again: one leg of the first **100 kΩ** divider resistor (or a
-   short wire to it). Cover it with heat-shrink, leaving the other end free.
+1. Twist the legs of the **three 22 Ω** resistors together at each end, so
+   they sit side by side, and solder each end. Measure across the bundle:
+   about **7 Ω**.
+2. Charge port **V** → one end of the bundle; other end → TP4056 **IN+**.
+   Cover the bundle with heat-shrink.
+3. Charge port **G** → TP4056 **IN−**.
+4. A second, thin wire on the charge port's **V** pad (for the 2N7000, step 4).
+   Leave its end free.
+5. **OUT+**: a red wire (to the boost), plus one leg of each of two
+   **100 kΩ** resistors (one for the battery divider, one for the IRLZ44N
+   gate). Cover the joint, leaving the resistors' other ends free.
+6. **OUT−**: two black wires (IRLZ44N source, 2N7000 source) and one leg of a
+   third **100 kΩ** (2N7000 gate).
+7. **Charger check.** Plug a **USB-A to USB-C** cable into the charge port.
+   Measure TP4056 **IN+** to **IN−**: about 5 V. One of the board's LEDs may
+   light. Unplug.
 
 ### Step 3: attach the battery
 
-1. LiPo plugs and TP4056 boards from different sellers are **not always wired
-   the same way round**. A wrong connection can destroy the charger and is a
-   fire risk. Find the battery's red (+) and black (−) wires. With a
-   multimeter on DC volts, red probe on the red wire: you should read about
-   3.3 to 4.2 V with a **positive** sign. A negative sign means the wire
-   colours are swapped (go by the meter, not the colour).
-2. **Preferred, no soldering on a live cell:** a 2-pin connector pigtail that
-   mates with your battery's plug (usually JST-PH 2.0 or JST-SH 1.25; check
-   the plug). With the battery unplugged, solder the pigtail's wires to
-   **B+** and **B−** on the TP4056. Check the pigtail's polarity with the
-   meter against the battery plug: the battery's red pin must meet the
-   pigtail wire going to **B+**. Only then plug the battery in. With a
-   connector, unplug the battery whenever you solder in the later steps.
-3. **If the battery has bare wires** (or its plug does not match and you cut
-   it off): cover the bare end of the **black** wire with Kapton tape, then
-   solder the **red** wire to **B+**. Only then uncover the black wire and
-   solder it to **B−**. Keep the iron tip away from the neighbouring pad: B+
-   and B− are close together, and a short across the cell is dangerous. At no
-   point may the two bare ends touch each other or the board's other pads.
-   From now on the red OUT+ wire and the divider resistor are live: keep their
+1. Find the cell's **+** and **−** tabs. With a multimeter on DC volts, red
+   probe on the tab you think is +: you should read about 3.3 to 4.2 V with a
+   **positive** sign. A negative sign means you have them the wrong way round.
+2. One of the two tabs is aluminium, and ordinary solder does not stick to
+   aluminium. Solder to the **nickel strip** that is still welded onto each
+   tab, never to the bare tab or the cell itself, and be quick: two seconds,
+   then let it cool.
+3. Cover the **−** strip with Kapton tape, then solder a red wire from the
+   **+** strip to **B+**. Only then uncover the − strip and solder a black
+   wire from it to **B−**. Keep the iron tip away from the neighbouring pad:
+   B+ and B− are close together, and a short across the cell is dangerous.
+   From now on the red OUT+ wire and the resistors on it are live: keep their
    free ends taped until you solder them.
 4. Measure between **OUT+** and **OUT−**: the battery voltage (3.3 to
    4.2 V). 0 V here is normal on some protected boards until a charger has
    been connected once.
-5. **Charge test.** Plug a charger into the **TP4056's** USB-C port. One LED
-   should show charging (usually red), turning off or changing to a different
-   colour (usually green or blue) when full. At about 255 mA a flat 300 mAh
-   cell takes roughly 1.5 to 2 hours. Check by touch after a few minutes that
-   the cell and the TP4056 chip are only warm, not hot. If hot, unplug and
-   recheck the 4.7 kΩ resistor. Some USB-C TP4056 boards do not charge from a
-   USB-C to USB-C charger; use a **USB-A to USB-C** cable then.
+5. **Charge test.** Plug the USB-A to USB-C cable into the **charge port**.
+   One LED on the TP4056 should show charging (usually red), changing to
+   another colour (usually green or blue) when full.
+   **Measure the charge current:** multimeter on DC volts across the resistor
+   bundle. The reading divided by 7.3 is the current in amps: expect **0.7 to
+   2 V**, which is about 100 to 270 mA. **Above 2.2 V, unplug and tell me.**
+   After a few minutes the cell must not be warm at all; the resistors and
+   the TP4056 chip may be warm.
 
-### Step 4: switch and boost, then measure (no C3 yet)
+### Step 4: the two transistors
 
-*Switch OFF while soldering; unplug the battery if you have a connector.*
+*USB unplugged.*
 
-1. Solder the slide switch into the red OUT+ wire (use the middle pin and one
-   outer pin of a 3-pin switch). Cover the joints with heat-shrink.
-2. Switch side of the red wire to the **boost IN+**; the black OUT− wire to
-   the **boost IN−**.
-3. If your boost board has voltage jumpers or a trimmer, set it to **5 V**.
-   Optional LED gauge: its **+** to the boost **IN+** pad (the switch side of
-   the red wire), its **−** to the boost **IN−** pad. With the switch ON its
-   LEDs should light.
-4. Solder a wire to **boost OUT+** and a black wire to **boost OUT−**, long
+1. **2N7000.** Source → the black **OUT−** wire. Gate → the free end of the
+   100 kΩ that is on OUT−, and → **10 kΩ** → the thin wire from the charge
+   port's **V**. Drain → a short wire to the IRLZ44N gate.
+2. **IRLZ44N.** Source → the other black **OUT−** wire. Gate → the wire from
+   the 2N7000 drain, and → the free end of one of the 100 kΩ on **OUT+**.
+   Drain → a black wire: this is **GND** from here on.
+3. **Test.** Measure from **OUT+** to the IRLZ44N **drain** wire:
+   - no charger: the **battery voltage**;
+   - charger plugged into the charge port: **near 0 V** (the meter may show
+     a small drifting value; anything under 0.5 V is fine).
+   If the two readings are the same, recheck the transistor legs.
+
+### Step 5: the boost, then measure (no C3 yet)
+
+*USB unplugged. The boost becomes live the moment both of its input wires are
+on, so solder IN+ last.*
+
+1. If your boost board has voltage jumpers or a trimmer, set it to **5 V**.
+2. The IRLZ44N **drain** wire (GND) → boost **IN−**. Then the red **OUT+**
+   wire → boost **IN+**.
+3. Solder a wire to **boost OUT+** and a black wire to **boost OUT−**, long
    enough to reach the C3. Leave their ends **free and apart** for now.
-5. **Measure.** Battery plugged in, switch **ON**: boost OUT+ to OUT−,
-   **4.9 to 5.3 V**.
-6. **Load test.** Hold the **100 Ω** resistor across the boost's OUT+ and
+4. **Measure:** boost OUT+ to OUT−, **4.9 to 5.3 V**.
+5. **Load test.** Hold the **100 Ω** resistor across the boost's OUT+ and
    OUT− wires (it draws about 50 mA, about what the device uses) and measure
-   again: still **4.75 V or more**. It gets warm within a few seconds; that
-   is normal. Remove it.
-7. Switch **OFF**.
+   again: still **4.75 V or more**. It gets hot within a few seconds; that is
+   normal. Remove it.
+6. Plug the charger into the charge port: the boost output drops to **0 V**.
+   Leave the charger in for the next steps: it keeps everything after the
+   IRLZ44N dead while you solder.
 
 **If the boost output is above 5.5 V, stop: do not connect it to the C3.**
 The C3's regulator is rated for about 6 V at most. Tell me the numbers either
 way.
 
-### Step 5: the C3 connections
+### Step 6: the C3 connections
 
-*Switch OFF, battery unplugged if you have a connector.*
+*Charger plugged into the charge port (device side dead).*
 
-1. **Boost OUT+** to the C3 **5V** pad. **Boost OUT−** to a C3 **GND** pad.
-2. The divider: solder the free end of the first 100 kΩ (the one on OUT+) to
-   one end of the second 100 kΩ. Solder the other end of the second resistor
-   to a C3 **GND** pad (or any ground wire). Solder a short wire from the
-   **junction between the two resistors** to **GPIO4**. Cover each bare joint
-   with heat-shrink or Kapton tape so nothing shorts.
-3. **Do not** connect anything to GPIO2, GPIO8 or GPIO9.
+1. **Boost OUT+** → the **1N5819** → C3 **5V** pad, with the diode's
+   **stripe at the C3 end**. **Boost OUT−** → a C3 **GND** pad.
+2. The divider: solder the free end of the remaining 100 kΩ on OUT+ to one
+   end of the fourth 100 kΩ. Solder the other end of that one to a C3 **GND**
+   pad. Solder a short wire from the **junction between the two resistors**
+   to **GPIO4**. Cover each bare joint so nothing shorts.
+3. Push button: one side → **GPIO5**, the other → C3 **GND**.
+4. LED: **GPIO10** → **1 kΩ** → the LED's long leg; short leg → C3 **GND**.
+5. **Do not** connect anything to GPIO2, GPIO8 or GPIO9.
 
-### Step 6: the sensor
+### Step 7: the sensor
 
-*Switch OFF, battery unplugged if you have a connector.*
+*Charger still plugged into the charge port.*
 
 1. Decide on the CS / SAO wires from your section 4 notes.
 2. Solder C3 **3V3** to BMI160 **3V3**, GND to GND, **GPIO6 to SDA**,
@@ -345,15 +382,17 @@ way.
    so.
 4. Check the I²C wires have not swapped: SDA is GPIO6, SCL is GPIO7.
 
-### Step 7: checks before the first power-up
+### Step 8: checks before the first power-up
 
-*Switch OFF, battery unplugged if you have a connector.*
+*Charger still plugged into the charge port.*
 
 1. Multimeter in continuity mode: no solder bridges between neighbouring pads
    (SDA to SCL should not beep). C3 **5V** to **GND** and C3 **3V3** to
    **GND** should not beep (the meter may chirp for an instant as capacitors
    charge; a steady beep is a short).
-2. Visual check: the boost's output goes to the C3's **5V** pad, not 3V3.
+2. Visual check: the boost's output goes through the diode to the C3's **5V**
+   pad, not 3V3, and every ground wire after the IRLZ44N goes to GND, none of
+   them to OUT−.
 
 Then flash the firmware (section 6) and do the power-up checks (section 7)
 with everything still loose on the desk. It is far easier to fix a wire now
@@ -364,31 +403,27 @@ than inside the box.
 "Flashing" means copying the program onto the C3. You only do it once, or
 again when the firmware is updated.
 
-> **RULE: Slide switch OFF while any USB cable is plugged in.**
-
-With the switch off, the C3 runs from the USB cable, which is what you want
-while flashing. It makes no difference whether the battery is attached.
+There is nothing to switch first: plug the cable into the **C3's** USB-C and
+the C3 runs from it, whether the device was on, off or charging.
 
 1. Use **desktop Chrome or Edge** (Safari, Firefox and Android Chrome do not
    work for this). The page needs the firmware to be published first; see
    [section 10](#10-enabling-github-pages-one-time).
-2. **Check the slide switch is OFF.** Then plug the C3 into the computer with
-   a USB **data** cable.
+2. Plug the **C3** into the computer with a USB **data** cable.
 3. Open <https://matias-ceau.github.io/power-kettle/flash.html>.
 4. Click **Install**, pick the C3 in the list that pops up (it often appears
    as "USB JTAG/serial debug unit" or "ESP32-C3"), and confirm. It takes about
    30 s. Wait for "Installation complete".
-5. If the C3 does not show up in the list: unplug it, **hold the BOOT button**
-   (tiny button on the board), plug it back in while holding it, release, then
-   try again.
-6. When done, unplug the cable **before** switching the device on.
+5. If the C3 does not show up in the list: it may be asleep, so press the
+   power button once. If it still does not show, unplug it, **hold the BOOT
+   button** (tiny button on the board), plug it back in while holding it,
+   release, then try again.
 
-**Updating the firmware later:** same thing, switch in the OFF position. The
-C3's port is only needed for this, so it does not have to be reachable from
-outside the box; open the box for the rare update.
+**Updating the firmware later:** same thing. The C3's port is only needed for
+this, so it does not have to be reachable from outside the box; open the box
+for the rare update.
 
-For developers (needs PlatformIO and the repo checked out; the same rule
-applies, switch OFF first):
+For developers (needs PlatformIO and the repo checked out):
 
 ```bash
 cd firmware && pio run -e c3 -t upload
@@ -396,21 +431,21 @@ cd firmware && pio run -e c3 -t upload
 
 ## 7. First power-up checks
 
-The LED has three modes: slow blink 1 Hz = advertising (waiting for a phone),
-solid on = connected, fast blink 5 Hz = **low battery (below 3500 mV)**. Low
-battery **overrides** the other two: if the battery reads below 3500 mV, the
-LED fast-blinks even while connected.
+The indicator LED (and the C3's onboard LED, which does the same) has three
+modes: slow blink 1 Hz = advertising (waiting for a phone), solid on =
+connected, fast blink 5 Hz = **low battery (below 3500 mV)**. Low battery
+**overrides** the other two. Dark = the device is off.
 
-**Part A: C3 on USB (switch OFF).** Right after flashing, cable still in.
+**Part A: C3 on USB.** Right after flashing, cable still in.
 
 1. **Record page connects.** On an Android phone with Bluetooth and location
    switched on, open Chrome and go to
    <https://matias-ceau.github.io/power-kettle/record.html>. Tap **Connect**,
    pick **PowerKettle**.
 2. **Battery mV is plausible**: within about 50 to 100 mV of your multimeter
-   reading at OUT+ to OUT− (the divider reads the battery even with the
-   switch off). Below 3500 mV the LED fast-blinks and the page shows "Low
-   battery": charge first (TP4056 port, switch OFF).
+   reading at OUT+ to OUT−. Below 3500 mV the LED fast-blinks and the page
+   shows "Low battery": charge first (charge port). If a charger is in the
+   charge port at the same time, the reading is not meaningful; unplug it.
 3. **Start recording** and watch the readouts for 10 to 20 seconds with the
    sensor lying still:
    - **Samples** keeps climbing.
@@ -428,28 +463,39 @@ LED fast-blinks even while connected.
    not accept a larger packet size: the recording still works but sends far
    more, smaller packets; try another phone or update Chrome.
 
-**Part B: on battery (USB unplugged).**
+**Part B: on battery (all USB unplugged).**
 
-5. Unplug the cable, then **switch ON**: within a couple of seconds the LED
+5. Unplug the cable. The device keeps running from the battery: the LED
    blinks slowly (or fast, if the battery is below 3500 mV: charge it).
-6. Measure C3 **5V** to **GND**: about **5 V**; C3 **3V3** to **GND**: about
-   **3.3 V**.
+6. Measure C3 **5V** to **GND**: about **4.7 V** (the boost's 5 V minus the
+   diode); C3 **3V3** to **GND**: about **3.3 V**.
 7. Connect with the record page: LED solid, battery reading close to the
    multimeter at OUT+. Do one short recording (Start, wait 20 s, Stop & save),
    then check the file with `python -m powerkettle info FILE.pkraw` (see
    [recording-protocol.md](recording-protocol.md) for how to get it onto a
    computer). You want 1 run, about 400 Hz, 0 gaps.
-8. Switch OFF: the LED goes out.
+8. **Button.** Hold the button for about 1.5 s: the LED goes dark; release.
+   The device is off. Press the button once: within a second the LED blinks
+   again.
+9. **Off current.** Switch the device off with the button. Put the multimeter
+   on its **mA** range in series with the red OUT+ wire to the boost (unsolder
+   one end, or do this before closing the joint). Write the number down: the
+   battery's 520 mAh divided by it is roughly how many hours the device can
+   sit switched off. Under 0.5 mA means a month or more. If it reads several
+   mA, the boost board idles wastefully (often an always-on LED on it): tell
+   me the number.
 
 **Part C: charging.**
 
-9. Switch OFF, plug a charger into the **TP4056's** USB-C port: the charging
-   LED lights up (or shows "full").
+10. Plug the charger into the **charge port**: the indicator LED goes dark
+    (the device is cut off) and the TP4056's charging LED lights. Unplug: the
+    device powers up again and the LED blinks. Hold the button if you want it
+    off.
 
 If the sensor is not found, the serial log shows the problem. Open the serial
 monitor (`pio device monitor -b 115200` or any serial terminal at **115200
-baud** on the C3's USB port, switch OFF). If the BMI160 is not detected it
-prints the chip ID failure and retries every second. See troubleshooting.
+baud** on the C3's USB port). If the BMI160 is not detected it prints the chip
+ID failure and retries every second. See troubleshooting.
 
 ## 8. Soak test (30 minutes)
 
@@ -457,9 +503,10 @@ A soak test checks that nothing falls over during a long recording. It
 catches loose wires, a bad Bluetooth setup, a flaky battery, or a noisy power
 supply.
 
-1. Fully charge the LiPo (TP4056 port, **switch OFF**, until its LED shows
+1. Fully charge the LiPo (charge port, until the TP4056's LED shows
    "full"). Unplug. Put the sensor on the desk, **not moving**.
-2. Switch ON. Put the phone next to it (within 1 m) with the screen on and
+2. The device is on after unplugging (press the button if the LED is dark).
+   Put the phone next to it (within 1 m) with the screen on and
    Chrome in the foreground. Turn off battery saver. The record page keeps the
    screen awake by itself.
 3. On the record page, note the **Battery** reading (mV). Tap **Start
@@ -497,7 +544,7 @@ and repeat.
 
 Also write down the **battery drop** (mV at start minus mV at end). A healthy
 cell should lose only a small amount in 30 minutes (my expectation is a few
-tens of mV, but this is a first measurement, so your number becomes the
+tens of mV, but this cell is old and this is a first measurement, so your number becomes the
 baseline). A drop of 200 mV or more suggests an old cell or extra current
 draw. Keep the numbers; they tell you the real runtime.
 
@@ -543,14 +590,15 @@ Gluing a magnet to the wrong spot is annoying. Test first:
    every session.
 2. Put the C3, charger board, boost and battery in the box, with the boost
    at the **far end from the sensor** if you can. Keep wires short and tidy,
-   and make sure the **slide switch** and the **TP4056's USB-C** (charging)
-   are reachable through cutouts (small holes you make with a hobby knife or
-   rotary tool). Cover bare solder joints and the underside of the boards
-   with Kapton tape so nothing shorts against anything else inside the box.
+   and mount the **push button**, the **indicator LED** and the **charge
+   port** in cutouts (small holes you make with a hobby knife or rotary
+   tool). Cover bare solder joints, the IRLZ44N's metal tab and the underside
+   of the boards with Kapton tape so nothing shorts against anything else
+   inside the box. Keep the three 22 Ω resistors away from the cell.
 3. The C3's USB-C is only used to flash the firmware (once, plus rare
    updates), so it does not need a cutout: open the box when you need it.
-   **Label the switch positions on the outside of the box**: "**ON**" and
-   "**OFF / CHARGE / USB**".
+   **Label the charge port "CHARGE (USB-A cable)"** on the outside of the
+   box.
 
 ### Magnet
 
@@ -589,22 +637,26 @@ one-time setup in the repository settings:
 
 ## 11. Troubleshooting
 
-> **RULE: Slide switch OFF while any USB cable is plugged in.**
-
 | Symptom | Likely cause and fix |
 |---|---|
-| Nothing happens when switched on (USB unplugged), no LED | Battery flat or not connected: check OUT+ to OUT− (0 V on a new board until a charger has been plugged in once). Then follow the chain with the switch ON: boost IN+ (battery voltage), boost OUT+ and C3 5V (about 5 V), C3 3V3 (about 3.3 V). The first place the voltage is missing is the fault. |
-| C3 5V reads well below 4.75 V on battery | Boost not keeping up under load, or a nearly empty battery. |
-| C3 not listed in the flash dialog | Charge-only USB cable. Use another. Or hold BOOT while plugging in. Also check the slide switch is OFF. |
-| LED blinks fast | Low battery: the reading is below 3500 mV. Low battery overrides "solid when connected", so it blinks fast even while connected. Charge the battery (switch OFF, TP4056 port). |
+| Nothing happens when the button is pressed (USB unplugged), no LED | Battery flat or not connected: check OUT+ to OUT− (0 V on a new board until a charger has been plugged in once). Then follow the chain: OUT+ to GND at the boost input (battery voltage; if 0 V the IRLZ44N is open, see the next row), boost OUT+ (about 5 V), C3 5V (about 4.7 V), C3 3V3 (about 3.3 V). The first place the voltage is missing is the fault. If the voltages are all there, check the button really joins GPIO5 to GND when pressed. |
+| Device stays dead with no charger plugged in | The IRLZ44N is not switching on. Its gate (to OUT−) should read the battery voltage with no charger and near 0 V with one. If it reads near 0 V with no charger, the 2N7000's legs are swapped or its gate is missing the 100 kΩ to OUT−. |
+| Device keeps running while the charger is plugged in | The 2N7000 is not switching: check the 10 kΩ from the charge port's V to its gate, and the leg order. |
+| C3 5V reads well below 4.5 V on battery | Boost not keeping up under load, or a nearly empty battery. |
+| C3 not listed in the flash dialog | Charge-only USB cable: use another. Or the device is asleep: press the button. Or hold BOOT while plugging in. |
+| LED blinks fast | Low battery: the reading is below 3500 mV. Low battery overrides "solid when connected", so it blinks fast even while connected. Charge the battery (charge port). |
 | LED blinks slowly, phone cannot find "PowerKettle" | Bluetooth and location off on the phone; another phone is already connected; or you are not using Chrome. |
+| Device switches off by itself | It never does that on purpose. A dark LED without you holding the button means power was lost: a loose wire, an empty battery, or the charger being plugged in. |
+| Battery is flat after the device sat "off" for a while | Off is a sleep: see the off current you measured in section 7. Charge it, and tell me the number if it was more than about 1 mA. |
 | Record page says no Web Bluetooth | Use Chrome on Android (not Firefox, not an in-app browser). |
 | Rate far from 400 Hz, or no samples | Sensor not talking. See next row. |
 | Serial log says chip ID failure (retries every second) | BMI160 not found. Check SDA/SCL are not swapped, 3V3 and GND are connected, **SAO is low** (address 0x68), **CS is high**, and no solder bridges. |
 | Battery mV reads 0 | Divider not connected to OUT+ or GPIO4, or a broken resistor joint. |
 | Battery mV reads about double or half | Check both resistors are really 100 kΩ and the midpoint goes to GPIO4. |
-| Charging LED never goes out, or the cell or TP4056 chip gets hot | Unplug. Check the 4.7 kΩ charge-current resistor was really fitted (pin 2 to ground reads about 4.7 kΩ), and that the switch was OFF while charging (with it ON, the charger never sees the battery as full). |
-| Charger does nothing with a USB-C to USB-C cable | The board may lack the CC resistors on its USB-C port. Use a USB-A to USB-C cable. |
+| Charger does nothing | A USB-C to USB-C cable: the 4-pad breakout cannot ask a USB-C charger for power. Use a USB-A to USB-C cable. |
+| TP4056's LED flickers while charging | Normal with a low cell (below about 3.6 V): the chip is running into the 22 Ω limit. It steadies as the cell fills. |
+| The cell gets warm while charging, or the voltage across the resistor bundle is above 2.2 V | Unplug. Check the charger is in the charge port and not in the TP4056's own socket, and that the bundle measures about 7 Ω. |
+| Charging LED never shows "full" | The cell is old and may take a long time to finish. If it has not finished after 6 h, unplug and tell me. |
 | Soak test noise well above the expected values | Switching noise from the boost: move it away from the sensor, add a 10 µF capacitor across the BMI160's 3V3 and GND, or check for a loose ground wire. |
 | Gaps in a recording | Phone too far, Chrome in the background, battery saver on. |
 | Device resets or disconnects when moved | Loose wire or solder joint. Strain-relieve the wires. |

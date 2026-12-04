@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1070 800" width="1070" height="800" role="img" aria-labelledby="t d" font-family="Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 880" width="1180" height="880" role="img" aria-labelledby="t d" font-family="Helvetica, Arial, sans-serif">
   <title id="t">Power Kettle wiring diagram</title>
-  <desc id="d">LiPo to TP4056 B+ and B-; B- is not ground. TP4056 OUT+ through the slide switch to the 5 V boost input; boost 5 V output to the ESP32-C3 5V pin, whose onboard regulator makes 3.3 V. OUT-, the boost minus pads, C3 GND and BMI160 GND are ground. C3 3V3, GND, GPIO6 SDA, GPIO7 SCL and GPIO3 INT1 go to the BMI160. Battery divider from OUT+ before the switch through two 100 kilohm resistors to GPIO4 and ground. BMI160 CS tied high and SAO tied low. Charging through the TP4056 USB-C port. Rule: slide switch off while any USB cable is plugged in.</desc>
+  <desc id="d">LiPo to TP4056 B+ and B-; B- is not ground. Charging comes in through a separate USB-C breakout: V through three 22 ohm resistors in parallel to TP4056 IN+, G to IN-; the TP4056's own socket is not used. TP4056 OUT+ goes straight to the 5 V boost input. TP4056 OUT- goes to the source of an IRLZ44N MOSFET whose drain is the circuit ground (boost minus pads, C3 GND, BMI160 GND). The IRLZ44N gate is pulled up to OUT+ through 100 kilohm and pulled down by a 2N7000 whose gate senses the charge port's V through 10 kilohm, with 100 kilohm to OUT-: with a charger plugged in the device is cut off. Boost 5 V output through a 1N5819 diode to the ESP32-C3 5V pin. C3 3V3, GND, GPIO6 SDA, GPIO7 SCL and GPIO3 INT1 go to the BMI160. Battery divider from OUT+ through two 100 kilohm resistors to GPIO4 and ground. Push button from GPIO5 to ground. Indicator LED from GPIO10 through 1 kilohm to ground. BMI160 CS tied high and SAO tied low.</desc>
   <style>
     .bg { fill: #fbfaf6; stroke: #333; stroke-width: 1; }
     .box { fill: #eef1f6; stroke: #222; stroke-width: 2; }
@@ -27,142 +27,192 @@
     .dot { fill: #111; }
   </style>
 
-  <rect class="bg" x="0.5" y="0.5" width="1069" height="799" rx="6"/>
-  <text class="ttl" x="20" y="26">Power Kettle wiring (red = battery, orange = 5 V, pink = 3.3 V, black = ground, teal = battery B&#8722; only)</text>
+  <rect class="bg" x="0.5" y="0.5" width="1179" height="879" rx="6"/>
+  <text class="ttl" x="20" y="26">Power Kettle wiring (red = battery +, orange = 5 V, pink = 3.3 V, black = ground, teal = battery &#8722; side)</text>
 
   <!-- LiPo -->
   <rect class="box" x="30" y="60" width="120" height="80" rx="6"/>
   <text class="ttl" x="45" y="92">LiPo</text>
-  <text class="sub" x="45" y="110">1S ~300 mAh</text>
+  <text class="sub" x="45" y="110">1S 520 mAh</text>
   <text class="pin" x="138" y="86" text-anchor="end">+</text>
   <text class="pin" x="138" y="126" text-anchor="end">&#8722;</text>
 
   <!-- TP4056 -->
   <rect class="box" x="200" y="40" width="170" height="230" rx="6"/>
   <text class="ttl" x="285" y="66" text-anchor="middle">TP4056</text>
-  <text class="sub" x="285" y="160" text-anchor="middle">protected (DW01A + 8205A)</text>
-  <text class="sub" x="285" y="176" text-anchor="middle">R_PROG = 4.7 k&#937;</text>
-  <text class="sub" x="285" y="200" text-anchor="middle">USB-C = CHARGE</text>
-  <text class="sub" x="285" y="216" text-anchor="middle">(switch OFF)</text>
-  <text class="sub" x="285" y="252" text-anchor="middle">IN+ / IN&#8722; unused</text>
+  <text class="sub" x="285" y="156" text-anchor="middle">protected (DW01A + 8205A)</text>
+  <text class="sub" x="285" y="186" text-anchor="middle">its own USB-C socket:</text>
+  <text class="sub" x="285" y="202" text-anchor="middle">NOT USED (block it)</text>
   <text class="pin" x="208" y="86">B+</text>
   <text class="pin" x="208" y="126">B&#8722;</text>
   <text class="pin" x="362" y="86" text-anchor="end">OUT+</text>
   <text class="pin" x="362" y="126" text-anchor="end">OUT&#8722;</text>
+  <text class="pin" x="240" y="260" text-anchor="middle">IN+</text>
+  <text class="pin" x="320" y="260" text-anchor="middle">IN&#8722;</text>
 
-  <!-- LiPo to TP4056: + red, B- teal (NOT ground) -->
   <path class="w pos" d="M150 82 H200"/>
   <path class="w bm" d="M150 122 H200"/>
 
-  <!-- OUT+ to switch to boost -->
-  <path class="w pos" d="M370 82 H420"/>
-  <rect class="part" x="420" y="66" width="70" height="32" rx="6"/>
-  <text class="sub" x="455" y="86" text-anchor="middle">switch</text>
-  <path class="w pos" d="M490 82 H530"/>
+  <!-- Charge port: USB-C breakout -->
+  <rect class="box" x="30" y="330" width="130" height="100" rx="6"/>
+  <text class="ttl" x="42" y="356">USB-C</text>
+  <text class="sub" x="42" y="392">breakout =</text>
+  <text class="sub" x="42" y="408">CHARGE port</text>
+  <text class="pin" x="152" y="374" text-anchor="end">V</text>
+  <text class="pin" x="152" y="414" text-anchor="end">G</text>
 
-  <!-- Optional 4-LED battery gauge, across the battery line after the switch (before the boost) -->
-  <circle class="dot" cx="500" cy="82" r="5"/>
-  <path class="w pos" d="M500 82 V116 a6 6 0 0 1 0 12 V165"/>
-  <circle class="dot" cx="520" cy="122" r="5"/>
-  <path class="w gnd" d="M520 122 V165"/>
-  <rect class="part" x="470" y="165" width="100" height="50" rx="6"/>
-  <text class="pin" x="496" y="180" text-anchor="middle">+</text>
-  <text class="pin" x="524" y="180" text-anchor="middle">&#8722;</text>
-  <text class="sub" x="520" y="197" text-anchor="middle">4-LED gauge</text>
-  <text class="sub" x="520" y="210" text-anchor="middle">(1S, optional)</text>
+  <!-- V -> 3 x 22 ohm -> IN+ -->
+  <path class="w v5" d="M160 370 H190 V345 H240 V330"/>
+  <rect class="part" x="225" y="285" width="30" height="45" rx="3"/>
+  <path class="w v5" d="M240 285 V270"/>
+  <text class="lbl" x="150" y="304">3 &#215; 22 &#937;</text>
+  <text class="sub" x="150" y="320">in parallel</text>
+  <!-- G -> IN- (hops over the charger-sense wire) -->
+  <path class="w bm" d="M160 410 H320 V376 a6 6 0 0 0 0 -12 V270"/>
 
-  <!-- OUT- to boost IN-, with a hop over the divider wire (no connection there) -->
-  <path class="w gnd" d="M370 122 H386 a6 6 0 0 1 12 0 H530"/>
+  <!-- Charger sense: V -> 10 k -> 2N7000 gate, 100 k to OUT- -->
+  <circle class="dot" cx="190" cy="370" r="5"/>
+  <path class="w v5" d="M190 370 H338"/>
+  <rect class="part" x="338" y="358" width="44" height="24" rx="3"/>
+  <text class="lbl" x="360" y="350" text-anchor="middle">10 k&#937;</text>
+  <path class="w v5" d="M382 370 H410"/>
+  <circle class="dot" cx="396" cy="370" r="5"/>
+  <path class="w v5" d="M396 370 V410"/>
+  <rect class="part" x="384" y="410" width="24" height="46" rx="3"/>
+  <text class="lbl" x="378" y="438" text-anchor="end">100 k&#937;</text>
+  <path class="w bm" d="M396 456 V480 H470 V400"/>
+  <text class="lbl" x="433" y="498" text-anchor="middle">to OUT&#8722;</text>
+
+  <!-- 2N7000 -->
+  <rect class="reg" x="410" y="340" width="90" height="60" rx="6"/>
+  <text class="pin" x="440" y="357" text-anchor="middle">D</text>
+  <text class="pin" x="418" y="374">G</text>
+  <text class="pin" x="470" y="394" text-anchor="middle">S</text>
+  <text class="sub" x="494" y="364" text-anchor="end">2N7000</text>
+
+  <!-- OUT+ straight to the boost -->
+  <path class="w pos" d="M370 82 H640"/>
+
+  <!-- Gate pull-up: OUT+ -> 100 k -> IRLZ44N gate / 2N7000 drain -->
+  <circle class="dot" cx="440" cy="82" r="5"/>
+  <path class="w pos" d="M440 82 V116 a6 6 0 0 1 0 12 V150"/>
+  <rect class="part" x="428" y="150" width="24" height="46" rx="3"/>
+  <text class="lbl" x="422" y="178" text-anchor="end">100 k&#937;</text>
+  <path class="w mid" d="M440 196 V340"/>
+  <circle class="dot" cx="440" cy="255" r="5"/>
+  <path class="w mid" d="M440 255 H490"/>
+
+  <!-- IRLZ44N in the ground line -->
+  <rect class="reg" x="490" y="230" width="100" height="60" rx="6"/>
+  <text class="pin" x="510" y="247" text-anchor="middle">S</text>
+  <text class="pin" x="570" y="247" text-anchor="middle">D</text>
+  <text class="pin" x="498" y="270">G</text>
+  <text class="sub" x="548" y="280" text-anchor="middle">IRLZ44N</text>
+  <path class="w bm" d="M370 122 H510 V230"/>
+  <path class="w gnd" d="M570 230 V122 H640"/>
 
   <!-- Boost -->
-  <rect class="reg" x="530" y="40" width="130" height="110" rx="6"/>
-  <text class="ttl" x="595" y="66" text-anchor="middle">Boost</text>
-  <text class="sub" x="595" y="106" text-anchor="middle">set to 5 V</text>
-  <text class="pin" x="538" y="86">IN+</text>
-  <text class="pin" x="538" y="126">IN&#8722;</text>
-  <text class="pin" x="652" y="86" text-anchor="end">OUT+</text>
-  <text class="pin" x="652" y="126" text-anchor="end">OUT&#8722;</text>
+  <rect class="reg" x="640" y="40" width="130" height="110" rx="6"/>
+  <text class="ttl" x="705" y="66" text-anchor="middle">Boost</text>
+  <text class="sub" x="705" y="106" text-anchor="middle">set to 5 V</text>
+  <text class="pin" x="648" y="86">IN+</text>
+  <text class="pin" x="648" y="126">IN&#8722;</text>
+  <text class="pin" x="762" y="86" text-anchor="end">OUT+</text>
+  <text class="pin" x="762" y="126" text-anchor="end">OUT&#8722;</text>
 
-  <!-- Boost 5 V and ground down to the C3's top pins -->
-  <path class="w v5" d="M660 82 H730 V300"/>
-  <path class="w gnd" d="M660 122 H690 V300"/>
-  <text class="sub" x="738" y="200">5 V</text>
+  <!-- Boost 5 V through the diode, and ground, down to the C3 -->
+  <path class="w v5" d="M770 82 H860 V150"/>
+  <rect class="part" x="845" y="150" width="30" height="50" rx="3"/>
+  <path class="w gnd" d="M845 192 H875"/>
+  <text class="lbl" x="884" y="172">1N5819</text>
+  <text class="sub" x="884" y="188">stripe towards the C3</text>
+  <path class="w v5" d="M860 200 V340"/>
+  <path class="w gnd" d="M770 122 H800 V340"/>
 
   <!-- ESP32-C3 -->
-  <rect class="box" x="580" y="300" width="200" height="260" rx="6"/>
-  <text class="ttl" x="680" y="384" text-anchor="middle">ESP32-C3</text>
-  <text class="sub" x="680" y="400" text-anchor="middle">SuperMini</text>
-  <text class="sub" x="655" y="474" text-anchor="middle">USB-C: flashing only</text>
-  <text class="sub" x="655" y="488" text-anchor="middle">(switch OFF first)</text>
-  <text class="pin" x="588" y="444">GPIO4</text>
-  <text class="pin" x="772" y="344" text-anchor="end">3V3</text>
-  <text class="pin" x="772" y="384" text-anchor="end">GND</text>
-  <text class="pin" x="772" y="424" text-anchor="end">GPIO6</text>
-  <text class="pin" x="772" y="464" text-anchor="end">GPIO7</text>
-  <text class="pin" x="772" y="504" text-anchor="end">GPIO3</text>
-  <text class="pin" x="690" y="318" text-anchor="middle">GND</text>
-  <text class="pin" x="730" y="318" text-anchor="middle">5V</text>
+  <rect class="box" x="700" y="340" width="210" height="270" rx="6"/>
+  <text class="ttl" x="805" y="444" text-anchor="middle">ESP32-C3</text>
+  <text class="sub" x="805" y="596" text-anchor="middle">SuperMini</text>
+  <text class="pin" x="708" y="404">GPIO4</text>
+  <text class="pin" x="708" y="534">GPIO5</text>
+  <text class="pin" x="708" y="584">GPIO10</text>
+  <text class="pin" x="902" y="384" text-anchor="end">3V3</text>
+  <text class="pin" x="902" y="424" text-anchor="end">GND</text>
+  <text class="pin" x="902" y="464" text-anchor="end">GPIO6</text>
+  <text class="pin" x="902" y="504" text-anchor="end">GPIO7</text>
+  <text class="pin" x="902" y="544" text-anchor="end">GPIO3</text>
+  <text class="pin" x="800" y="358" text-anchor="middle">GND</text>
+  <text class="pin" x="860" y="358" text-anchor="middle">5V</text>
 
   <!-- BMI160 -->
-  <rect class="box" x="900" y="300" width="140" height="320" rx="6"/>
-  <text class="ttl" x="970" y="606" text-anchor="middle">BMI160</text>
-  <text class="pin" x="908" y="344">3V3</text>
-  <text class="pin" x="908" y="384">GND</text>
-  <text class="pin" x="908" y="424">SDA</text>
-  <text class="pin" x="908" y="464">SCL</text>
-  <text class="pin" x="908" y="504">INT1</text>
-  <text class="pin" x="908" y="544">CS</text>
-  <text class="pin" x="908" y="584">SAO</text>
+  <rect class="box" x="1020" y="340" width="140" height="320" rx="6"/>
+  <text class="ttl" x="1090" y="646" text-anchor="middle">BMI160</text>
+  <text class="pin" x="1028" y="384">3V3</text>
+  <text class="pin" x="1028" y="424">GND</text>
+  <text class="pin" x="1028" y="464">SDA</text>
+  <text class="pin" x="1028" y="504">SCL</text>
+  <text class="pin" x="1028" y="544">INT1</text>
+  <text class="pin" x="1028" y="584">CS</text>
+  <text class="pin" x="1028" y="624">SAO</text>
+  <path class="w v33" d="M910 380 H1020"/>
+  <path class="w gnd" d="M910 420 H1020"/>
+  <path class="w sda" d="M910 460 H1020"/>
+  <path class="w scl" d="M910 500 H1020"/>
+  <path class="w int" d="M910 540 H1020"/>
+  <text class="sub" x="965" y="454" text-anchor="middle">I&#178;C data</text>
+  <text class="sub" x="965" y="494" text-anchor="middle">I&#178;C clock</text>
+  <text class="sub" x="965" y="534" text-anchor="middle">FIFO ready</text>
+  <path class="w v33" d="M1020 580 H990"/>
+  <text class="sub" x="986" y="584" text-anchor="end">tie to 3V3</text>
+  <path class="w gnd" d="M1020 620 H990"/>
+  <text class="sub" x="986" y="624" text-anchor="end">tie to GND</text>
 
-  <!-- C3 to BMI160 -->
-  <path class="w v33" d="M780 340 H900"/>
-  <path class="w gnd" d="M780 380 H900"/>
-  <path class="w sda" d="M780 420 H900"/>
-  <path class="w scl" d="M780 460 H900"/>
-  <path class="w int" d="M780 500 H900"/>
-  <text class="sub" x="815" y="414" text-anchor="middle">I&#178;C data</text>
-  <text class="sub" x="815" y="454" text-anchor="middle">I&#178;C clock</text>
-  <text class="sub" x="815" y="494" text-anchor="middle">FIFO ready</text>
+  <!-- Battery divider on OUT+ -->
+  <circle class="dot" cx="610" cy="82" r="5"/>
+  <path class="w pos" d="M610 82 V116 a6 6 0 0 1 0 12 V170"/>
+  <rect class="part" x="595" y="170" width="30" height="60" rx="3"/>
+  <text class="lbl" x="632" y="205">100 k&#937;</text>
+  <path class="w mid" d="M610 230 V420"/>
+  <circle class="dot" cx="610" cy="400" r="5"/>
+  <path class="w mid" d="M610 400 H700"/>
+  <text class="sub" x="655" y="392" text-anchor="middle">half battery</text>
+  <rect class="part" x="595" y="420" width="30" height="46" rx="3"/>
+  <text class="lbl" x="588" y="448" text-anchor="end">100 k&#937;</text>
+  <path class="w gnd" d="M610 466 V480"/>
+  <path class="w gnd" d="M590 480 H630"/><path class="w gnd" d="M598 490 H622"/><path class="w gnd" d="M606 500 H614"/>
 
-  <!-- CS tied high, SAO tied low -->
-  <path class="w v33" d="M900 540 H870"/>
-  <text class="sub" x="866" y="544" text-anchor="end">tie to 3V3</text>
-  <path class="w gnd" d="M900 580 H870"/>
-  <text class="sub" x="866" y="584" text-anchor="end">tie to GND</text>
-
-  <!-- Battery divider, tapped on OUT+ before the switch -->
-  <circle class="dot" cx="392" cy="82" r="5"/>
-  <path class="w pos" d="M392 82 V170"/>
-  <rect class="part" x="377" y="170" width="30" height="60" rx="3"/>
-  <text class="lbl" x="414" y="205">100 k&#937;</text>
-  <text class="sub" x="414" y="256">divider taps OUT+</text>
-  <text class="sub" x="414" y="270">(before the switch)</text>
-  <path class="w mid" d="M392 230 V470"/>
-  <circle class="dot" cx="392" cy="440" r="5"/>
-  <path class="w mid" d="M392 440 H580"/>
-  <text class="lbl" x="486" y="432" text-anchor="middle">half the battery voltage</text>
-  <rect class="part" x="377" y="470" width="30" height="50" rx="3"/>
-  <text class="lbl" x="414" y="500">100 k&#937;</text>
-  <path class="w gnd" d="M392 520 V545"/>
-  <path class="w gnd" d="M372 545 H412"/>
-  <path class="w gnd" d="M380 555 H404"/>
-  <path class="w gnd" d="M388 565 H396"/>
-  <text class="lbl" x="414" y="560">GND</text>
+  <!-- Push button and indicator LED -->
+  <path class="w int" d="M700 530 H650"/>
+  <rect class="part" x="570" y="518" width="80" height="24" rx="6"/>
+  <text class="sub" x="610" y="534" text-anchor="middle">push button</text>
+  <path class="w gnd" d="M570 530 H540"/>
+  <path class="w scl" d="M700 580 H672"/>
+  <rect class="part" x="628" y="568" width="44" height="24" rx="3"/>
+  <text class="sub" x="650" y="584" text-anchor="middle">1 k&#937;</text>
+  <path class="w scl" d="M628 580 H610"/>
+  <rect class="part" x="566" y="568" width="44" height="24" rx="6"/>
+  <text class="sub" x="588" y="584" text-anchor="middle">LED</text>
+  <path class="w gnd" d="M566 580 H540"/>
+  <path class="w gnd" d="M540 530 V620"/>
+  <path class="w gnd" d="M520 620 H560"/><path class="w gnd" d="M528 630 H552"/><path class="w gnd" d="M536 640 H544"/><text class="lbl" x="490" y="634">GND</text>
 
   <!-- B- warning -->
-  <rect class="warn" x="30" y="170" width="150" height="96" rx="6"/>
-  <text class="wt" x="40" y="190">B&#8722; is NOT ground.</text>
-  <text class="note" x="40" y="208">Only the battery</text>
-  <text class="note" x="40" y="224">connects to B&#8722;.</text>
-  <text class="note" x="40" y="246">Ground = OUT&#8722;.</text>
+  <rect class="warn" x="30" y="170" width="150" height="112" rx="6"/>
+  <text class="wt" x="40" y="190">Two grounds.</text>
+  <text class="note" x="40" y="208">Teal = battery side</text>
+  <text class="note" x="40" y="224">(B&#8722;, IN&#8722;, OUT&#8722;).</text>
+  <text class="note" x="40" y="246">Black = circuit GND,</text>
+  <text class="note" x="40" y="262">after the IRLZ44N.</text>
 
   <!-- Notes -->
-  <text class="note" x="30" y="672">Measure the boost output (4.9 to 5.3 V, never above 5.5 V) BEFORE wiring it to the C3. It goes to the C3's 5V pin, not 3V3.</text>
-  <text class="note" x="30" y="690">Ground: TP4056 OUT&#8722;, boost &#8722; pads, C3 GND, BMI160 GND. Black wire hop = no connection.</text>
-  <text class="note" x="30" y="708">The C3's own regulator makes the 3.3 V. The BMI160 is fed from the C3's 3V3 pin, not its VIN pin.</text>
-  <text class="note" x="30" y="726">Do not use GPIO2, GPIO8 or GPIO9. Check the CS / SAO labels on your board's silkscreen.</text>
+  <text class="note" x="30" y="700">Charger plugged in: the 2N7000 pulls the IRLZ44N gate low, the ground line opens and the device is off. Unplugged: it is on again.</text>
+  <text class="note" x="30" y="718">Circuit GND (black): IRLZ44N drain, boost &#8722; pads, C3 GND, BMI160 GND, divider, button, LED. Never join it to OUT&#8722; or B&#8722; directly.</text>
+  <text class="note" x="30" y="736">Measure the boost output (4.9 to 5.3 V, never above 5.5 V) BEFORE wiring it to the C3. It goes through the diode to the C3's 5V pin, not 3V3.</text>
+  <text class="note" x="30" y="754">Transistor legs, flat or printed side facing you, legs down, left to right: IRLZ44N = G, D, S. 2N7000 = S, G, D. LED: long leg to the 1 k&#937;.</text>
+  <text class="note" x="30" y="772">The BMI160 is fed from the C3's 3V3 pin, not its VIN pin. Do not use GPIO2, GPIO8 or GPIO9. A wire hop = no connection.</text>
 
   <!-- Rule -->
-  <rect class="rule" x="20" y="752" width="1030" height="32" rx="6"/>
-  <text class="wt" x="535" y="773" text-anchor="middle">Charging: TP4056's USB-C only (the C3's USB-C cannot charge the battery; it is for flashing). Switch OFF for either cable.</text>
+  <rect class="rule" x="20" y="800" width="1140" height="56" rx="6"/>
+  <text class="wt" x="590" y="822" text-anchor="middle">Charge through the breakout only, with a USB-A to USB-C cable. The C3's USB-C is for flashing; it never charges the battery.</text>
+  <text class="wt" x="590" y="842" text-anchor="middle">On / off: press the button to wake, hold it 1.5 s to switch off. The LED is dark when the device is off.</text>
 </svg>
