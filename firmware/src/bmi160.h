@@ -26,6 +26,11 @@ class Bmi160 {
 
   void flush_fifo();
 
+  // Puts accel and gyro back in suspend (a few uA) by soft-resetting the chip.
+  // The sensor stays powered while the C3 sleeps, so call this before sleep.
+  // begin() is needed again afterwards.
+  void suspend();
+
   // Reads up to `max` complete frames from the FIFO (oldest first) into `out`
   // as {ax, ay, az, gx, gy, gz}. Pass max >= kMaxFifoFrames to drain it, so
   // that last_read_time_us() refers to the newest sample read.

@@ -56,29 +56,41 @@ can be re-analysed when the algorithms improve.
 
 | Part | Notes |
 |---|---|
-| ESP32-C3 SuperMini | Owned. BLE 5, USB-C (flashing, serial log). Powered on its 5V pin from the boost; its onboard LDO makes 3.3 V. |
+| ESP32-C3 SuperMini | Owned. BLE 5, USB-C (flashing, serial log). Powered on its 5V pin from the boost through a Schottky; its onboard LDO makes 3.3 V. |
 | BMI160 breakout (purple GY-BMI160) | Owned. ±16 g accel, ±2000 °/s gyro, 1 KB FIFO. Chosen over the MPU-9250 board: smaller, current part (MPU-9250 discontinued, boards often relabelled MPU-6500 clones), and a magnetometer is useless on an iron bell. |
-| 1S LiPo ~300 mAh (e.g. 402535) | ~3 h streaming through boost + LDO (measured by the soak test). |
-| TP4056 USB-C charger **with protection** (DW01A + 8205A, 6-pad) | Charging + over-discharge protection. Its own USB-C port is the charging port (IN± pads unused). **Charge-current fix (mandatory):** modules ship with R_PROG = 1.2 kΩ (I ≈ 1200/R = 1000 mA ≈ 3.3C for a 300 mAh cell); replace it (next to TP4056 pin 2, marked "122") with **4.7 kΩ** (≈ 255 mA, below 1C). Charge with the slide switch OFF so charge termination works. |
-| 4.7 kΩ resistor (SMD) | Replaces R_PROG on the TP4056 (see above). |
-| Small 5 V boost | Owned. Battery (3.0–4.2 V) → 5 V into the C3 5V pin. Its output stage blocks reverse current, so USB VBUS from the C3's port cannot reach the battery (no diode needed). An adjustable XL6009-type replacement must be set to 5.0 V before connecting. |
-| Slide switch | Battery on/off, before the boost. |
-| 4-LED battery level indicator, 1S (optional) | Across the battery line after the switch, before the boost. On only while the switch is ON; a few mA. |
+| 1S LiPo, Creative 520 mAh (PL-433040, salvaged, ~2006) | ~5 h streaming through boost + LDO if it were new; measured by the soak test. |
+| TP4056 charger 4.2 V 1 A **with protection** (DW01A + 8205A, 6-pad) | Charging + over-discharge protection. R_PROG stays at the stock 1.2 kΩ (1 A): the lifter ruled out SMD rework. Its own USB-C socket is blocked; power comes in on IN±. |
+| USB-C female breakout, 4 pads (V, D+, D−, G) | The charge port. No CC pins, so USB-A to USB-C cables only. |
+| 3 × 22 Ω, ¼ W, in parallel (7.3 Ω) | In series with charge-port V → TP4056 IN+. Hard cap on charge current: I ≤ (5 V − V_bat) / 7.3 Ω ≈ 270 mA at 3.0 V (0.5C), ≈ 150 mA mid-charge; ≤ 0.18 W each. The TP4056 runs in dropout against this limit (its LED may flicker below ≈ 3.6 V). Unverified on the bench: the build guide has the lifter measure the voltage across the bundle. |
+| Small 5 V boost | Owned. Battery (3.0–4.2 V) → 5 V. An adjustable XL6009-type replacement must be set to 5.0 V before connecting. |
+| IRLZ44N + 2N7000, 2 × 100 kΩ, 10 kΩ | Automatic load cut-off while charging, low side (no P-MOSFET in the inventory, and a PNP high-side switch would draw ≈ 6 mA of base current even in sleep). IRLZ44N: S = TP4056 OUT−, D = circuit GND, G → 100 kΩ → OUT+ (on by default, no static current). 2N7000: S = OUT−, D = IRLZ44N gate, G ← 10 kΩ ← charge-port V, G → 100 kΩ → OUT−. Charger present → 2N7000 on → IRLZ44N off → the load's ground opens, so charging terminates. |
+| 1N5819 Schottky | Boost OUT+ → C3 5V (cathode at the C3). OR-ing with the C3's USB VBUS: with a cable in the C3, VBUS (5.0 V) beats the boost (≈ 4.7 V after the diode) and cannot back-feed it. |
+| Push button | GPIO5 → GND, internal pull-up. Wakes the C3 from deep sleep (only GPIO0–5 can); held 1.5 s it switches the device off. |
+| LED + 1 kΩ | GPIO10, active high. Indicator on the box; mirrors the onboard LED. |
 | 2 × 100 kΩ | Battery voltage divider. |
 | Pot magnet 20–25 mm, countersunk | Shear ≈ 30 N vs ≈ 7 N for a ~30 g device at 20 g impact. |
 | Small ABS project box (~60 × 40 × 20 mm), epoxy | No 3D printer available. |
 
-Power path (the lifter's layout): LiPo → TP4056 B± ; TP4056 OUT+ → switch → boost
-(5 V) → C3 5V pin → onboard LDO (3.3 V) → C3 + BMI160. Boost ≈ 90 % × LDO 3.3/5 ≈ 60 %
-overall; accepted for simplicity with parts on hand.
+Power path: LiPo → TP4056 B± ; TP4056 OUT+ → boost (5 V) → Schottky → C3 5V pin →
+onboard LDO (3.3 V) → C3 + BMI160; return through circuit GND → IRLZ44N → TP4056 OUT−.
+Boost ≈ 90 % × LDO 3.3/4.7 ≈ 63 % overall; accepted for simplicity with parts on hand.
+Every part except the box, magnet and epoxy comes from the lifter's `hardware` inventory.
 
 Consequences:
 
-- The rail stays regulated almost down to the DW01A cut-off (≈ 2.5 V), so the device
-  no longer browns out near empty. The 3500 mV low-battery warning is the user's cue
-  to stop and charge.
-- Rule: slide switch OFF while any USB cable is plugged in (C3 port: otherwise the
-  boost and VBUS both drive the 5V pin; TP4056 port: so charging terminates).
+- Two grounds: OUT− (battery side) and circuit GND (IRLZ44N drain). They must not be
+  joined except through the IRLZ44N.
+- No physical power switch. "Off" is C3 deep sleep with the BMI160 suspended; the
+  boost keeps idling, so the off current is whatever the boost and the C3 board draw
+  (measured by the lifter in the build guide), plus ≈ 20 µA for the divider.
+- No idle timeout and no low-battery shutdown: the device sleeps only when the button
+  is held (lifter's ruling). The 3500 mV low-battery warning is the cue to stop and
+  charge; the DW01A (≈ 2.5 V) is the backstop.
+- A cold power-up (battery attached, charger unplugged) boots awake.
+- Either USB port can be plugged in at any time: the charge port cuts the load off,
+  the C3 port takes over the 5 V rail through the diode OR. With both plugged into
+  supplies that share a ground, that shared ground bypasses the IRLZ44N; the boost then
+  idles unloaded (the C3 is on VBUS), which does not stop charge termination.
 - The boost output is verified (4.9–5.3 V, ≥ 4.75 V at 50 mA, never above 5.5 V)
   before it is connected to the C3.
 
@@ -87,16 +99,22 @@ Consequences:
 | From | To |
 |---|---|
 | LiPo | TP4056 B+ / B− |
-| TP4056 OUT+ | slide switch → boost IN+ |
-| switch output / boost IN+ | optional LED gauge +; gauge − → GND |
-| TP4056 OUT− | boost IN− (this is circuit ground; B− is the unprotected battery side and is not ground) |
-| boost OUT+ / OUT− | C3 **5V** / **GND** |
+| Charge port V | 3 × 22 Ω ∥ → TP4056 IN+ |
+| Charge port G | TP4056 IN− |
+| Charge port V | 10 kΩ → 2N7000 G; 2N7000 G → 100 kΩ → OUT− |
+| 2N7000 S / D | OUT− / IRLZ44N G; IRLZ44N G → 100 kΩ → OUT+ |
+| TP4056 OUT− | IRLZ44N S; IRLZ44N D = circuit GND → boost IN− |
+| TP4056 OUT+ | boost IN+ |
+| boost OUT+ | Schottky (cathode at C3) → C3 **5V** |
+| boost OUT− | C3 **GND** |
 | C3 **3V3** | BMI160 **3V3** (bypass its LDO) |
 | C3 GND | BMI160 GND |
 | C3 **GPIO6** | BMI160 **SDA** |
 | C3 **GPIO7** | BMI160 **SCL** (I²C 400 kHz) |
-| C3 **GPIO3** | BMI160 **INT1** (FIFO watermark; deep-sleep-wake capable for later) |
-| TP4056 OUT+ (before the switch; same net as B+ on protected boards) → 100 kΩ → C3 **GPIO4** → 100 kΩ → GND | Battery sense (ADC1) |
+| C3 **GPIO3** | BMI160 **INT1** (FIFO watermark) |
+| TP4056 OUT+ (same net as B+ on protected boards) → 100 kΩ → C3 **GPIO4** → 100 kΩ → circuit GND | Battery sense (ADC1) |
+| C3 **GPIO5** | push button → GND |
+| C3 **GPIO10** | 1 kΩ → LED → GND |
 | BMI160 CS | high (I²C mode) |
 | BMI160 SAO/SDO | low (address 0x68) |
 
@@ -184,8 +202,12 @@ n × i16[6]        ax, ay, az, gx, gy, gz  (raw counts)
   gap is explicit via `first_index`.
 - Status (1 Hz) pairs the C3 microsecond clock with the sample index so the app
   estimates the true sensor rate (nominal 400 Hz, up to ~±1 % off).
-- LED: slow blink = advertising, solid = connected, fast blink = low battery.
-- Power off via slide switch.
+- LED (onboard GPIO8 and indicator GPIO10): slow blink = advertising, solid =
+  connected, fast blink = low battery, dark = off.
+- Power: holding the button (GPIO5, or the onboard BOOT button) for 1.5 s suspends the
+  BMI160 and enters deep sleep once the button is released; a press of the button
+  (GPIO wake, low level) or RST boots it again. The press that woke it is ignored
+  until released. No idle timeout, no automatic sleep of any kind.
 
 ## 5. Signal processing (`powerkettle` package)
 
