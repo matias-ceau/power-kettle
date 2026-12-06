@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 860" width="1180" height="860" role="img" aria-labelledby="t d" font-family="Helvetica, Arial, sans-serif">
   <title id="t">Power Kettle wiring diagram</title>
-  <desc id="d">LiPo to TP4056 B+ and B-; B- is not ground. TP4056 OUT+ through the slide switch to the 5 V boost input; boost output through a 1N5819 diode to the ESP32-C3 5V pin. OUT-, the boost minus pads, C3 GND, BMI160 GND and the charge port G are ground. The C3 5V pin, which is also where USB power arrives, feeds the emitter of an S8550 PNP transistor; its collector goes through three 22 ohm resistors in parallel to TP4056 IN+. The transistor's base goes through 220 ohm to the boost output before the diode, which has 2.2 kilohm to ground: the battery charges from USB only while the boost is off, that is with the switch off. An optional USB-C breakout has V on the C3 5V pin and G on ground as a second, power-only charge port. The C3 is flashed through its own on-board USB-C socket. C3 3V3, GND, GPIO6 SDA, GPIO7 SCL and GPIO3 INT1 go to the BMI160. Battery divider from OUT+ before the switch through two 100 kilohm resistors to GPIO4 and ground. BMI160 CS tied high and SAO tied low. The TP4056's own USB-C socket and its IN- pad are not used.</desc>
+  <desc id="d">LiPo to TP4056 B+ and B-; B- is not ground. TP4056 OUT+ through the slide switch to the 5 V boost input; boost output through a 1N5819 diode to the ESP32-C3 5V pin. OUT-, the boost minus pads, C3 GND, BMI160 GND and the charge port G are ground. The C3 5V pin, which is also where USB power arrives, feeds the emitter of an S8550 PNP transistor; its collector goes through three 22 ohm resistors in parallel to TP4056 IN+. The transistor's base goes through 220 ohm to the boost output before the diode, which has 2.2 kilohm to ground: the battery charges from USB only while the boost is off, that is with the switch off. An optional USB-C breakout has V on the C3 5V pin and G on ground as a second, power-only charge port. The C3 is flashed through its own on-board USB-C socket. C3 3V3, GND, GPIO6 SDA, GPIO7 SCL and GPIO3 INT1 go to the BMI160. A 4-LED battery gauge sits between the switch output and ground, so it is lit only with the switch on. Battery divider from OUT+ before the switch through two 100 kilohm resistors to GPIO4 and ground. BMI160 CS tied high and SAO tied low. The TP4056's own USB-C socket and its IN- pad are not used.</desc>
   <style>
     .bg { fill: #fbfaf6; stroke: #333; stroke-width: 1; }
     .box { fill: #eef1f6; stroke: #222; stroke-width: 2; }
@@ -56,6 +56,17 @@
   <text class="sub" x="475" y="86" text-anchor="middle">switch</text>
   <path class="w pos" d="M510 82 H640"/>
   <path class="w gnd" d="M370 122 H640"/>
+
+  <!-- 4-LED battery gauge: after the switch, so it is dark and draws nothing when OFF -->
+  <circle class="dot" cx="562" cy="82" r="5"/>
+  <path class="w pos" d="M562 82 V116 a6 6 0 0 1 0 12 V138"/>
+  <circle class="dot" cx="608" cy="122" r="5"/>
+  <path class="w gnd" d="M608 122 V138"/>
+  <rect class="box" x="535" y="138" width="100" height="52" rx="6"/>
+  <text class="pin" x="562" y="154" text-anchor="middle">+</text>
+  <text class="pin" x="608" y="154" text-anchor="middle">&#8722;</text>
+  <text class="sub" x="585" y="170" text-anchor="middle">4-LED battery</text>
+  <text class="sub" x="585" y="184" text-anchor="middle">gauge</text>
 
   <rect class="reg" x="640" y="40" width="130" height="110" rx="6"/>
   <text class="ttl" x="705" y="66" text-anchor="middle">Boost</text>
@@ -178,6 +189,7 @@
   <text class="note" x="30" y="728">Measure the boost output (4.9 to 5.3 V, never above 5.5 V) BEFORE wiring it to the C3. It goes through the diode to the C3's 5V pin, not 3V3.</text>
   <text class="note" x="30" y="746">S8550 legs, flat side facing you, legs down, left to right: E, B, C. Ground: OUT&#8722;, boost &#8722; pads, C3 GND, BMI160 GND, breakout G.</text>
   <text class="note" x="30" y="764">The BMI160 is fed from the C3's 3V3 pin, not its VIN pin. Do not use GPIO2, GPIO8 or GPIO9. A wire hop = no connection.</text>
+  <text class="note" x="30" y="782">The 4-LED gauge is wired after the switch: lit only when ON, no drain when OFF. While charging, read the TP4056's own LED instead.</text>
 
   <rect class="rule" x="20" y="790" width="1140" height="54" rx="6"/>
   <text class="wt" x="590" y="812" text-anchor="middle">To charge: switch OFF, then plug in (the C3's own socket, or the breakout with a USB-A to USB-C cable). Never both at once.</text>

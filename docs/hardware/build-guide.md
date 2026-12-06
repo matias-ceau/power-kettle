@@ -114,6 +114,7 @@ Plain-text version of the same wiring (if the picture does not display, open
 |---|---|---|
 | LiPo | TP4056 **B+** / **B−** | Battery connects to the charger board's battery pads. **B− is NOT ground.** Only the battery's negative wire goes to B−; the ground of the circuit is **OUT−**. B− is the unprotected battery side: anything else connected to it bypasses the protection chip. |
 | TP4056 **OUT+** | slide switch → boost **IN+** | The switch cuts power to everything after it. |
+| 4-LED battery gauge **+** / **−** (optional) | switch output (same point as boost **IN+**) / GND | Wired after the switch so it is lit only when ON and drains nothing when OFF. Not straight on the battery: an always-lit gauge would empty the cell in days. Mount it under the clear lid next to the TP4056, away from the C3's antenna end. |
 | TP4056 **OUT−** | boost **IN−** | Ground. |
 | boost **OUT+** (5 V) | 1N5819 → C3 **5V** (stripe at the C3 end) | The C3's own regulator makes 3.3 V from it. The diode stops USB power from reaching the boost's output. **Measure the boost output before making this connection** (section 5, step 4). |
 | boost **OUT−** | C3 **GND** | Ground. |
