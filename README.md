@@ -25,16 +25,13 @@ recordings. The analysis comes in milestone 2.
   repository settings, Pages, Source must be set to **GitHub Actions** (see the
   build guide).
 
-## Power button, charging and flashing
+## Switch, charging and flashing
 
-Press the button to wake the device; hold it for 1.5 s to switch it off. It
-never goes to sleep by itself. The indicator LED is dark when it is off.
-
-Charge through the separate USB-C charge port with a **USB-A to USB-C** cable;
-the device is cut off while the charger is in and powers up again when it is
-unplugged. The C3's own USB-C is only for flashing the firmware and never
-charges the battery. Never plug a charger into the TP4056 board's own socket.
-See the build guide for why.
+The slide switch has two positions: **ON** and **OFF / CHARGE**. To charge,
+switch OFF and plug a USB cable into the C3; the same cable flashes the
+firmware. With the switch ON a cable powers the C3 but does not charge.
+Never plug a charger into the TP4056 board's own socket. See the build guide
+for why.
 
 ## Checking a recording
 
