@@ -75,7 +75,7 @@ and epoxy.
 | BMI160 breakout (purple GY-BMI160) | The motion sensor. |
 | LiPo cell, **Creative 520 mAh** (PL-433040, salvaged) | About 5 h of streaming if the cell were new; it is old, so expect less (the soak test measures yours). |
 | TP4056 charger module, 4.2 V 1 A, **with protection** | The protected version has **two extra small chips next to the TP4056 chip, marked DW01A and 8205A**, and 6 solder pads: **IN+, IN−** (charger input), **B+, B−** (battery), **OUT+, OUT−** (load). The plain 4-pad one has no over-discharge protection; do not use it. Its own USB-C socket is **not used**: see the next two rows. |
-| USB-C female breakout, 4 pads (**V, D+, D−, G**) | The charge port. Only V and G are used. |
+| USB-C female breakout, 4 pads (**V, D+, D−, G**) | The charge port. Only V and G are used: D+ and D− are USB data lines, and this port carries no data. Flashing goes through the socket that is already on the C3 board, whose data lines are connected to the chip on the board itself. |
 | **3 × 22 Ω** resistors, quarter-watt | Wired side by side (in parallel, 7.3 Ω together) between the charge port and the TP4056. They limit the charge current to about 270 mA at most, so the 1 A charger chip does not overload the small cell and its tiny resistor does not have to be changed. |
 | Small **5 V boost** board | Battery voltage up to 5 V for the C3's 5V pin. Any small board that starts from 3 V or less and gives at least 200 mA. If you use an adjustable one (XL6009 type), set it to **5.0 V and measure it before connecting the C3**: those can output far more than the C3 survives. |
 | **IRLZ44N** MOSFET (TO-220) | The switch that cuts the device off while charging. |
