@@ -29,7 +29,7 @@ recordings. The analysis comes in milestone 2.
 
 The slide switch has two positions: **ON** and **OFF / CHARGE**. To charge,
 switch OFF and plug a USB cable into the C3; the same cable flashes the
-firmware. With the switch ON a cable powers the C3 but does not charge.
+firmware. With the switch ON a cable also charges, though possibly not quite to full.
 Never plug a charger into the TP4056 board's own socket. See the build guide
 for why.
 

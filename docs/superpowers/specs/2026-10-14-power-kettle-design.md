@@ -56,47 +56,48 @@ can be re-analysed when the algorithms improve.
 
 | Part | Notes |
 |---|---|
-| ESP32-C3 SuperMini | Owned. BLE 5, USB-C (flashing, serial log). Powered on its 5V pin from the boost through a Schottky, or from its own USB; its onboard LDO makes 3.3 V. |
+| ESP32-C3 SuperMini | Owned. BLE 5, USB-C (flashing, serial log). Powered on its 5V pin from the battery through a Schottky, or from its own USB; its onboard LDO makes 3.3 V. |
 | BMI160 breakout (purple GY-BMI160) | Owned. ±16 g accel, ±2000 °/s gyro, 1 KB FIFO. Chosen over the MPU-9250 board: smaller, current part (MPU-9250 discontinued, boards often relabelled MPU-6500 clones), and a magnetometer is useless on an iron bell. |
-| 1S LiPo, Liter 602535 (3.7 V, 2.22 Wh = 600 mAh) | ~5–6 h streaming through boost + LDO; measured by the soak test. |
+| 1S LiPo, Liter 602535 (3.7 V, 2.22 Wh = 600 mAh) | Roughly 6 h streaming through the LDO alone (estimate); measured by the soak test. |
 | TP4056 charger 4.2 V 1 A **with protection** (DW01A + 8205A, 6-pad) | Charging + over-discharge protection. R_PROG stays at the stock 1.2 kΩ (1 A): the lifter ruled out SMD rework. Its own USB-C socket is blocked and IN− is unused; power comes in on IN+ and returns through OUT− and the protection FETs. |
 | 3 × 22 Ω, ¼ W, in parallel (7.3 Ω) | In series with the charger's supply (S8550 collector → IN+). Hard cap on charge current: I ≤ (5 V − V_bat) / 7.3 Ω ≈ 270 mA at 3.0 V (0.45C), ≈ 150 mA mid-charge; ≤ 0.18 W each. The TP4056 runs in dropout against this limit (its LED may flicker below ≈ 3.6 V; the charge may end a little short of full). Unverified on the bench: the build guide has the lifter measure the voltage across the bundle. |
-| Small 5 V boost | Owned. Battery (3.0–4.2 V) → 5 V. An adjustable XL6009-type replacement must be set to 5.0 V before connecting. |
-| Slide switch, 3-pin (used as on/off) | Battery on/off, before the boost. |
-| 1N5819 Schottky | Boost OUT+ → C3 5V (cathode at the C3). Keeps USB VBUS off the boost's output node, so that node is a clean "boost is running" signal. |
-| S8550 PNP + 220 Ω + 2.2 kΩ | Charger feed switch. E = C3 5V pin (= USB VBUS), C → 22 Ω bundle → TP4056 IN+, B → 220 Ω → boost OUT+ (anode side of the Schottky), that node → 2.2 kΩ → GND. Boost running: base ≈ 5.0 V ≥ emitter (4.7 V on battery, ≤ 5.25 V on USB) → off, so the boost cannot feed the charger. Boost off (switch OFF) with USB present: base pulled low, ≈ 1.8 mA base current → on. Costs ≈ 2.3 mA at 5 V while running. |
+| Slide switch, 3-pin (used as on/off) | Battery on/off, after TP4056 OUT+. |
+| 1N5819 Schottky D1 | Switch output → C3 5V (cathode at the C3). Stops USB VBUS from reaching the battery. |
+| 1N5819 Schottky D2 | Switch output → sense node (cathode at the node). Stops the PNP's base current from back-feeding the gauge when the switch is OFF. |
+| 4-LED battery gauge (optional) | Switch output to GND: lit only when ON. |
+| S8550 PNP + 220 Ω + 2.2 kΩ | Charger feed switch. E = C3 5V pin (= USB VBUS), C → 22 Ω bundle → TP4056 IN+, B → 220 Ω → sense node, sense node → 2.2 kΩ → GND. On battery alone: emitter = Vbat − V(D1), sense node = Vbat − V(D2), so V(EB) ≈ 0 → off, and the battery cannot feed the charger. USB present: emitter ≈ 5 V, sense node ≤ 4.0 V (switch ON) or pulled to GND (switch OFF) → on. With the switch ON the base drive shrinks as the cell fills, so charging may stop short of full; harmless, since D1 is reverse-biased and the C3 runs from USB. Costs ≈ 1.7 mA through the 2.2 kΩ while running. |
 | USB-C female breakout, 4 pads (optional) | Second, power-only charge port: V → C3 5V, G → GND. No CC pins, so USB-A to USB-C cables only. |
 | 2 × 100 kΩ | Battery voltage divider. |
-| Flat box with clear lid, steel floor plate, several magnets, epoxy | Replaces the single pot magnet and small ABS box. BMI160 epoxied rigidly to the plate (Kapton-insulated), parallel to it; boost far from the magnets; C3 near the lid with its antenna end clear of metal. No 3D printer available. |
+| Flat box with clear lid, steel floor plate, several magnets, epoxy | Replaces the single pot magnet and small ABS box. BMI160 epoxied rigidly to the plate (Kapton-insulated), parallel to it; C3 near the lid with its antenna end clear of metal. No 3D printer available. |
 
-Power path: LiPo → TP4056 B± ; TP4056 OUT+ → switch → boost (5 V) → Schottky → C3 5V
-pin → onboard LDO (3.3 V) → C3 + BMI160. Boost ≈ 90 % × LDO 3.3/4.7 ≈ 63 % overall;
-accepted for simplicity with parts on hand. Every electronic part comes from the
-lifter's `hardware` inventory.
+Power path: LiPo → TP4056 B± ; TP4056 OUT+ → switch → Schottky → C3 5V pin →
+onboard LDO (3.3 V) → C3 + BMI160. No boost converter (removed 2026-12-06: trimming,
+switching noise, an inductor next to ten magnets, board space in a 50 × 50 mm box).
+LDO efficiency ≈ 3.3/3.8 ≈ 87 %. Every electronic part comes from the lifter's
+`hardware` inventory.
 
 Consequences:
 
-- One USB port for everything: the C3's own. Switch OFF + cable = charge (and flash:
-  the C3 runs from VBUS, so the battery is never charged under load). Switch ON +
-  cable = no charging.
+- One USB port for everything: the C3's own. Any cable charges: with VBUS present
+  D1 is reverse-biased and the C3 runs from VBUS, so the battery is never charged
+  under load. Switch OFF is the way to charge fully (and to flash).
 - One ground (OUT−). The slide switch is a real disconnect: off current is the
   divider's ≈ 20 µA plus the TP4056's standby.
-- The rail stays regulated almost down to the DW01A cut-off (≈ 2.5 V). The 3500 mV
-  low-battery warning is the user's cue to stop and charge.
-- The boost output is verified (4.9–5.3 V, ≥ 4.75 V at 50 mA, never above 5.5 V)
-  before it is connected to the C3.
+- The 3.3 V rail drops out of regulation when the battery is at about 3.5 V
+  (D1 drop plus LDO dropout; depends on the board's LDO, unverified). This coincides
+  with the 3500 mV low-battery warning; about the last 10–15 % of the cell is unused.
 
 ### 3.2 Wiring
 
 | From | To |
 |---|---|
 | LiPo | TP4056 B+ / B− |
-| TP4056 OUT+ | slide switch → boost IN+ |
-| TP4056 OUT− | boost IN− (this is circuit ground; B− is the unprotected battery side and is not ground) |
-| boost OUT+ | Schottky (cathode at C3) → C3 **5V** |
-| boost OUT− | C3 **GND** |
+| TP4056 OUT+ | slide switch |
+| TP4056 OUT− | C3 **GND** (this is circuit ground; B− is the unprotected battery side and is not ground) |
+| switch output | Schottky D1 (cathode at C3) → C3 **5V** |
+| switch output | optional 4-LED gauge + (gauge − to GND) |
 | C3 **5V** | S8550 E; S8550 C → 3 × 22 Ω ∥ → TP4056 IN+ |
-| boost OUT+ (anode side of the Schottky) | 220 Ω → S8550 B; 2.2 kΩ → GND |
+| switch output | Schottky D2 (cathode at the sense node); sense node → 220 Ω → S8550 B; sense node → 2.2 kΩ → GND |
 | optional breakout V / G | C3 **5V** / **GND** |
 | C3 **3V3** | BMI160 **3V3** (bypass its LDO) |
 | C3 GND | BMI160 GND |

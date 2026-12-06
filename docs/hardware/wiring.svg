@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 860" width="1180" height="860" role="img" aria-labelledby="t d" font-family="Helvetica, Arial, sans-serif">
   <title id="t">Power Kettle wiring diagram</title>
-  <desc id="d">LiPo to TP4056 B+ and B-; B- is not ground. TP4056 OUT+ through the slide switch to the 5 V boost input; boost output through a 1N5819 diode to the ESP32-C3 5V pin. OUT-, the boost minus pads, C3 GND, BMI160 GND and the charge port G are ground. The C3 5V pin, which is also where USB power arrives, feeds the emitter of an S8550 PNP transistor; its collector goes through three 22 ohm resistors in parallel to TP4056 IN+. The transistor's base goes through 220 ohm to the boost output before the diode, which has 2.2 kilohm to ground: the battery charges from USB only while the boost is off, that is with the switch off. An optional USB-C breakout has V on the C3 5V pin and G on ground as a second, power-only charge port. The C3 is flashed through its own on-board USB-C socket. C3 3V3, GND, GPIO6 SDA, GPIO7 SCL and GPIO3 INT1 go to the BMI160. A 4-LED battery gauge sits between the switch output and ground, so it is lit only with the switch on. Battery divider from OUT+ before the switch through two 100 kilohm resistors to GPIO4 and ground. BMI160 CS tied high and SAO tied low. The TP4056's own USB-C socket and its IN- pad are not used.</desc>
+  <desc id="d">LiPo to TP4056 B+ and B-; B- is not ground. TP4056 OUT+ through the slide switch, then through diode D1 (1N5819) straight to the ESP32-C3 5V pin; there is no boost converter. OUT-, C3 GND, BMI160 GND and the charge port G are ground. A 4-LED battery gauge sits between the switch output and ground. The C3 5V pin, which is also where USB power arrives, feeds the emitter of an S8550 PNP transistor; its collector goes through three 22 ohm resistors in parallel to TP4056 IN+. The switch output also goes through a second diode D2 to a node that has 220 ohm to the transistor base and 2.2 kilohm to ground: on battery alone the transistor is off; with USB power it conducts and the battery charges. An optional USB-C breakout has V on the C3 5V pin and G on ground as a second, power-only charge port. The C3 is flashed through its own on-board USB-C socket. C3 3V3, GND, GPIO6 SDA, GPIO7 SCL and GPIO3 INT1 go to the BMI160. Battery divider from OUT+ before the switch through two 100 kilohm resistors to GPIO4 and ground. BMI160 CS tied high and SAO tied low. The TP4056 own USB-C socket and its IN- pad are not used.</desc>
   <style>
     .bg { fill: #fbfaf6; stroke: #333; stroke-width: 1; }
     .box { fill: #eef1f6; stroke: #222; stroke-width: 2; }
@@ -28,7 +28,7 @@
   </style>
 
   <rect class="bg" x="0.5" y="0.5" width="1179" height="859" rx="6"/>
-  <text class="ttl" x="20" y="26">Power Kettle wiring (red = battery, orange = 5 V, pink = 3.3 V, black = ground, teal = battery B&#8722; only)</text>
+  <text class="ttl" x="20" y="26">Power Kettle wiring (red = battery, orange = C3 5V pin (USB or battery), pink = 3.3 V, black = ground, teal = battery B&#8722; only)</text>
 
   <rect class="box" x="30" y="60" width="120" height="80" rx="6"/>
   <text class="ttl" x="45" y="92">LiPo</text>
@@ -50,12 +50,17 @@
   <path class="w pos" d="M150 82 H200"/>
   <path class="w bm" d="M150 122 H200"/>
 
-  <!-- OUT+ -> switch -> boost; OUT- -> boost IN- -->
+  <!-- OUT+ -> switch -> diode -> C3 5V ; OUT- = ground -->
   <path class="w pos" d="M370 82 H440"/>
   <rect class="part" x="440" y="66" width="70" height="32" rx="6"/>
   <text class="sub" x="475" y="86" text-anchor="middle">switch</text>
-  <path class="w pos" d="M510 82 H640"/>
-  <path class="w gnd" d="M370 122 H640"/>
+  <path class="w pos" d="M510 82 H860 V150"/>
+  <path class="w gnd" d="M370 122 H800 V340"/>
+  <rect class="part" x="845" y="150" width="30" height="50" rx="3"/>
+  <path class="w gnd" d="M845 192 H875"/>
+  <text class="lbl" x="884" y="166">D1: 1N5819</text>
+  <text class="sub" x="884" y="182">stripe towards the C3</text>
+  <path class="w v5" d="M860 200 V340"/>
 
   <!-- 4-LED battery gauge: after the switch, so it is dark and draws nothing when OFF -->
   <circle class="dot" cx="562" cy="82" r="5"/>
@@ -68,35 +73,23 @@
   <text class="sub" x="585" y="170" text-anchor="middle">4-LED battery</text>
   <text class="sub" x="585" y="184" text-anchor="middle">gauge</text>
 
-  <rect class="reg" x="640" y="40" width="130" height="110" rx="6"/>
-  <text class="ttl" x="705" y="66" text-anchor="middle">Boost</text>
-  <text class="sub" x="705" y="106" text-anchor="middle">set to 5 V</text>
-  <text class="pin" x="648" y="86">IN+</text>
-  <text class="pin" x="648" y="126">IN&#8722;</text>
-  <text class="pin" x="762" y="86" text-anchor="end">OUT+</text>
-  <text class="pin" x="762" y="126" text-anchor="end">OUT&#8722;</text>
-
-  <!-- Boost out -> diode -> C3 5V ; ground -->
-  <path class="w v5" d="M770 82 H860 V150"/>
-  <rect class="part" x="845" y="150" width="30" height="50" rx="3"/>
-  <path class="w gnd" d="M845 192 H875"/>
-  <text class="lbl" x="884" y="172">1N5819</text>
-  <text class="sub" x="884" y="188">stripe towards the C3</text>
-  <path class="w v5" d="M860 200 V340"/>
-  <path class="w gnd" d="M770 122 H800 V340"/>
-
-  <!-- "Boost is running" sense: boost OUT+ (before the diode) -> 220 ohm -> PNP base; 2.2 k to ground -->
-  <circle class="dot" cx="820" cy="82" r="5"/>
-  <path class="w mid" d="M820 82 V200 H806 a6 6 0 0 0 -12 0 H515 V215"/>
+  <!-- "Switch is ON" sense: switch output -> D2 -> node X; X -> 220 ohm -> PNP base; X -> 2.2 k -> ground -->
+  <circle class="dot" cx="690" cy="82" r="5"/>
+  <path class="w pos" d="M690 82 V116 a6 6 0 0 1 0 12 V135"/>
+  <rect class="part" x="675" y="135" width="30" height="44" rx="3"/>
+  <path class="w gnd" d="M675 172 H705"/>
+  <text class="lbl" x="712" y="152">D2: 1N5819</text>
+  <text class="sub" x="712" y="168">stripe down</text>
+  <path class="w mid" d="M690 179 V215"/>
+  <circle class="dot" cx="690" cy="200" r="5"/>
+  <path class="w mid" d="M690 200 H515 V215"/>
   <rect class="part" x="503" y="215" width="24" height="40" rx="3"/>
   <text class="lbl" x="497" y="240" text-anchor="end">220 &#937;</text>
   <path class="w mid" d="M515 255 V280"/>
-  <circle class="dot" cx="700" cy="200" r="5"/>
-  <path class="w mid" d="M700 200 V215"/>
-  <rect class="part" x="688" y="215" width="24" height="40" rx="3"/>
-  <text class="lbl" x="718" y="240">2.2 k&#937;</text>
-  <path class="w gnd" d="M700 255 V265"/>
-  <path class="w gnd" d="M680 265 H720"/><path class="w gnd" d="M688 275 H712"/><path class="w gnd" d="M696 285 H704"/>
+  <rect class="part" x="678" y="215" width="24" height="40" rx="3"/>
+  <text class="lbl" x="708" y="240">2.2 k&#937;</text>
+  <path class="w gnd" d="M690 255 V265"/>
+  <path class="w gnd" d="M670 265 H710"/><path class="w gnd" d="M678 275 H702"/><path class="w gnd" d="M686 285 H694"/>
 
   <!-- PNP: emitter on the 5 V pin, collector -> 3 x 22 ohm -> IN+ -->
   <rect class="reg" x="470" y="280" width="90" height="60" rx="6"/>
@@ -184,14 +177,14 @@
   <text class="note" x="40" y="224">connects to B&#8722;.</text>
   <text class="note" x="40" y="246">Ground = OUT&#8722;.</text>
 
-  <text class="note" x="30" y="692">Switch OFF + USB cable in: the boost is off, the S8550 conducts and the battery charges; the C3 runs from the cable, so flashing works too.</text>
-  <text class="note" x="30" y="710">Switch ON: the boost's 5 V holds the S8550 off, so nothing flows back into the charger. A cable plugged in now does not charge.</text>
-  <text class="note" x="30" y="728">Measure the boost output (4.9 to 5.3 V, never above 5.5 V) BEFORE wiring it to the C3. It goes through the diode to the C3's 5V pin, not 3V3.</text>
-  <text class="note" x="30" y="746">S8550 legs, flat side facing you, legs down, left to right: E, B, C. Ground: OUT&#8722;, boost &#8722; pads, C3 GND, BMI160 GND, breakout G.</text>
+  <text class="note" x="30" y="692">No boost: the battery feeds the C3's 5V pin directly through D1. The C3's own regulator makes 3.3 V. Runs until the battery is at about 3.5 V.</text>
+  <text class="note" x="30" y="710">USB cable in: the 5V pin is above the battery, so D1 blocks, the C3 runs from the cable, the S8550 conducts and the battery charges.</text>
+  <text class="note" x="30" y="728">On battery alone the S8550 is off, so nothing flows back into the charger. D2 keeps the gauge dark while charging with the switch OFF.</text>
+  <text class="note" x="30" y="746">S8550 legs, flat side facing you, legs down, left to right: E, B, C. Ground: OUT&#8722;, C3 GND, BMI160 GND, gauge &#8722;, breakout G.</text>
   <text class="note" x="30" y="764">The BMI160 is fed from the C3's 3V3 pin, not its VIN pin. Do not use GPIO2, GPIO8 or GPIO9. A wire hop = no connection.</text>
-  <text class="note" x="30" y="782">The 4-LED gauge is wired after the switch: lit only when ON, no drain when OFF. While charging, read the TP4056's own LED instead.</text>
+  <text class="note" x="30" y="782">Both diodes: 1N5819 or 1N5817. The gauge is lit only with the switch ON; while charging, read the TP4056's own LED.</text>
 
   <rect class="rule" x="20" y="790" width="1140" height="54" rx="6"/>
-  <text class="wt" x="590" y="812" text-anchor="middle">To charge: switch OFF, then plug in (the C3's own socket, or the breakout with a USB-A to USB-C cable). Never both at once.</text>
+  <text class="wt" x="590" y="812" text-anchor="middle">To charge fully: switch OFF, then plug in (the C3's own socket, or the breakout with a USB-A to USB-C cable). Never both at once.</text>
   <text class="wt" x="590" y="832" text-anchor="middle">Never plug a charger into the TP4056's own socket: it bypasses the 22 &#937; resistors and charges at 1 A.</text>
 </svg>
