@@ -105,6 +105,8 @@ smells, disconnect it and stop using it.
 
 ![Wiring diagram](wiring.svg)
 
+A printable one-page version of this guide: [build-sheet.pdf](build-sheet.pdf).
+
 Plain-text version of the same wiring (if the picture does not display, open
 [wiring.svg](wiring.svg) directly):
 
@@ -506,15 +508,17 @@ first:
 
 ### Build the box
 
-A flat box with a clear lid, with a thin **steel plate** as its floor and the
-magnets under the plate.
+A flat 50 × 50 mm box with a clear lid, 15 mm high. A thin **steel plate**
+lies inside on the floor; the magnets sit in holes cut through the floor, so
+they touch the plate on the inside and poke out underneath.
 
-1. **Plate and magnets.** Roughen and degrease the surfaces, then epoxy the
-   plate into the bottom of the box and the magnets under it (or let the
-   magnets hold through the box floor, if it is thin). Several magnets grip
+1. **Plate and magnets.** Cut one 10 × 10 mm hole in the box floor per magnet.
+   Roughen and degrease the surfaces. Put the plate inside, drop the magnets
+   into the holes so they stick to it, then pour a layer of epoxy on the
+   outside of the floor, **flush with the magnets**: it glues them in and
+   gives a grippy, non-slip face against the bell. Several magnets grip
    better if neighbours alternate north and south. Let it cure fully (24 h
-   for most epoxies even if the label says 5 minutes). The steel plate also
-   keeps most of the magnets' field out of the box.
+   for most epoxies even if the label says 5 minutes).
 2. **Rigid sensor board.** Fix the BMI160 board **rigidly** to the plate,
    **parallel to it**, components facing up. Put one layer of Kapton tape on
    the plate where the board goes, so no solder joint touches metal, then
@@ -535,7 +539,7 @@ magnets under the plate.
 5. **Battery** flat on the plate with a layer of Kapton or thin foam tape
    under it, away from any sharp edge and from the 22 Ω bundle, which gets
    warm while charging.
-7. Cover bare solder joints and the underside of the boards with Kapton tape
+6. Cover bare solder joints and the underside of the boards with Kapton tape
    so nothing shorts against the plate or anything else. Label the switch
    positions on the outside: "**ON**" and "**OFF / CHARGE**".
 
