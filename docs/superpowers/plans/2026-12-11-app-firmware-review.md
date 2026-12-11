@@ -17,7 +17,7 @@
 - Low battery: "on below 3500 mV, off again at 3600 mV" (spec §4.3) until Task 2 changes the constants together with every document that quotes them.
 - Pinned versions: `platform = espressif32@7.1.3`, `h2zero/NimBLE-Arduino@2.5.1`. Every CDN dependency is pinned to an exact version.
 - Web app: no build step. The Pages workflow copies `app/` as it is and deploys from `main` only, so a change reaches the phone only after it is merged.
-- Test commands: `cd app && npm test`; `cd firmware && pio test -e native`; `cd firmware && pio run -e c3`; `python -m pytest -q` (with `PYTHONPATH=.` when the package is not installed).
+- Test commands: `cd app && npm test`; `cd firmware && pio test -e native`; `cd firmware && pio run -e c3`; `python -m pytest -q` (with `PYTHONPATH=.` when the package is not installed). In Chromium, not part of CI: `node tests/browser/record-page.cjs` and `node tests/browser/offline.cjs` (`tests/browser/README.md`).
 - Firmware logic that can be tested without the chip lives in `firmware/lib/proto` and gets a native test.
 - A statement about behaviour on the box or the phone says whether it was measured. "Builds" is not "works".
 
@@ -35,7 +35,7 @@ Conditions no automated test here can exercise, most likely to bite first. Each 
 
 ## Where things stand
 
-The review's changes are on `main` (PR #2, merged 2026-12-11) and live on the site. Task 5 followed on branch `ccr-03015ff4-nv3s2c`. Run at a desk: 115 JS tests, 312 Python tests, 16 native firmware tests, the device build, and 153 checks in Chromium against a fake box (84 for the record page, 69 for opening without a connection). **Nothing has run on the phone or on the box.**
+The review's changes are on `main` (PR #2, merged 2026-12-11) and live on the site. Task 5 followed on branch `ccr-03015ff4-nv3s2c`. Run at a desk: 117 JS tests, 312 Python tests, 16 native firmware tests, the device build, and 168 checks in Chromium against a fake box (84 for the record page, 84 for opening without a connection; the scripts are in `tests/browser/`). **Nothing has run on the phone or on the box.**
 
 | Area | What the review found | Now |
 |---|---|---|
@@ -228,7 +228,7 @@ test("savedText: after a share the hint does not talk about Downloads", () => {
 
 ### Task 5: The record page opens without a connection
 
-**Done** (2026-12-11). The owner's decision: internet is there 99 % of the time, but the page must work through cuts and in a place without internet. Spec §8.1 already wants the finished app "fully offline after first load"; this does it for the home page and the record page now. Its price: a service worker stays installed on the phone, and with a weak signal the page can be one version behind until the next open. What changed against the list below while building is in the decisions file, entry "2026-12-11: the pages open without internet".
+**Done** (2026-12-11). The owner's decision: internet is there 99 % of the time, but the page must work through cuts and in a place without internet. Spec §8.1 already wants the finished app "fully offline after first load"; this does it for the home page and the record page now. Its price: a service worker stays installed on the phone, and with a weak signal the page stays one version behind until an opening where the server answers within 3 s. What changed against the list below while building is in the decisions file, entry "2026-12-11: the pages open without internet".
 
 **Files:**
 - Create: `app/sw.js`
@@ -238,18 +238,20 @@ test("savedText: after a share the hint does not talk about Downloads", () => {
 **Interfaces:** none.
 
 **Decisions, as built:**
-- Cache name `powerkettle-pages-v1`. Handled files: `./`, `index.html`, `record.html`, `css/base.css` and every file in `app/js/`, also when the address carries a query or a fragment. Everything else (`flash.html`, the flasher library, firmware downloads) goes to the network as before.
+- Cache name `powerkettle-pages-v1`. Handled files: `./`, `index.html`, `record.html`, `css/base.css` and every file in `app/js/`, also when the address carries a query or a fragment. Everything else (`flash.html`, the flasher library, firmware downloads) goes to the network as before; the one exception is the flash page's style sheet, which is a kept file.
 - The stored files are always one complete set: `cache.addAll` on a list of `Request`s, all or nothing.
 - Install: fetch the set with `cache: "reload"`, then `skipWaiting()`. No `clients.claim()`: nothing needs it.
-- Opening or reloading a page: first try to replace the whole set from the network (`cache: "no-cache"`), for at most `NETWORK_WAIT_MS = 3000`; answers that come later are dropped. Then answer from the stored set. Scripts and CSS are always answered from the stored set, so a page never mixes old and new files.
+- Opening or reloading a page: first try to replace the whole set from the network (`cache: "no-cache"`), for at most `NETWORK_WAIT_MS = 3000`; answers that come later are dropped. Then answer from the stored set. Scripts and CSS are always answered from the stored set, so the two pages never mix old and new files.
 - Stored files are handed out marked `Cache-Control: no-store`. Without it Chromium reuses its own copy of a script for the ten minutes the server allows, without asking the worker, and a reload after an update runs old scripts with the new page.
 - If the browser refuses storage, the request goes to the network as before.
 - The worker never reloads a page. An update shows the next time the page is opened.
 - Registration: `navigator.serviceWorker?.register("sw.js").catch((err) => console.warn("no offline support", err));`
+- Guards for later changes, added after the final review: the tests compare the worker's list with what the two pages really load and check the registration line; the Pages workflow runs `npm test` before it publishes.
 
 - [x] **Step 1: Write the failing tests** (`offline.test.mjs`; run `sw.js` with `node:vm` against a pretend cache, network and clock):
-  - the list in `sw.js` equals what is on disk: `./`, the two pages, `css/*.css`, `js/*.js` (a new module that is not listed fails here);
-  - the two pages, the style sheets and the scripts reference nothing from another origin;
+  - the list in `sw.js` equals what the two pages load, followed through HTML, CSS and scripts (a loaded file that is not listed fails here, and so does a listed file that no page loads);
+  - the two pages load nothing from outside the site's folder, and every file they load is there;
+  - the record page registers `sw.js`; the Pages workflow runs `npm test` before it publishes;
   - install stores every file; with one file failing it stores nothing;
   - offline, a navigation is answered from the stored set;
   - online, a navigation replaces the whole set before it answers;
@@ -260,8 +262,8 @@ test("savedText: after a share the hint does not talk about Downloads", () => {
   - when the browser refuses storage, the page loads from the network.
 - [x] **Step 2: Run them.** `cd app && npm test`. Expected: `offline.test.mjs` fails as a whole, `sw.js` does not exist.
 - [x] **Step 3: Implement** `app/sw.js` (about 70 lines) and the registration line.
-- [x] **Step 4: Run** `npm test` → all pass (115).
-- [x] **Step 5: Check in a browser.** Done in Chromium against a local server that answers like GitHub Pages (same path, ten-minute cache header, ETag, gzip): 69 checks. Among them: after one visit, with the browser closed and no connection, the page opens, connects to a fake box, records and saves a file Python reads; an update shows at the first open with a connection, also one that adds a script; an update with a file missing, or a server slower than 3 s, leaves the stored page whole. On the phone: P-12 after the merge.
+- [x] **Step 4: Run** `npm test` → all pass (117).
+- [x] **Step 5: Check in a browser.** Done in Chromium against a local server that answers like GitHub Pages (same path, ten-minute cache header, ETag, gzip): 84 checks, `tests/browser/offline.cjs`. Among them: after one visit, with the browser closed and no connection, the page opens, connects to a fake box, records and saves a file Python reads; an update shows at the first open with a connection, also one that adds a script; an update with a file missing, or a server slower than 3 s, leaves the stored page whole; an `sw.js` that only unregisters takes the worker away, and a repaired one replaces a broken worker. On the phone: P-12 after the merge.
 - [x] **Step 6: Commit** (`app: the record page opens without a connection`); two troubleshooting rows in the build guide ("Record page does not open without internet", "The page looks old after an update").
 
 ---
@@ -273,6 +275,10 @@ test("savedText: after a share the hint does not talk about Downloads", () => {
 - **Lower transmit power, 2M PHY**: only if B-6 shows a strong signal; worth about 10 minutes of runtime.
 - **A file cut short by a failed copy** is refused whole by `powerkettle.rawlog.read_rawlog` (`tests/test_rawlog.py::test_truncated_rejected`). The page itself only writes whole records, so this needs a damaged transfer to happen. If it ever does: read up to the last whole record and warn.
 - **Firmware build in the file**: the file does not say which firmware made it.
+- **The worker's list of files as a file of its own**, fetched with each refresh: adding or removing a file would then need no new worker, and the two limits around such updates (decisions file, 2026-12-11) would go. Worth it before changes that add files often, or if a limit ever bites.
+- **Ask the browser to keep the site's storage** (`navigator.storage.persist()`): only if the phone's copy of the pages or a safety copy of a recording ever goes missing.
+- **A page whose scripts did not load** still shows "Not connected" and Connect, which then does nothing. The HTML could start with the button hidden.
+- **Which version is this?** A build id in the Details card, so that "looks old" can be told from "is old".
 - **Unknown status version**: shows "Bad status packet skipped" once a second instead of one clear line.
 - **Battery value after a link loss** keeps its last reading without saying it is old.
 
