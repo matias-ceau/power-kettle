@@ -4,7 +4,7 @@
 
 **Goal:** Finish what the December 2026 review of the record page and the firmware could not finish at a desk: the checks that need the real phone and the real box, and the small changes that depend on what those checks show.
 
-**Architecture:** Nothing new is built. Part A lists checks for the owner, each with what its result decides. Part B has five small changes; each waits for a named check or an owner decision, and none depends on another. Everything the review could prove at a desk is already on the branch ("Where things stand").
+**Architecture:** Nothing new is built. Part A lists checks for the owner, each with what its result decides. Part B has five small changes; each waits for a named check or an owner decision, and none depends on another. Task 5 is done; Tasks 1 to 4 still wait. Everything the review could prove at a desk is already on the branch ("Where things stand").
 
 **Tech Stack:** C++17, PlatformIO (`espressif32@7.1.3`, Arduino core 2.0.17, NimBLE-Arduino 2.5.1), Unity native tests; vanilla ES modules, Web Bluetooth, `node --test`; Python ≥ 3.11, pytest.
 
@@ -35,7 +35,7 @@ Conditions no automated test here can exercise, most likely to bite first. Each 
 
 ## Where things stand
 
-On branch `ccr-03015ff4-nv3s2c` (PR #2). Run at a desk: 102 JS tests, 312 Python tests, 16 native firmware tests, the device build, and 84 checks in Chromium against a fake box. **Nothing has run on the phone or on the box.**
+The review's changes are on `main` (PR #2, merged 2026-12-11) and live on the site. Task 5 followed on branch `ccr-03015ff4-nv3s2c`. Run at a desk: 115 JS tests, 312 Python tests, 16 native firmware tests, the device build, and 153 checks in Chromium against a fake box (84 for the record page, 69 for opening without a connection). **Nothing has run on the phone or on the box.**
 
 | Area | What the review found | Now |
 |---|---|---|
@@ -43,6 +43,7 @@ On branch `ccr-03015ff4-nv3s2c` (PR #2). Run at a desk: 102 JS tests, 312 Python
 | Page | Reconnecting gave up after 31 s, also in the middle of a recording | Keeps trying for as long as the recording runs |
 | Page | A reload, a closed tab or a download that never arrived lost the recording | Kept until the next Start ("Save again"); a safety copy in the browser's storage is offered on the next visit |
 | Page | "Recording" stayed on screen while nothing arrived | Red "No data" after 3 s without samples |
+| Page | Did not open without internet | After one visit with internet the phone keeps a copy of the home page and the record page (`app/sw.js`, Task 5). Phone: P-12 |
 | Page | No word said "recording"; 20 px clock; disabled buttons looked active; dark-mode contrast 2.8:1; landscape unusable | One status panel, large clock, only the usable buttons shown, two columns from 760 px, contrast fixed |
 | Firmware | A sensor that stopped mid-stream was never recovered | Re-initialised after 500 ms without a frame; the gap is explicit in the file |
 | Firmware | Advertising stayed off if its restart failed once | Checked once a second |
@@ -75,7 +76,7 @@ Most of these are already steps of `docs/hardware/build-guide.md`; they are list
 | P-9 | Mid-clip, pull the page down (it must not reload). Then reload from Chrome's menu and confirm | The page offers "A recording started ... was not saved"; **Save it** gives a file `info` can read | Keep a note of what the page showed |
 | P-10 | Mid-clip, swipe Chrome away. Open the record page again | Same offer as P-9 | As P-9 |
 | P-11 | Battery saver on, **Start recording** | No red line "Could not keep the screen awake" | It appears, or the screen goes dark by itself: "Later" list, first item |
-| P-12 | Airplane mode on, Bluetooth back on, open the record page from its bookmark | Today it does not open. Only tells you how much Task 5 matters to you | Task 5 |
+| P-12 | After the record page has been opened once with internet: airplane mode on, Bluetooth back on, open the record page from its bookmark, record a 20 s clip | The page opens, **Connect** reaches **Ready**, **Stop & save** gives a file | Write down what Chrome shows instead of the page |
 
 ### Bench
 
@@ -227,7 +228,7 @@ test("savedText: after a share the hint does not talk about Downloads", () => {
 
 ### Task 5: The record page opens without a connection
 
-**Waits for:** the owner's decision. Spec §8.1 already wants the finished app "fully offline after first load"; this does it for the record page now. Worth it if there is no signal where the bell lives (P-12). Its price: a service worker stays installed on the phone, and with a weak signal the page can be one version behind until the next open.
+**Done** (2026-12-11). The owner's decision: internet is there 99 % of the time, but the page must work through cuts and in a place without internet. Spec §8.1 already wants the finished app "fully offline after first load"; this does it for the home page and the record page now. Its price: a service worker stays installed on the phone, and with a weak signal the page can be one version behind until the next open. What changed against the list below while building is in the decisions file, entry "2026-12-11: the pages open without internet".
 
 **Files:**
 - Create: `app/sw.js`
@@ -236,27 +237,32 @@ test("savedText: after a share the hint does not talk about Downloads", () => {
 
 **Interfaces:** none.
 
-**Decisions the worker must implement:**
-- Cache name `powerkettle-pages-v1`. Handled files: `./`, `index.html`, `record.html`, `css/base.css` and every file in `app/js/`. Everything else (`flash.html`, the flasher library, firmware downloads) goes to the network as before.
+**Decisions, as built:**
+- Cache name `powerkettle-pages-v1`. Handled files: `./`, `index.html`, `record.html`, `css/base.css` and every file in `app/js/`, also when the address carries a query or a fragment. Everything else (`flash.html`, the flasher library, firmware downloads) goes to the network as before.
 - The stored files are always one complete set: `cache.addAll` on a list of `Request`s, all or nothing.
-- Install: fetch the set with `cache: "reload"`, then `skipWaiting()`. Activate: `clients.claim()`.
-- Opening or reloading a page: first try to replace the whole set from the network (`cache: "no-cache"`), for at most `NETWORK_WAIT_MS = 3000`; then answer from the stored set. Scripts and CSS are always answered from the stored set, so a page never mixes old and new files.
+- Install: fetch the set with `cache: "reload"`, then `skipWaiting()`. No `clients.claim()`: nothing needs it.
+- Opening or reloading a page: first try to replace the whole set from the network (`cache: "no-cache"`), for at most `NETWORK_WAIT_MS = 3000`; answers that come later are dropped. Then answer from the stored set. Scripts and CSS are always answered from the stored set, so a page never mixes old and new files.
+- Stored files are handed out marked `Cache-Control: no-store`. Without it Chromium reuses its own copy of a script for the ten minutes the server allows, without asking the worker, and a reload after an update runs old scripts with the new page.
+- If the browser refuses storage, the request goes to the network as before.
 - The worker never reloads a page. An update shows the next time the page is opened.
 - Registration: `navigator.serviceWorker?.register("sw.js").catch((err) => console.warn("no offline support", err));`
 
-- [ ] **Step 1: Write the failing tests** (`offline.test.mjs`; run `sw.js` with `node:vm` against a pretend cache, network and clock):
+- [x] **Step 1: Write the failing tests** (`offline.test.mjs`; run `sw.js` with `node:vm` against a pretend cache, network and clock):
   - the list in `sw.js` equals what is on disk: `./`, the two pages, `css/*.css`, `js/*.js` (a new module that is not listed fails here);
-  - `index.html` and `record.html` reference nothing from another origin;
+  - the two pages, the style sheets and the scripts reference nothing from another origin;
   - install stores every file; with one file failing it stores nothing;
   - offline, a navigation is answered from the stored set;
   - online, a navigation replaces the whole set before it answers;
   - with a network slower than 3 s, the stored set answers after 3 s and is unchanged;
-  - a GET that is not in the list is not handled.
-- [ ] **Step 2: Run them.** `cd app && npm test`. Expected: `offline.test.mjs` fails as a whole, `sw.js` does not exist.
-- [ ] **Step 3: Implement** `app/sw.js` (about 60 lines) and the registration line.
-- [ ] **Step 4: Run** `npm test` → all pass.
-- [ ] **Step 5: Check in a browser.** Serve `app/` locally, open `record.html`, switch the browser offline, reload: the page opens and Connect is there. On the phone: P-12 after the merge.
-- [ ] **Step 6: Commit** (`app: the record page opens without a connection`); add one troubleshooting row to the build guide: "The page looks old after an update: open it once more with a connection."
+  - a stored file is handed out as `no-store`, with its type;
+  - a page address with a query or a fragment is answered like the page;
+  - a GET that is not in the list is not handled; nor is anything but GET;
+  - when the browser refuses storage, the page loads from the network.
+- [x] **Step 2: Run them.** `cd app && npm test`. Expected: `offline.test.mjs` fails as a whole, `sw.js` does not exist.
+- [x] **Step 3: Implement** `app/sw.js` (about 70 lines) and the registration line.
+- [x] **Step 4: Run** `npm test` → all pass (115).
+- [x] **Step 5: Check in a browser.** Done in Chromium against a local server that answers like GitHub Pages (same path, ten-minute cache header, ETag, gzip): 69 checks. Among them: after one visit, with the browser closed and no connection, the page opens, connects to a fake box, records and saves a file Python reads; an update shows at the first open with a connection, also one that adds a script; an update with a file missing, or a server slower than 3 s, leaves the stored page whole. On the phone: P-12 after the merge.
+- [x] **Step 6: Commit** (`app: the record page opens without a connection`); two troubleshooting rows in the build guide ("Record page does not open without internet", "The page looks old after an update").
 
 ---
 
@@ -273,5 +279,5 @@ test("savedText: after a share the hint does not talk about Downloads", () => {
 ## Self-review notes
 
 - Spec §4.3 "no automatic sleep": Task 1 is the only task near it; its Step 7 and the Global Constraints line guard it.
-- Every task names the check it waits for; no task depends on another task's code.
+- Every task names the check it waits for (Task 5: done); no task depends on another task's code.
 - Not verified here and said so where it matters: the 35 to 45 mA estimate (Task 1), the 5 s restart (Task 3), Chrome's behaviour with a hidden page (P-4, P-5), the share sheet (Task 4).
