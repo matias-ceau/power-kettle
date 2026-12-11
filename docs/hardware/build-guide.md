@@ -390,7 +390,9 @@ cable still in.
    switched on, open Chrome and go to
    <https://matias-ceau.github.io/power-kettle/record.html>. Tap **Connect**,
    pick **PowerKettle**. The panel at the top of the page changes from "Not
-   connected" to **Ready** and shows the battery reading.
+   connected" to **Ready** and shows the battery reading. This first visit
+   needs internet. The phone then keeps a copy of the page, and from the next
+   time on the page also opens without internet.
 6. **Battery mV is plausible**: within about 50 to 100 mV of your multimeter
    reading at OUT+ to OUT−. While charging it reads higher than the resting
    battery; that is normal.
@@ -599,6 +601,8 @@ one-time setup in the repository settings:
 | LED blinks slowly, phone cannot find "PowerKettle" | Bluetooth and location off on the phone; another phone is already connected; or you are not using Chrome. |
 | Bluetooth range is short or the link drops | The C3's antenna end is against metal or the battery. Move it towards the lid and away from the plate. |
 | Record page says no Web Bluetooth | Use Chrome on Android (not Firefox, not an in-app browser). |
+| Record page does not open without internet | The phone only has its copy after the page has been opened once with internet, in Chrome on that phone. Open it once with internet. Clearing Chrome's data for the site removes the copy until the next visit with internet. |
+| The page looks old after an update | The server did not answer within 3 seconds, so the page opened from the phone's copy. Open it once more with a good connection. |
 | Rate far from 400 Hz, or no samples | Sensor not talking. See next row. |
 | Serial log says chip ID failure (retries every second) | BMI160 not found at either address. Check SDA/SCL are not swapped, 3V3 and GND are connected, **SAO is tied** to GND (or to 3V3) and not left open, **CS is high**, and no solder bridges. |
 | Samples stop climbing for a second or two during a recording, then go on with a gap | The sensor lost power or its data wires for a moment and the firmware restarted it (serial log: `[imu] no data while streaming`). A loose BMI160 wire: resolder and strain-relieve it. |

@@ -483,4 +483,7 @@ window.addEventListener("beforeunload", (e) => {
   if (recorder && !saveStarted) e.preventDefault(); // a recording no save was started for
 });
 
+// From the next visit on, this page and the home page open without a connection (see ../sw.js).
+navigator.serviceWorker?.register("sw.js").catch((err) => console.warn("no offline support", err));
+
 render();

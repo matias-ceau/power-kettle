@@ -44,7 +44,10 @@ the spec's are only my own earlier measurements.
    screen timeout long. Keep the phone **within 2 to 3 m** of the bell, on a
    chair or table where it is safe from the bell (not on the floor in the
    swing path).
-3. Open <https://matias-ceau.github.io/power-kettle/record.html>.
+3. Open <https://matias-ceau.github.io/power-kettle/record.html>. No internet
+   where you train is fine: once the page has been opened with internet on
+   this phone, it also opens without, and recording and saving never need
+   internet.
 4. Tap **Connect** and choose **PowerKettle** (LED goes solid). The panel at
    the top of the page says **Ready**.
 

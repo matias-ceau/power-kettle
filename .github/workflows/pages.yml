@@ -17,6 +17,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # The pages are kept on the phone by app/sw.js. A mistake in its list of files shows only
+      # without a connection, so nothing is published unless the tests pass.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+        working-directory: app
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

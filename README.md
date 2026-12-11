@@ -19,7 +19,8 @@ recordings. The analysis comes in milestone 2.
 - Validation recording protocol: [docs/hardware/recording-protocol.md](docs/hardware/recording-protocol.md)
 - App (served by GitHub Pages): <https://matias-ceau.github.io/power-kettle/>
   - Flash the firmware (desktop Chrome): `.../flash.html`
-  - Record a session (Chrome on Android): `.../record.html`
+  - Record a session (Chrome on Android): `.../record.html`. After one visit
+    with internet it also opens without.
 
   The site is deployed from the `main` branch by GitHub Actions. In the
   repository settings, Pages, Source must be set to **GitHub Actions** (see the
@@ -53,7 +54,7 @@ check), and the markers you tapped during recording.
 |---|---|
 | `firmware/` | PlatformIO project (C++) for the ESP32-C3. Build and flash: `cd firmware && pio run -e c3 -t upload` |
 | `powerkettle/` | Python package (stdlib + numpy only) |
-| `tests/` | pytest tests for the Python package |
+| `tests/` | pytest tests for the Python package; `tests/browser/`: checks of the pages in Chromium |
 | `app/` | Static web app: record page and web flasher (no build step) |
 | `docs/` | Spec, plans, hardware build guide and wiring diagram |
 | `.github/workflows/` | CI and GitHub Pages deploy |
@@ -64,4 +65,5 @@ check), and the markers you tapped during recording.
 pip install -e '.[dev]' && pytest          # Python tests
 cd app && npm test                         # JavaScript tests
 cd firmware && pio test -e native          # firmware logic tests (no hardware)
+node tests/browser/offline.cjs             # the pages in Chromium (see tests/browser/README.md)
 ```
