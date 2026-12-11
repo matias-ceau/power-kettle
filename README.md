@@ -54,7 +54,7 @@ check), and the markers you tapped during recording.
 |---|---|
 | `firmware/` | PlatformIO project (C++) for the ESP32-C3. Build and flash: `cd firmware && pio run -e c3 -t upload` |
 | `powerkettle/` | Python package (stdlib + numpy only) |
-| `tests/` | pytest tests for the Python package |
+| `tests/` | pytest tests for the Python package; `tests/browser/`: checks of the pages in Chromium |
 | `app/` | Static web app: record page and web flasher (no build step) |
 | `docs/` | Spec, plans, hardware build guide and wiring diagram |
 | `.github/workflows/` | CI and GitHub Pages deploy |
@@ -65,4 +65,5 @@ check), and the markers you tapped during recording.
 pip install -e '.[dev]' && pytest          # Python tests
 cd app && npm test                         # JavaScript tests
 cd firmware && pio test -e native          # firmware logic tests (no hardware)
+node tests/browser/offline.cjs             # the pages in Chromium (see tests/browser/README.md)
 ```
