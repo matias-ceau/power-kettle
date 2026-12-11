@@ -27,7 +27,7 @@ import numpy as np
 from .bell import BellProfile
 from .calibration import CalibrationError
 from .pipeline import WARN_CARRIED_CALIBRATION, SessionResult, analyse_run, map_markers
-from .rawlog import Run, read_rawlog, to_recording
+from .rawlog import Recording, Run, read_rawlog, to_recording
 from .session_io import (
     calibration_from_dict,
     calibration_to_dict,
@@ -83,7 +83,28 @@ def info(path: str) -> str:
     lines.append(f"markers: {len(rec.markers)}")
     for ms, text in rec.markers:
         lines.append(f"  {ms:.1f} ms  {text}")
+    timeline = _timeline(rec)
+    if timeline:
+        lines.append("timeline (seconds from the first record):")
+        lines += [f"  {(ms - min(times)) / 1000.0:8.1f}  {text}" for ms, text in timeline]
     return "\n".join(lines)
+
+
+def _timeline(rec: Recording) -> list[tuple[float, str]]:
+    """Everything with a phone time, in order: page events, run starts, gaps and markers.
+
+    A gap is placed at the arrival of the first packet after it. Read next to the page's events
+    (`hidden` / `visible`: screen locked or Chrome in the background; `disconnect` / `reconnect`),
+    it shows what the phone was doing when samples went missing.
+    """
+    items = [(ms, str(ev.get("e", ev)) if isinstance(ev, dict) else str(ev)) for ms, ev in rec.events]
+    items += [(ms, f"marker: {text}") for ms, text in rec.markers]
+    for i, r in enumerate(rec.runs):
+        items.append((float(r.packet_times[0, 0]), f"run {i} begins"))
+        for a, b in r.gaps:
+            after = r.packet_times[r.packet_times[:, 1] == b]
+            items.append((float(after[0, 0]), f"gap in run {i}: {b - a - 1} samples missing"))
+    return sorted(items, key=lambda item: item[0])
 
 
 def _f(x, spec: str) -> str:

@@ -606,7 +606,7 @@ one-time setup in the repository settings:
 | Battery mV reads 0 | Divider not connected to OUT+ or GPIO4, or a broken resistor joint. |
 | Battery mV reads about double or half | Check both resistors are really 100 kΩ and the midpoint goes to GPIO4. |
 | Soak test noise well above the expected values | Check for a loose ground wire, or add a 10 µF capacitor across the BMI160's 3V3 and GND. |
-| Gaps in a recording | Phone too far, Chrome in the background, battery saver on. |
+| Gaps in a recording | Phone too far, Chrome in the background, battery saver on. `python -m powerkettle info FILE` ends with a timeline that tells them apart: a gap just after `hidden` means the screen was locked or Chrome was in the background; a gap with nothing near it means distance. |
 | Panel turns amber: "Link lost, retry N" | The phone lost the box: too far away, box switched off, or battery empty. While a recording runs the page keeps trying for as long as it takes and carries on by itself (a new run in the file; the seconds in between are missing). |
 | The page was reloaded or Chrome closed in the middle of a clip | Open the record page again. It offers "A recording started ... was not saved" with **Save it**: the clip up to about the last second before the mishap. |
 | Device resets or disconnects when moved | Loose wire or solder joint. Strain-relieve the wires. |

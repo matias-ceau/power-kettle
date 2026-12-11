@@ -252,6 +252,47 @@ def test_info_estimated_rate_not_marked_nominal(tmp_path):
     assert "rate 402.00 Hz," in out and "nominal" not in out
 
 
+def test_info_timeline_puts_events_runs_gaps_and_markers_in_order(tmp_path):
+    recs = [
+        RawRecord(4, 1000.0, b'{"e":"start"}'),
+        RawRecord(1, 1100.0, pkt(0, 0, 19)),
+        RawRecord(4, 2000.0, b'{"e":"hidden"}'),
+        RawRecord(1, 5100.0, pkt(1, 419, 19)),   # samples 19..418 never arrived
+        RawRecord(4, 5200.0, b'{"e":"visible"}'),
+        RawRecord(3, 6000.0, "swing 2H".encode()),
+        RawRecord(4, 9000.0, b'{"e":"disconnect"}'),
+        RawRecord(4, 12000.0, b'{"e":"reconnect"}'),
+        RawRecord(1, 12100.0, pkt(0, 0, 19)),    # the box counts from 0 again: a new run
+        RawRecord(4, 15000.0, b'{"e":"stop"}'),
+    ]
+    write_rawlog(tmp_path/"a.pkraw", {}, recs)
+    out = subprocess.run([sys.executable, "-m", "powerkettle", "info", str(tmp_path/"a.pkraw")],
+                         check=True, capture_output=True, text=True).stdout
+    lines = out.splitlines()  # (the path on the "file:" line can contain any word)
+    assert "timeline (seconds from the first record):" in lines
+    assert lines[lines.index("timeline (seconds from the first record):"):] == [
+        "timeline (seconds from the first record):",
+        "       0.0  start",
+        "       0.1  run 0 begins",
+        "       1.0  hidden",
+        "       4.1  gap in run 0: 400 samples missing",
+        "       4.2  visible",
+        "       5.0  marker: swing 2H",
+        "       8.0  disconnect",
+        "      11.0  reconnect",
+        "      11.1  run 1 begins",
+        "      14.0  stop",
+    ]
+
+
+def test_info_has_no_timeline_for_a_file_without_records(tmp_path):
+    write_rawlog(tmp_path/"a.pkraw", {}, [])
+    out = subprocess.run([sys.executable, "-m", "powerkettle", "info", str(tmp_path/"a.pkraw")],
+                         check=True, capture_output=True, text=True).stdout
+    assert "runs: 0" in out
+    assert not [line for line in out.splitlines() if line.startswith("timeline")]
+
+
 def _still_run(n, rate=400.0, noise_counts=(4.0, 1.5), seed=0):
     rng = np.random.default_rng(seed)
     raw = np.zeros((n, 6))
