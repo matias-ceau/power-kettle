@@ -19,7 +19,8 @@ recordings. The analysis comes in milestone 2.
 - Validation recording protocol: [docs/hardware/recording-protocol.md](docs/hardware/recording-protocol.md)
 - App (served by GitHub Pages): <https://matias-ceau.github.io/power-kettle/>
   - Flash the firmware (desktop Chrome): `.../flash.html`
-  - Record a session (Chrome on Android): `.../record.html`
+  - Record a session (Chrome on Android): `.../record.html`. After one visit
+    with internet it also opens without.
 
   The site is deployed from the `main` branch by GitHub Actions. In the
   repository settings, Pages, Source must be set to **GitHub Actions** (see the
