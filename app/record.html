@@ -7,51 +7,61 @@
 <link rel="stylesheet" href="css/base.css">
 </head>
 <body>
-<main>
-  <h1>Record</h1>
-  <p><a href="index.html">Home</a></p>
+<main class="record">
+  <header class="top">
+    <h1>Record</h1>
+    <a class="back" href="index.html">Home</a>
+  </header>
 
-  <div id="bt-missing" class="banner" hidden>Use Chrome on Android or desktop. This browser has no Web Bluetooth.</div>
-  <div id="low-battery" class="banner" hidden>Low battery. Charge the kettle sensor soon.</div>
-  <div id="mtu-small" class="banner" hidden>Bluetooth MTU too small (status truncated). Reading status once a second instead; IMU packets carry fewer samples.</div>
-  <div id="not-streaming" class="banner" hidden>Device is not streaming — check the sensor (serial log)</div>
-
-  <section class="card">
-    <h2>Connection</h2>
-    <p id="conn-state">Not connected</p>
-    <div class="row">
-      <button id="connect" class="primary" type="button">Connect</button>
-    </div>
+  <div class="col">
+  <section id="status" class="status" data-tone="idle" aria-label="Recording status">
+    <p id="conn-state" class="state" aria-live="polite">Not connected</p>
+    <p class="clock"><span id="r-duration">0:00</span></p>
+    <dl class="vitals">
+      <div><dt>Battery</dt><dd id="r-battery">-</dd></div>
+      <div><dt>Link</dt><dd id="r-link">-</dd></div>
+    </dl>
+    <p id="message" role="status" aria-live="polite"></p>
   </section>
 
-  <section class="card" aria-label="Live readouts">
+  <div id="bt-missing" class="banner bad" role="alert" hidden>This browser has no Web Bluetooth. Use Chrome on Android or on a computer.</div>
+  <div id="not-streaming" class="banner bad" role="alert" hidden>Device is not streaming: no data from the sensor. Tap Stop &amp; save, switch the box off and on, then connect again.</div>
+  <div id="low-battery" class="banner" role="status" hidden>Low battery. Charge the box after this clip.</div>
+  <div id="mtu-small" class="banner" role="status" hidden>Bluetooth MTU too small. Recording still works; if you see gaps, update Chrome.</div>
+
+  <div class="row actions">
+    <button id="connect" class="primary" type="button">Connect</button>
+    <button id="start" class="primary" type="button" disabled hidden>Start recording</button>
+  </div>
+  </div>
+
+  <div class="col">
+
+  <section id="markers-card" class="card" aria-labelledby="markers-title" hidden>
+    <h2 id="markers-title">Markers: tap before each set</h2>
+    <p id="last-marker" class="last-marker">No marker yet</p>
+    <div id="markers" class="markers"></div>
+    <form id="marker-free" class="marker-free">
+      <input id="marker-text" type="text" placeholder="Note, e.g. lost count" autocomplete="off" enterkeyhint="send" aria-label="Free-text marker">
+      <button id="marker-add" type="submit" disabled>Add</button>
+    </form>
+  </section>
+
+  <div class="row actions">
+    <button id="stop" class="danger" type="button" disabled hidden>Stop &amp; save</button>
+  </div>
+
+  <section class="card details" aria-label="Details">
+    <h2>Details</h2>
     <dl class="readouts">
-      <div class="readout"><dt>Battery</dt><dd id="r-battery">-</dd></div>
       <div class="readout"><dt>Samples</dt><dd id="r-samples">0</dd></div>
       <div class="readout"><dt>Rate (Hz)</dt><dd id="r-rate">-</dd></div>
       <div class="readout"><dt>Gaps</dt><dd id="r-gaps">0</dd></div>
       <div class="readout"><dt>Runs</dt><dd id="r-runs">0</dd></div>
       <div class="readout"><dt>Dropped</dt><dd id="r-dropped">-</dd></div>
-      <div class="readout"><dt>Duration</dt><dd id="r-duration">0:00</dd></div>
     </dl>
   </section>
-
-  <section class="card">
-    <div class="row">
-      <button id="start" class="primary" type="button" disabled>Start recording</button>
-      <button id="stop" class="danger" type="button" disabled>Stop &amp; save</button>
-    </div>
-    <p id="message" role="status" aria-live="polite"></p>
-  </section>
-
-  <section class="card">
-    <h2>Markers (tap before each set)</h2>
-    <div id="markers" class="markers"></div>
-    <form id="marker-free" class="marker-free">
-      <input id="marker-text" type="text" placeholder="Free-text marker" autocomplete="off" aria-label="Free-text marker">
-      <button id="marker-add" type="submit" disabled>Add</button>
-    </form>
-  </section>
+  </div>
 </main>
 <script type="module" src="js/record-page.js"></script>
 </body>

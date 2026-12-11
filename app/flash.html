@@ -10,33 +10,42 @@
   esp-web-install-button button { width: 100%; }
   ol { margin: 0 0 12px; padding-left: 1.25rem; }
   li { margin-bottom: 4px; }
-  .back { display: inline-flex; align-items: center; min-height: var(--tap); }
 </style>
 </head>
 <body>
 <main>
-  <a class="back" href="index.html">&larr; Back</a>
-  <h1>Flash firmware</h1>
-  <p>Install the Power Kettle firmware on an ESP32-C3 straight from the browser.</p>
+  <header class="top">
+    <h1>Flash firmware</h1>
+    <a class="back" href="index.html">Home</a>
+  </header>
+  <p>Put the Power Kettle program on the ESP32-C3 board. You do this once, after building the box. It takes about a minute.</p>
 
-  <p class="banner"><strong>Plug the cable into the ESP32-C3's own USB-C port.</strong> With the battery switch OFF the battery charges while you flash.</p>
+  <p class="banner">You need a computer with Chrome or Edge. A phone cannot do this.</p>
 
   <section class="card">
     <h2>Steps</h2>
     <ol>
-      <li>Use desktop Chrome (or Edge).</li>
-      <li>Plug the ESP32-C3 into the computer with a USB-C cable.</li>
-      <li>Click Install and choose the C3's serial port.</li>
+      <li>Slide the box's battery switch to <strong>OFF</strong>.</li>
+      <li>Plug a USB-C cable into the <strong>ESP32-C3 board's own port</strong> (not the charger board, not the optional side port) and into the computer.</li>
+      <li>Click <strong>Install</strong>. A window lists ports: choose the one named <strong>USB JTAG/serial debug unit</strong> (it can also be called ESP32-C3), then click Connect.</li>
+      <li>Click <strong>Install</strong> again in the next window and wait until it says the installation is complete. Do not unplug before that.</li>
+      <li>Done. The small LED in the box now blinks slowly. Go to <a href="record.html">Record</a> to test it.</li>
     </ol>
     <esp-web-install-button manifest="firmware/manifest.json">
       <button slot="activate" class="primary">Install</button>
-      <span slot="unsupported">This browser cannot flash over USB. Use desktop Chrome or Edge.</span>
+      <span slot="unsupported">This browser cannot flash over USB. Use Chrome or Edge on a computer.</span>
       <span slot="not-allowed">Flashing needs a secure (https) page.</span>
     </esp-web-install-button>
   </section>
 
-  <p class="banner">Android Chrome may not support flashing. Use a desktop computer.</p>
-  <p>If the port does not show up, hold BOOT while plugging the board in, then try again.</p>
+  <section class="card">
+    <h2>If no port shows up</h2>
+    <ol>
+      <li>Try another USB-C cable: some cables only charge.</li>
+      <li>Hold the <strong>BOOT</strong> button on the ESP32-C3 while you plug the cable in, then click Install again.</li>
+    </ol>
+  </section>
+  <p>With the switch OFF, the battery charges while the cable is in.</p>
 </main>
 </body>
 </html>

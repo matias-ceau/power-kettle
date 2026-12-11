@@ -389,12 +389,14 @@ cable still in.
 5. **Record page connects.** On an Android phone with Bluetooth and location
    switched on, open Chrome and go to
    <https://matias-ceau.github.io/power-kettle/record.html>. Tap **Connect**,
-   pick **PowerKettle**.
+   pick **PowerKettle**. The panel at the top of the page changes from "Not
+   connected" to **Ready** and shows the battery reading.
 6. **Battery mV is plausible**: within about 50 to 100 mV of your multimeter
    reading at OUT+ to OUT−. While charging it reads higher than the resting
    battery; that is normal.
-7. **Start recording** and watch the readouts for 10 to 20 seconds with the
-   sensor lying still:
+7. **Start recording**. The panel says **Recording**, the clock runs and
+   **Link** says OK. Scroll down to the **Details** card and watch it for 10
+   to 20 seconds with the sensor lying still:
    - **Samples** keeps climbing.
    - **Rate (Hz)** settles at about **400** (anything within about 396 to 404
      is fine; the chip clock is up to about 1 % off by design and the analysis
@@ -604,4 +606,6 @@ one-time setup in the repository settings:
 | Battery mV reads about double or half | Check both resistors are really 100 kΩ and the midpoint goes to GPIO4. |
 | Soak test noise well above the expected values | Check for a loose ground wire, or add a 10 µF capacitor across the BMI160's 3V3 and GND. |
 | Gaps in a recording | Phone too far, Chrome in the background, battery saver on. |
+| Panel turns amber: "Link lost, retry N" | The phone lost the box: too far away, box switched off, or battery empty. While a recording runs the page keeps trying for as long as it takes and carries on by itself (a new run in the file; the seconds in between are missing). |
+| The page was reloaded or Chrome closed in the middle of a clip | Open the record page again. It offers "A recording started ... was not saved" with **Save it**: the clip up to about the last second before the mishap. |
 | Device resets or disconnects when moved | Loose wire or solder joint. Strain-relieve the wires. |

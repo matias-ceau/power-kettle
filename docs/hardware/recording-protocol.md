@@ -45,7 +45,8 @@ the spec's are only my own earlier measurements.
    chair or table where it is safe from the bell (not on the floor in the
    swing path).
 3. Open <https://matias-ceau.github.io/power-kettle/record.html>.
-4. Tap **Connect** and choose **PowerKettle** (LED goes solid).
+4. Tap **Connect** and choose **PowerKettle** (LED goes solid). The panel at
+   the top of the page says **Ready**.
 
 ## 3. The rules for every clip
 
@@ -61,7 +62,8 @@ For **every clip**:
    this still period to calibrate the sensor: it works out which way is up and
    how much the gyroscope reads when nothing is moving.
 3. Then do the sets below. **Before each set, tap its marker button** on the
-   phone (it is stamped with the exact time). Then pick up the bell and lift.
+   phone (it is stamped with the exact time; the line above the buttons
+   confirms it, e.g. "Last: snatch L at 1:35"). Then pick up the bell and lift.
    After the set, put the bell **down on the floor** and tap `rest` (or just
    wait; see rule 5).
 4. **Do exactly the number of reps stated.** The analysis will be checked
@@ -74,9 +76,14 @@ For **every clip**:
    tap a free-text marker describing it right away, e.g. `oops: dropped bell
    rep 4`. Do not delete anything. A labelled mistake is still useful.
 
-Marker buttons on the page: `snatch L`, `snatch R`, `swing 2H`, `swing L`,
-`swing R`, `rest`, `overhead hold`, `table lift`, plus a free-text box with an
-**Add** button.
+Marker buttons on the page (they appear once a recording runs): `snatch L`,
+`snatch R`, `swing 2H`, `swing L`, `swing R`, `rest`, `overhead hold`,
+`table lift`, plus a free-text box with an **Add** button.
+
+If the panel turns amber and says **Link lost**, the phone has lost the box.
+Leave the page alone: it keeps trying and carries on recording by itself when
+the link is back. Tap a free-text marker such as `link lost in set 2`
+afterwards, because the seconds in between are missing from the file.
 
 The `L` and `R` in `snatch L` / `swing L` mean the hand holding the bell.
 `swing 2H` means a two-handed swing.
@@ -115,8 +122,8 @@ two up roughly.
 ## 6. Saving and getting the files off the phone
 
 At the end of each clip tap **Stop & save**. The file is named
-`pk-YYYYMMDD-HHMMSS.pkraw` (phone's local time). Check the message under the
-buttons: it says "Saved pk-... (N kB)".
+`pk-YYYYMMDD-HHMMSS.pkraw` (phone's local time). Check the message in the
+panel at the top: it says "Saved pk-... (N kB). Clip length m:ss."
 
 What happens next depends on the phone. Android Chrome will most likely just
 **download** the file (the share sheet rarely accepts a file type it does not
@@ -134,9 +141,17 @@ file downloaded:
    checked the files on your computer.
 
 If you never see a download, look in Chrome's three-dot menu, **Downloads**.
-If **Stop & save** said "Not saved yet", tap it again; the recording is kept in
-the page's memory until it is saved. Do not close the tab until it says
-"Saved".
+The page keeps the clip until you start the next recording, so if the file is
+nowhere to be found, tap **Save again**. If the message said "Not saved yet"
+(for example, you closed the share sheet), tap **Save file**. The next
+**Start recording** only appears once the clip has been saved.
+
+The page also keeps a safety copy of the running clip in the browser, updated
+about once a second. If the page is reloaded, Chrome closes or the phone
+restarts in the middle of a clip, open the record page again: it offers "A
+recording started ... was not saved" with **Save it** and **Discard**. The
+saved file is named `pk-...-recovered.pkraw` and holds the clip up to about
+the last second before the mishap.
 
 ## 7. Getting files to your computer and checking them
 
@@ -160,8 +175,9 @@ the page's memory until it is saved. Do not close the tab until it says
 **What a good clip looks like**
 
 - `runs: 1`. A second run means Bluetooth dropped and the page reconnected
-  automatically: every reconnect re-sends start, which begins a new run, and
-  the data between the drop and the reconnect is lost.
+  automatically (the panel showed "Link lost"): every reconnect re-sends
+  start, which begins a new run, and the data between the drop and the
+  reconnect is lost.
 - Rate close to 400 Hz (about 396 to 404).
 - `gaps: 0 (0 samples dropped)`. A few gaps are acceptable but note them; they
   usually mean the phone was too far or Chrome went to the background.
