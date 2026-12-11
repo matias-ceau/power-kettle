@@ -13,12 +13,60 @@ const SITE = "https://kettle.test/power-kettle/";
 const at = (file) => new URL(file, SITE).href;
 const NAVIGATE = { mode: "navigate" }; // the browser opening or reloading a page
 
-// What the worker has to keep: the folder itself, both pages, every style sheet and every script.
-const onDisk = [
-  "./", "index.html", "record.html",
-  ...fs.readdirSync(path.join(APP, "css")).filter((f) => f.endsWith(".css")).map((f) => `css/${f}`),
-  ...fs.readdirSync(path.join(APP, "js")).filter((f) => f.endsWith(".js")).map((f) => `js/${f}`),
-].sort();
+const PAGES = ["index.html", "record.html"]; // the pages that have to open without a connection
+
+/**
+ * The addresses a file of the site makes the browser load, as they are written in it: src and href
+ * of every tag but <a> (a link loads nothing), url() and @import, import and export ... from.
+ * import("...") counts as well, but mind that the worker replaces its set in place: a file that a
+ * page only asked for later could come from a newer set than the page itself.
+ */
+function loads(file) {
+  const source = fs.readFileSync(path.join(APP, file), "utf8");
+  const found = [];
+  const collect = (text, pattern) => { for (const m of text.matchAll(pattern)) found.push(m[1].trim()); };
+  const css = (text) => {
+    collect(text, /url\(\s*["']?([^"')]*)["']?\s*\)/gi);
+    collect(text, /@import\s+["']([^"']*)["']/gi);
+  };
+  const js = (text) => {
+    collect(text, /\bimport\s*(?:[\w$*{}\s,]+?\bfrom\s*)?["']([^"']*)["']/g);
+    collect(text, /\bexport\s*[\w$*{}\s,]+?\bfrom\s*["']([^"']*)["']/g);
+    collect(text, /\bimport\s*\(\s*["']([^"']*)["']/g);
+  };
+  if (file.endsWith(".html")) {
+    for (const [tag] of source.matchAll(/<(?!a[\s>])[a-z][^>]*>/gi)) collect(tag, /\s(?:src|href)\s*=\s*["']([^"']*)["']/gi);
+    css(source); // style elements and style attributes
+    js(source);  // inline module scripts
+  } else if (file.endsWith(".css")) css(source);
+  else if (file.endsWith(".js")) js(source);
+  return found;
+}
+
+/**
+ * Everything the pages load, directly or through what they load. `inside`: files of the site, as
+ * paths below app/. `outside`: "file: address" for every address that leaves the site's folder.
+ */
+function everythingLoadedBy(pages) {
+  const inside = new Set(pages);
+  const outside = [];
+  const todo = [...pages];
+  while (todo.length) {
+    const file = todo.pop();
+    if (!fs.existsSync(path.join(APP, file))) continue; // a test below says that it is missing
+    for (const address of loads(file)) {
+      if (address === "" || address.startsWith("#") || /^(?:data|blob|about):/i.test(address)) continue; // asks no server
+      if (/^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(address)) { outside.push(`${file}: ${address}`); continue; }
+      const target = path.posix.join(path.posix.dirname(file), address.split(/[?#]/)[0]);
+      if (!inside.has(target)) { inside.add(target); todo.push(target); }
+    }
+  }
+  return { inside: [...inside].sort(), outside };
+}
+
+// What the worker has to keep: the folder itself, the pages, and everything they load.
+const loaded = everythingLoadedBy(PAGES);
+const kept = ["./", ...loaded.inside].sort();
 
 /** Lets every promise chain that needs no timer run to its end. */
 async function settle() {
@@ -187,26 +235,43 @@ async function installed() {
   return { ...b, worker };
 }
 
-test("the install asks for exactly the files on disk, past the browser's HTTP cache, then takes over", async () => {
+test("the install asks for exactly what the two pages load, past the browser's HTTP cache, then takes over", async () => {
   const b = browser();
   const worker = b.start();
   await worker.install();
-  assert.deepEqual(b.net.asked.map((a) => a.file).sort(), onDisk);
+  assert.deepEqual(b.net.asked.map((a) => a.file).sort(), kept);
   assert.deepEqual([...new Set(b.net.asked.map((a) => a.cache))], ["reload"]);
   assert.equal(worker.scope.tookOver, true);
 });
 
-test("the two pages, the style sheets and the scripts load nothing from another site", () => {
-  const outside = /(?:src|href)\s*=\s*["']\s*(?:[a-z][a-z0-9+.-]*:)?\/\/[^"']*|url\(\s*["']?\s*(?:[a-z][a-z0-9+.-]*:)?\/\/[^)]*|@import\s+["'][^"']*|\b(?:from|import)\s*\(?\s*["'](?:[a-z][a-z0-9+.-]*:)?\/\/[^"']*/gi;
-  for (const file of onDisk.filter((f) => f !== "./")) {
-    assert.deepEqual(fs.readFileSync(path.join(APP, file), "utf8").match(outside) ?? [], [], file);
-  }
+test("the two pages load nothing from outside the site's folder, and every file they load is there", () => {
+  assert.deepEqual(loaded.outside, []);
+  for (const file of loaded.inside) assert.ok(fs.existsSync(path.join(APP, file)), `${file} is loaded by a page but is not there`);
+});
+
+test("the record page registers the worker, and the worker lies next to the pages", () => {
+  // register("sw.js") is read against the page's address: the worker is sw.js in the site's folder,
+  // which puts it in charge of the whole folder.
+  assert.ok(loaded.inside.includes("js/record-page.js"), "record.html does not load js/record-page.js");
+  assert.match(fs.readFileSync(path.join(APP, "js/record-page.js"), "utf8"), /navigator\.serviceWorker\?\.register\("sw\.js"\)/);
+  assert.ok(fs.existsSync(path.join(APP, "sw.js")));
+});
+
+test("the site is published only after these tests have passed", (t) => {
+  // Without a connection is the only place where a wrong list of files shows, so it must not get
+  // as far as the phone. The Pages workflow publishes on every push to main, whatever CI says.
+  const file = path.join(APP, "../.github/workflows/pages.yml");
+  if (!fs.existsSync(file)) return t.skip("app/ was copied without the repository's workflows");
+  const workflow = fs.readFileSync(file, "utf8");
+  const tested = workflow.search(/run: npm test\s+working-directory: app\b/);
+  assert.notEqual(tested, -1, "the Pages workflow does not run npm test in app/");
+  assert.ok(tested < workflow.indexOf("upload-pages-artifact"), "the Pages workflow publishes before it tests");
 });
 
 test("after the install every file is answered without a connection", async () => {
   const { net, worker } = await installed();
   net.down = true;
-  for (const file of onDisk) {
+  for (const file of kept) {
     const page = file === "./" || file.endsWith(".html");
     assert.equal(await text(worker.request(file, page ? NAVIGATE : {})), `${file} v1`);
   }
@@ -234,7 +299,7 @@ test("with a connection, opening a page first replaces the whole set: page and s
   const { net, worker } = await installed();
   net.version = "v2"; // a deployment
   assert.equal(await text(worker.request("record.html", NAVIGATE)), "record.html v2");
-  assert.deepEqual(net.asked.map((a) => a.file).sort(), onDisk);
+  assert.deepEqual(net.asked.map((a) => a.file).sort(), kept);
   assert.deepEqual([...new Set(net.asked.map((a) => a.cache))], ["no-cache"]); // past the HTTP cache
   net.down = true;
   assert.equal(await text(worker.request("js/format.js")), "js/format.js v2");
@@ -269,7 +334,7 @@ test("a deployment with a file missing changes nothing: the page opens from the 
   net.missing.add("js/journal.js");
   assert.equal(await text(worker.request("record.html", NAVIGATE)), "record.html v1");
   net.down = true;
-  for (const file of onDisk) {
+  for (const file of kept) {
     assert.equal(await text(worker.request(file)), `${file} v1`);
   }
 });
