@@ -9,7 +9,11 @@
   --ok: #1a7f37;
   --warn-bg: #fff4d6;
   --warn-fg: #6b4a00;
-  --danger: #c4261d;
+  --danger: #c4261d;      /* red text on cards */
+  --danger-bg: #c4261d;   /* red fills that carry white text */
+  --amber: #7a5000;       /* amber text on cards */
+  --rec: #c4261d;
+  --field-border: #7b8594;
   --flash: #ffd24a;
   --tap: 48px;
   --gutter: 16px;
@@ -29,7 +33,10 @@
     --warn-bg: #3a2e0a;
     --warn-fg: #ffd98a;
     --danger: #ff6b61;
-    --flash: #b38600;
+    --danger-bg: #b3261e;
+    --amber: #ffd98a;
+    --rec: #ff6b61;
+    --field-border: #6b7686;
   }
 }
 
@@ -78,7 +85,7 @@ button {
   touch-action: manipulation;
 }
 button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
-button.danger { background: var(--danger); color: #fff; border-color: var(--danger); }
+button.danger { background: var(--danger-bg); color: #fff; border-color: var(--danger-bg); }
 button:disabled { opacity: 0.45; cursor: not-allowed; }
 button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
@@ -96,7 +103,7 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); ou
 
 .markers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .markers button { min-height: 56px; transition: background-color 0.1s; }
-button.flash { background: var(--flash); }
+button.flash { background: var(--flash); color: #14181f; }
 .marker-free { display: flex; gap: 8px; margin-top: 8px; }
 .marker-free input {
   flex: 1 1 auto;
@@ -106,16 +113,19 @@ button.flash { background: var(--flash); }
   font: inherit;
   color: var(--fg);
   background: var(--bg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-border);
   border-radius: var(--radius);
 }
 
-#message { min-height: 1.4em; color: var(--muted); overflow-wrap: anywhere; }
+#message { color: var(--muted); overflow-wrap: anywhere; margin: 8px 0 0; }
+#message:empty { display: none; }
 #message.error { color: var(--danger); font-weight: 600; }
+#message.ok { color: var(--ok); font-weight: 600; }
 nav.links { display: grid; gap: 12px; margin-top: 16px; }
 nav.links a {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  justify-content: center;
   min-height: 64px;
   padding: 0 var(--gutter);
   background: var(--card);
@@ -124,3 +134,84 @@ nav.links a {
   font-weight: 700;
   text-decoration: none;
 }
+
+/* ---- shared page header: title left, Home right, full tap height ---- */
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.top h1 { margin: 0; }
+a.back { display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 4px; font-weight: 600; }
+
+.banner.bad { background: var(--danger-bg); color: #fff; }
+
+/* ---- record page: one status panel readable from 2 m ---- */
+.status {
+  background: var(--card);
+  border: 2px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px var(--gutter);
+  margin: 12px 0;
+}
+.status .state { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 1.6rem; font-weight: 800; line-height: 1.2; }
+.status .state::before {
+  content: ""; flex: none; width: 0.7em; height: 0.7em; border-radius: 50%;
+  background: var(--muted);
+}
+.status .clock {
+  margin: 4px 0 8px;
+  font-size: clamp(3.5rem, 21vw, 6rem);
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+.vitals { display: flex; flex-wrap: wrap; gap: 8px 32px; margin: 0; }
+.vitals dt { font-size: 0.875rem; color: var(--muted); }
+.vitals dd { margin: 0; font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.vitals dd[data-tone="bad"] { color: var(--danger); }
+.vitals dd[data-tone="warn"] { color: var(--amber); }
+
+.status[data-tone="idle"] .clock, .status[data-tone="ok"] .clock { color: var(--muted); }
+.status[data-tone="ok"] .state::before { background: var(--ok); }
+.status[data-tone="rec"] { border-color: var(--rec); }
+.status[data-tone="rec"] .state::before { background: var(--rec); }
+/* Problems fill the whole panel, so they show from across the room. */
+.status[data-tone="warn"] { background: var(--warn-bg); color: var(--warn-fg); border-color: var(--warn-fg); }
+.status[data-tone="bad"] { background: var(--danger-bg); color: #fff; border-color: var(--danger-bg); }
+.status[data-tone="warn"] .state::before, .status[data-tone="bad"] .state::before { background: currentColor; }
+.status[data-tone="warn"] :is(dt, dd, #message),
+.status[data-tone="bad"] :is(dt, dd, #message) { color: inherit; }
+
+.actions { margin: 12px 0; }
+.actions > button { min-height: 56px; font-size: 1.125rem; }
+.actions:not(:has(button:not([hidden]))) { display: none; }
+
+.last-marker { font-size: 1.125rem; font-weight: 700; margin: 0 0 8px; }
+
+/* A recording found in the browser's safety copy: one line of text, then Save and Discard. */
+.found p { margin: 0 0 8px; overflow-wrap: anywhere; }
+
+.details h2 { margin-bottom: 4px; }
+.details .readout dd { font-size: 1rem; }
+
+/* Phone in landscape and computers: status left, markers right. */
+@media (min-width: 760px) {
+  main.record { max-width: 1040px; display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; align-items: start; }
+  main.record > .top { grid-column: 1 / -1; }
+  main.record .markers { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+}
+@media (min-width: 760px) and (max-height: 500px) {
+  main.record { padding-top: 4px; }
+  main.record .top h1 { font-size: 1.1rem; }
+  .status .clock { font-size: clamp(3rem, 18vh, 5rem); }
+  .status, .card, .actions { margin: 8px 0; }
+  .markers button { min-height: 52px; }
+  main.record .markers { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .markers button { padding: 4px 6px; line-height: 1.15; }
+  #markers-card h2 { display: none; }  /* the "Last: ..." line labels the card */
+  #markers-card { padding: 8px 12px; }
+  main.record .top a.back { min-height: 40px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}
+nav.links a span { font-weight: 400; font-size: 0.875rem; color: var(--muted); }

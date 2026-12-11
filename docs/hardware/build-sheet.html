@@ -1,0 +1,498 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Power Kettle build sheet</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  @page { size: A4; margin: 0; }
+  :root {
+    --ink: #161a22; --mute: #5b6472; --line: #d9d4c8; --paper: #ffffff;
+    --cream: #f6f2e9; --accent: #e8590c; --accent-soft: #fde8d9;
+    --teal: #0b7a75; --teal-soft: #e0f1ef; --red: #b3261e; --red-soft: #fbe4e1;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #8a8f98; }
+  body { font-family: Inter, "Helvetica Neue", Arial, sans-serif; color: var(--ink); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .page { width: 210mm; height: 297mm; background: var(--paper); margin: 6mm auto; padding: 6.5mm 7.5mm 5mm; position: relative; overflow: hidden; display: flex; flex-direction: column; }
+  @media print { html, body { background: none; } .page { margin: 0; page-break-after: always; } .page:last-child { page-break-after: auto; } }
+  .mono { font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; }
+
+  /* header */
+  header { display: flex; align-items: center; gap: 4mm; padding-bottom: 2.2mm; border-bottom: 1mm solid var(--ink); }
+  header .logo { width: 12mm; height: 12mm; flex: none; }
+  header h1 { font-family: "Inter Display", Inter, sans-serif; font-weight: 900; font-size: 22pt; line-height: 0.95; letter-spacing: -0.02em; margin: 0; }
+  header h1 span { color: var(--accent); }
+  header .tag { font-size: 8pt; color: var(--mute); margin-top: 1mm; letter-spacing: 0.01em; }
+  header .side { margin-left: auto; text-align: right; }
+  header .side b { display: block; font-family: "Inter Display", Inter, sans-serif; font-weight: 800; font-size: 12pt; letter-spacing: 0.08em; text-transform: uppercase; }
+  header .side i { font-style: normal; font-size: 7.5pt; color: var(--mute); }
+  header.slim h1 { font-size: 17pt; }
+  header.slim .logo { width: 10mm; height: 10mm; }
+
+  h2 { font-family: "Inter Display", Inter, sans-serif; font-weight: 800; font-size: 8.5pt; letter-spacing: 0.14em; text-transform: uppercase; margin: 0 0 1.6mm; display: flex; align-items: center; gap: 2mm; }
+  h2::after { content: ""; flex: 1; height: 0.25mm; background: var(--line); }
+  section { margin-top: 2.2mm; }
+
+  /* how it works */
+  .flow { display: flex; align-items: stretch; gap: 0; }
+  .node { flex: 1; background: var(--cream); border: 0.3mm solid var(--line); border-radius: 1.6mm; padding: 1.6mm 1.4mm; text-align: center; }
+  .node b { display: block; font-size: 8pt; font-weight: 700; }
+  .node i { display: block; font-style: normal; font-size: 6pt; color: var(--mute); line-height: 1.25; margin-top: 0.4mm; }
+  .node.hot { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .node.hot i { color: #c9ced6; }
+  .node.sense { background: var(--teal-soft); border-color: #9fd0cb; }
+  .arrow { flex: none; width: 5.5mm; display: flex; align-items: center; justify-content: center; color: var(--accent); font-size: 10pt; font-weight: 800; }
+  .arrow.air { color: var(--teal); letter-spacing: -0.1em; }
+  .explain { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm; margin-top: 2.2mm; }
+  .explain div { font-size: 6.6pt; line-height: 1.36; color: #333a46; }
+  .explain b { color: var(--ink); font-weight: 700; }
+  .explain .k { display: inline-block; font-size: 5.6pt; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: #fff; background: var(--accent); border-radius: 0.8mm; padding: 0.2mm 1.2mm; margin-right: 1mm; vertical-align: 0.15mm; }
+  .explain .k.t { background: var(--teal); }
+  .explain .k.d { background: var(--ink); }
+
+  /* wiring */
+  .wirebox { border: 0.3mm solid var(--line); border-radius: 2mm; background: #fcfbf7; padding: 1.5mm 1.5mm 0.5mm; }
+  svg.wiring { width: 100%; height: auto; display: block; font-family: Inter, Arial, sans-serif; }
+  svg.wiring .box { fill: #eef1f6; stroke: #222; stroke-width: 2; }
+  svg.wiring .reg { fill: #e6f2e6; stroke: #222; stroke-width: 2; }
+  svg.wiring .part { fill: #e9edf3; stroke: #222; stroke-width: 2; }
+  svg.wiring .warn { fill: #fff1c2; stroke: #8a5a00; stroke-width: 2; }
+  svg.wiring .ttl { font-size: 17px; font-weight: 800; fill: #111; }
+  svg.wiring .lbl { font-size: 13.5px; fill: #111; }
+  svg.wiring .pin { font-size: 13.5px; fill: #111; font-weight: 700; }
+  svg.wiring .sub { font-size: 12px; fill: #333; }
+  svg.wiring .note { font-size: 13.5px; fill: #111; }
+  svg.wiring .wt { font-size: 13.5px; fill: #111; font-weight: 700; }
+  svg.wiring .w { fill: none; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
+  svg.wiring .pos { stroke: #b3261e; } svg.wiring .v5 { stroke: #e8590c; } svg.wiring .v33 { stroke: #c2185b; }
+  svg.wiring .gnd { stroke: #222; } svg.wiring .bm { stroke: #0b7a75; } svg.wiring .sda { stroke: #1f5fbf; }
+  svg.wiring .scl { stroke: #1e7a3c; } svg.wiring .int { stroke: #b4600a; } svg.wiring .mid { stroke: #7b3fa0; }
+  svg.wiring .dot { fill: #111; }
+  .legend { display: flex; flex-wrap: wrap; gap: 0.8mm 4mm; font-size: 6.4pt; color: #333a46; margin-top: 1.4mm; }
+  .legend span { display: inline-flex; align-items: center; gap: 1.2mm; }
+  .legend i { width: 6mm; height: 0.9mm; border-radius: 1mm; display: inline-block; }
+
+  /* bottom of side 1 */
+  .trio { display: grid; grid-template-columns: 1.25fr 1fr 0.95fr; gap: 4mm; }
+  .parts { columns: 2; column-gap: 3mm; font-size: 6.9pt; line-height: 1.3; margin: 0; padding: 0; list-style: none; }
+  .parts li { break-inside: avoid; padding-left: 3.6mm; position: relative; margin-bottom: 0.75mm; }
+  .parts li::before, .do li::before { content: ""; position: absolute; left: 0; top: 0.3mm; width: 1.9mm; height: 1.9mm; border: 0.3mm solid var(--ink); border-radius: 0.4mm; background: #fff; }
+  .parts em { font-style: normal; color: var(--mute); }
+  .rules { background: var(--red-soft); border: 0.4mm solid var(--red); border-radius: 2mm; padding: 2.4mm 2.8mm; }
+  .rules h2 { color: var(--red); } .rules h2::after { background: #e9b3ad; }
+  .rules ol { margin: 0; padding-left: 4mm; font-size: 7pt; line-height: 1.34; }
+  .rules li { margin-bottom: 1.1mm; } .rules li:last-child { margin-bottom: 0; }
+  .ident svg { width: 100%; height: auto; display: block; }
+  .ident p { font-size: 6.3pt; color: #333a46; line-height: 1.32; margin: 1mm 0 0; }
+
+  footer { margin-top: auto; padding-top: 2mm; display: flex; justify-content: space-between; font-size: 6pt; color: var(--mute); border-top: 0.25mm solid var(--line); }
+
+  /* steps */
+  .steps { columns: 3; column-gap: 4mm; margin-top: 2.4mm; column-rule: 0.25mm solid var(--line); }
+  .step { break-inside: avoid; display: grid; grid-template-columns: 6.2mm 1fr; column-gap: 1mm; padding: 0; margin-bottom: 2.3mm; }
+  .step .n { font-family: "Inter Display", Inter, sans-serif; font-weight: 900; font-size: 17pt; line-height: 0.85; color: var(--accent); letter-spacing: -0.05em; }
+  .step h3 { font-family: "Inter Display", Inter, sans-serif; font-size: 8.6pt; font-weight: 800; margin: 0; line-height: 1.1; }
+  .step .state { font-size: 5.2pt; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--teal); margin: 0.3mm 0 0.7mm; }
+  .do { list-style: none; margin: 0; padding: 0; font-size: 7.05pt; line-height: 1.28; }
+  .do li { position: relative; padding-left: 3.1mm; margin-bottom: 0.45mm; }
+  .do b { font-weight: 700; }
+  .v { font-family: "JetBrains Mono", monospace; font-size: 6.1pt; font-weight: 700; background: var(--accent-soft); border-radius: 0.8mm; padding: 0 1mm; white-space: nowrap; }
+  .v.bad { background: var(--red-soft); color: var(--red); }
+  .subh { font-size: 5.6pt; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; margin: 1.2mm 0 0.7mm; color: var(--ink); }
+  .why { font-size: 5.95pt; line-height: 1.3; color: #4a5361; margin: 0.7mm 0 0; padding-left: 1.5mm; border-left: 0.5mm solid var(--line); }
+  .why b { color: var(--teal); font-weight: 800; letter-spacing: 0.08em; font-size: 5pt; text-transform: uppercase; margin-right: 0.8mm; }
+
+  .lower { display: grid; grid-template-columns: 1.55fr 1fr; gap: 5mm; margin-top: 1mm; }
+  .boxdraw svg { width: 100%; height: auto; display: block; font-family: Inter, Arial, sans-serif; }
+  .leds { font-size: 6.9pt; line-height: 1.3; }
+  .leds table { border-collapse: collapse; width: 100%; }
+  .leds td { padding: 0.75mm 0; vertical-align: top; border-bottom: 0.2mm solid var(--line); }
+  .leds td:first-child { width: 23mm; font-weight: 700; padding-right: 1.5mm; }
+  .leds tr:last-child td { border-bottom: 0; }
+  .blink { display: inline-block; width: 2mm; height: 2mm; border-radius: 50%; background: var(--teal); margin-right: 0.6mm; vertical-align: -0.2mm; }
+  .blink.o { background: none; border: 0.3mm solid var(--teal); }
+  .blink.r { background: var(--red); } .blink.b { background: #1f5fbf; }
+
+  header .how { margin-left: auto; max-width: 96mm; font-size: 6.3pt; line-height: 1.33; color: #333a46; }
+  header .how b { color: var(--ink); }
+  .url { font-family: "JetBrains Mono", monospace; font-size: 5.7pt; word-break: break-all; }
+  .boxdraw svg { width: 100%; height: auto; display: block; font-family: Inter, Arial, sans-serif; margin-top: 1mm; }
+  .fix { margin-top: auto; display: grid; grid-template-columns: auto repeat(4, 1fr); gap: 3mm; align-items: start; font-size: 6.2pt; line-height: 1.28; color: #333a46; padding: 1.6mm 2.4mm; border: 0.3mm solid var(--line); border-radius: 1.6mm; }
+  .fix .t { font-family: "Inter Display", Inter, sans-serif; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; font-size: 6pt; color: var(--red); max-width: 16mm; }
+  .fix div b { display: block; color: var(--ink); }
+  .lights { margin-top: 1.5mm; display: flex; flex-wrap: nowrap; justify-content: space-between; gap: 0.6mm 2mm; font-size: 6.1pt; white-space: nowrap; padding: 1.5mm 2.4mm; background: var(--cream); border-radius: 1.6mm; align-items: center; }
+  .lights b.t { font-family: "Inter Display", Inter, sans-serif; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; font-size: 6pt; }
+  footer { margin-top: 1.4mm; padding-top: 1.2mm; }
+  .rule3 { display: flex; gap: 3mm; margin-top: 1.4mm; font-size: 6.4pt; line-height: 1.25; }
+  .rule3 div { flex: 1; background: var(--red-soft); border-left: 0.9mm solid var(--red); border-radius: 0.8mm; padding: 0.9mm 1.8mm; }
+  .legend { margin-top: 1.3mm; justify-content: space-between; }
+  section.top { display: grid; grid-template-columns: 1fr 30mm; gap: 2.5mm; align-items: stretch; }
+  section.top .wirebox { align-self: start; }
+  aside { display: flex; flex-direction: column; gap: 1.5mm; }
+  aside .rule { background: var(--red-soft); border-left: 0.9mm solid var(--red); border-radius: 0.8mm; padding: 1.2mm 1.6mm; font-size: 6.3pt; line-height: 1.27; }
+  aside .key { display: flex; flex-direction: column; gap: 0.7mm; font-size: 6.2pt; color: #333a46; margin-top: 0.8mm; }
+  aside .key span { display: flex; align-items: center; gap: 1.4mm; }
+  aside .key i { width: 6mm; height: 0.9mm; border-radius: 1mm; display: inline-block; flex: none; }
+  aside .tip { font-size: 6.2pt; line-height: 1.3; background: var(--cream); border-radius: 0.8mm; padding: 1.1mm 1.6mm; }
+  aside .tip:first-of-type { margin-top: auto; }
+  .ebc { font-family: "JetBrains Mono", monospace; font-size: 8.5pt; letter-spacing: 0.05em; }
+  header .tag { white-space: nowrap; }
+  .url { word-break: normal; overflow-wrap: anywhere; }
+  .steps { margin-top: 3mm; }
+</style>
+</head>
+<body>
+
+<div class="page">
+  <header>
+    <svg class="logo" viewBox="0 0 60 60" aria-hidden="true">
+      <path d="M19 26 C13 10 20 5 30 5 C40 5 47 10 41 26" fill="none" stroke="#161a22" stroke-width="6" stroke-linecap="round"/>
+      <circle cx="30" cy="38" r="19" fill="#161a22"/>
+      <rect x="22" y="32" width="16" height="12" rx="2" fill="#e8590c"/>
+      <path d="M43 22 q6 4 6 12 M47 17 q9 7 9 18" fill="none" stroke="#0b7a75" stroke-width="2.4" stroke-linecap="round"/>
+    </svg>
+    <div>
+      <h1>POWER <span>KETTLE</span></h1>
+      <div class="tag">Build sheet · Bluetooth motion sensor for a 32 kg kettlebell</div>
+    </div>
+    <div class="how"><b>How it works.</b> The BMI160 measures acceleration and rotation 400 times a second; the ESP32-C3 sends the readings to your phone over Bluetooth, and the phone records them. <b>Switch ON:</b> the battery feeds the C3 through diode D1, and the C3's own regulator makes 3.3 V. <b>Cable in:</b> the C3 runs from USB and the battery charges. Switch OFF to charge fully.</div>
+  </header>
+
+  <section class="top">
+    <div class="wirebox"><svg class="wiring" xmlns="http://www.w3.org/2000/svg" viewBox="22 34 1146 634" role="img" aria-label="Wiring diagram">
+
+  <rect class="box" x="30" y="60" width="120" height="80" rx="6"/>
+  <text class="ttl" x="45" y="92">LiPo</text>
+  <text class="sub" x="45" y="110">1S 600 mAh</text>
+  <text class="pin" x="138" y="86" text-anchor="end">+</text>
+  <text class="pin" x="138" y="126" text-anchor="end">&#8722;</text>
+
+  <rect class="box" x="200" y="40" width="170" height="230" rx="6"/>
+  <text class="ttl" x="285" y="66" text-anchor="middle">TP4056</text>
+  <text class="sub" x="285" y="156" text-anchor="middle">protected (DW01A + 8205A)</text>
+  <text class="sub" x="285" y="186" text-anchor="middle">its own USB-C socket:</text>
+  <text class="sub" x="285" y="202" text-anchor="middle">NOT USED (block it)</text>
+  <text class="pin" x="208" y="86">B+</text>
+  <text class="pin" x="208" y="126">B&#8722;</text>
+  <text class="pin" x="362" y="86" text-anchor="end">OUT+</text>
+  <text class="pin" x="362" y="126" text-anchor="end">OUT&#8722;</text>
+  <text class="pin" x="240" y="260" text-anchor="middle">IN+</text>
+  <text class="sub" x="322" y="260" text-anchor="middle">IN&#8722; empty</text>
+  <path class="w pos" d="M150 82 H200"/>
+  <path class="w bm" d="M150 122 H200"/>
+
+  <!-- OUT+ -> switch -> diode -> C3 5V ; OUT- = ground -->
+  <path class="w pos" d="M370 82 H440"/>
+  <rect class="part" x="440" y="66" width="70" height="32" rx="6"/>
+  <text class="sub" x="475" y="86" text-anchor="middle">switch</text>
+  <path class="w pos" d="M510 82 H860 V150"/>
+  <path class="w gnd" d="M370 122 H800 V340"/>
+  <rect class="part" x="845" y="150" width="30" height="50" rx="3"/>
+  <path class="w gnd" d="M845 192 H875"/>
+  <text class="lbl" x="884" y="166">D1: 1N5819</text>
+  <text class="sub" x="884" y="182">stripe towards the C3</text>
+  <path class="w v5" d="M860 200 V340"/>
+
+  <!-- 4-LED battery gauge: after the switch, so it is dark and draws nothing when OFF -->
+  <circle class="dot" cx="562" cy="82" r="5"/>
+  <path class="w pos" d="M562 82 V116 a6 6 0 0 1 0 12 V138"/>
+  <circle class="dot" cx="608" cy="122" r="5"/>
+  <path class="w gnd" d="M608 122 V138"/>
+  <rect class="box" x="535" y="138" width="100" height="52" rx="6"/>
+  <text class="pin" x="562" y="154" text-anchor="middle">+</text>
+  <text class="pin" x="608" y="154" text-anchor="middle">&#8722;</text>
+  <text class="sub" x="585" y="170" text-anchor="middle">4-LED battery</text>
+  <text class="sub" x="585" y="184" text-anchor="middle">gauge</text>
+
+  <!-- "Switch is ON" sense: switch output -> D2 -> node X; X -> 220 ohm -> PNP base; X -> 2.2 k -> ground -->
+  <circle class="dot" cx="690" cy="82" r="5"/>
+  <path class="w pos" d="M690 82 V116 a6 6 0 0 1 0 12 V135"/>
+  <rect class="part" x="675" y="135" width="30" height="44" rx="3"/>
+  <path class="w gnd" d="M675 172 H705"/>
+  <text class="lbl" x="712" y="152">D2: 1N5819</text>
+  <text class="sub" x="712" y="168">stripe down</text>
+  <path class="w mid" d="M690 179 V215"/>
+  <circle class="dot" cx="690" cy="200" r="5"/>
+  <path class="w mid" d="M690 200 H515 V215"/>
+  <rect class="part" x="503" y="215" width="24" height="40" rx="3"/>
+  <text class="lbl" x="497" y="240" text-anchor="end">220 &#937;</text>
+  <path class="w mid" d="M515 255 V280"/>
+  <rect class="part" x="678" y="215" width="24" height="40" rx="3"/>
+  <text class="lbl" x="708" y="240">2.2 k&#937;</text>
+  <path class="w gnd" d="M690 255 V265"/>
+  <path class="w gnd" d="M670 265 H710"/><path class="w gnd" d="M678 275 H702"/><path class="w gnd" d="M686 285 H694"/>
+
+  <!-- PNP: emitter on the 5 V pin, collector -> 3 x 22 ohm -> IN+ -->
+  <rect class="reg" x="470" y="280" width="90" height="60" rx="6"/>
+  <text class="pin" x="515" y="297" text-anchor="middle">B</text>
+  <text class="pin" x="552" y="314" text-anchor="end">E</text>
+  <text class="pin" x="478" y="314">C</text>
+  <text class="sub" x="515" y="332" text-anchor="middle">S8550 (PNP)</text>
+  <circle class="dot" cx="860" cy="310" r="5"/>
+  <path class="w v5" d="M860 310 H806 a6 6 0 0 0 -12 0 H560"/>
+  <path class="w v5" d="M470 310 H330"/>
+  <rect class="part" x="270" y="298" width="60" height="24" rx="3"/>
+  <text class="lbl" x="300" y="340" text-anchor="middle">3 &#215; 22 &#937; in parallel</text>
+  <path class="w v5" d="M270 310 H240 V270"/>
+
+  <!-- Optional power-only charge port -->
+  <rect class="box" x="30" y="350" width="130" height="110" rx="6"/>
+  <text class="ttl" x="42" y="376">USB-C</text>
+  <text class="sub" x="42" y="412">breakout: power</text>
+  <text class="sub" x="42" y="428">only (optional)</text>
+  <text class="sub" x="42" y="450">D+ D&#8722; empty</text>
+  <text class="pin" x="152" y="394" text-anchor="end">V</text>
+  <text class="pin" x="152" y="434" text-anchor="end">G</text>
+  <path class="w v5" d="M160 390 H600 V310"/>
+  <circle class="dot" cx="600" cy="310" r="5"/>
+  <path class="w gnd" d="M160 430 H200 V450"/>
+  <path class="w gnd" d="M180 450 H220"/><path class="w gnd" d="M188 460 H212"/><path class="w gnd" d="M196 470 H204"/>
+
+  <!-- ESP32-C3 -->
+  <rect class="box" x="700" y="340" width="210" height="270" rx="6"/>
+  <text class="ttl" x="805" y="444" text-anchor="middle">ESP32-C3</text>
+  <text class="sub" x="805" y="596" text-anchor="middle">SuperMini</text>
+  <rect class="warn" x="752" y="462" width="96" height="68" rx="6"/>
+  <text class="wt" x="800" y="482" text-anchor="middle">own USB-C</text>
+  <text class="sub" x="800" y="498" text-anchor="middle">= FLASH</text>
+  <text class="sub" x="800" y="514" text-anchor="middle">+ charge</text>
+  <text class="pin" x="708" y="424">GPIO4</text>
+  <text class="pin" x="902" y="384" text-anchor="end">3V3</text>
+  <text class="pin" x="902" y="424" text-anchor="end">GND</text>
+  <text class="pin" x="902" y="464" text-anchor="end">GPIO6</text>
+  <text class="pin" x="902" y="504" text-anchor="end">GPIO7</text>
+  <text class="pin" x="902" y="544" text-anchor="end">GPIO3</text>
+  <text class="pin" x="800" y="358" text-anchor="middle">GND</text>
+  <text class="pin" x="860" y="358" text-anchor="middle">5V</text>
+
+  <!-- BMI160 -->
+  <rect class="box" x="1020" y="340" width="140" height="320" rx="6"/>
+  <text class="ttl" x="1090" y="646" text-anchor="middle">BMI160</text>
+  <text class="pin" x="1028" y="384">3V3</text>
+  <text class="pin" x="1028" y="424">GND</text>
+  <text class="pin" x="1028" y="464">SDA</text>
+  <text class="pin" x="1028" y="504">SCL</text>
+  <text class="pin" x="1028" y="544">INT1</text>
+  <text class="pin" x="1028" y="584">CS</text>
+  <text class="pin" x="1028" y="624">SAO</text>
+  <path class="w v33" d="M910 380 H1020"/>
+  <path class="w gnd" d="M910 420 H1020"/>
+  <path class="w sda" d="M910 460 H1020"/>
+  <path class="w scl" d="M910 500 H1020"/>
+  <path class="w int" d="M910 540 H1020"/>
+  <text class="sub" x="965" y="454" text-anchor="middle">I&#178;C data</text>
+  <text class="sub" x="965" y="494" text-anchor="middle">I&#178;C clock</text>
+  <text class="sub" x="965" y="534" text-anchor="middle">FIFO ready</text>
+  <path class="w v33" d="M1020 580 H990"/>
+  <text class="sub" x="986" y="584" text-anchor="end">tie to 3V3</text>
+  <path class="w gnd" d="M1020 620 H990"/>
+  <text class="sub" x="986" y="624" text-anchor="end">tie to GND</text>
+
+  <!-- Battery divider, tapped on OUT+ before the switch -->
+  <circle class="dot" cx="400" cy="82" r="5"/>
+  <path class="w pos" d="M400 82 V116 a6 6 0 0 1 0 12 V150"/>
+  <rect class="part" x="385" y="150" width="30" height="60" rx="3"/>
+  <text class="lbl" x="422" y="185">100 k&#937;</text>
+  <path class="w mid" d="M400 210 V304 a6 6 0 0 1 0 12 V384 a6 6 0 0 1 0 12 V440"/>
+  <circle class="dot" cx="400" cy="420" r="5"/>
+  <path class="w mid" d="M400 420 H700"/>
+  <text class="sub" x="590" y="412" text-anchor="middle">half the battery voltage</text>
+  <rect class="part" x="385" y="440" width="30" height="46" rx="3"/>
+  <text class="lbl" x="422" y="468">100 k&#937;</text>
+  <path class="w gnd" d="M400 486 V500"/>
+  <path class="w gnd" d="M380 500 H420"/><path class="w gnd" d="M388 510 H412"/><path class="w gnd" d="M396 520 H404"/>
+
+  <rect class="warn" x="30" y="170" width="150" height="96" rx="6"/>
+  <text class="wt" x="40" y="190">B&#8722; is NOT ground.</text>
+  <text class="note" x="40" y="208">Only the battery</text>
+  <text class="note" x="40" y="224">connects to B&#8722;.</text>
+  <text class="note" x="40" y="246">Ground = OUT&#8722;.</text>
+</svg></div>
+    <aside>
+      <div class="rule"><b>B− is not ground.</b> Only the battery's black wire goes there. Ground is OUT−.</div>
+      <div class="rule"><b>Never use the TP4056's own USB socket.</b> It skips the 22 Ω resistors and charges at 1 A.</div>
+      <div class="rule"><b>Solder with the switch OFF</b> and no cable in. The battery goes on after the charger's other wires.</div>
+      <div class="tip"><b>S8550</b>, flat side facing you, legs down:<br><b class="ebc">E · B · C</b></div>
+      <div class="tip"><b>Diodes:</b> current flows towards the stripe.</div>
+    </aside>
+  </section>
+  <div class="legend">
+        <span><i style="background:#b3261e"></i>battery +</span>
+        <span><i style="background:#e8590c"></i>C3 5V pin (USB or battery)</span>
+        <span><i style="background:#c2185b"></i>3.3 V</span>
+        <span><i style="background:#222"></i>ground</span>
+        <span><i style="background:#0b7a75"></i>battery − only</span>
+        <span><i style="background:#7b3fa0"></i>signal</span>
+        <span>● joined</span>
+        <span>⌒ hop = not joined</span>
+      </div>
+
+  <div class="steps">
+
+    <div class="step"><div class="n">1</div><div>
+      <h3>Check the sensor board</h3>
+      <div class="state">BMI160 alone · meter on Ω</div>
+      <ul class="do">
+        <li>Measure <b>CS</b> and <b>SAO</b>, each against 3V3 and GND.</li>
+        <li>You want <b>CS at 3V3, SAO at GND</b>. A pin open to both gets a jumper in step 7.</li>
+        <li>Tied the wrong way at <span class="v bad">≈0 Ω</span>: cut that tie.</li>
+      </ul>
+      <p class="why"><b>Why</b>CS high makes the chip speak I²C. SAO low gives it address 0x68, the one the firmware looks for.</p>
+    </div></div>
+
+    <div class="step"><div class="n">2</div><div>
+      <h3>Check the charger board</h3>
+      <div class="state">TP4056 · no battery</div>
+      <ul class="do">
+        <li>It has the chips <b>DW01A</b> and <b>8205A</b>, and six pads.</li>
+        <li><b>B+↔OUT+</b> beeps. <b>B−↔OUT−</b> stays silent.</li>
+        <li>Tape over its USB socket for good.</li>
+      </ul>
+      <p class="why"><b>Why</b>Those two chips cut the battery off before it runs too empty. They sit between B− and OUT−.</p>
+    </div></div>
+
+    <div class="step"><div class="n">3</div><div>
+      <h3>Pre-wire the charger</h3>
+      <div class="state">Still no battery</div>
+      <ul class="do">
+        <li>Twist the <b>three 22 Ω</b> side by side, solder both ends: <span class="v">≈7 Ω</span>. One end → <b>IN+</b>.</li>
+        <li><b>OUT+</b>: red wire, plus one leg of a <b>100 kΩ</b>.</li>
+        <li><b>OUT−</b>: black wire. IN− stays empty.</li>
+      </ul>
+      <p class="why"><b>Why</b>The TP4056 pushes 1 A, too much for 600 mAh. Through 7 Ω the current cannot exceed (5 V − battery) ÷ 7.3: about 0.15 A, 0.27 A at worst. Three resistors share the heat.</p>
+    </div></div>
+
+    <div class="step"><div class="n">4</div><div>
+      <h3>Attach the battery</h3>
+      <div class="state">Live from here on</div>
+      <ul class="do">
+        <li>Red probe on the red wire: <span class="v">+3.3…4.2 V</span>.</li>
+        <li><b>Red → B+</b> first, then <b>black → B−</b>.</li>
+        <li>OUT+↔OUT−: <span class="v">3.3…4.2 V</span>. 0 V is fine before the first charge.</li>
+      </ul>
+      <p class="why"><b>Why</b>OUT+ is the same wire as B+, so it is live now. Keep free ends taped.</p>
+    </div></div>
+
+    <div class="step"><div class="n">5</div><div>
+      <h3>Switch and gauge</h3>
+      <div class="state">No cable</div>
+      <ul class="do">
+        <li>Switch into the red wire: <b>middle pin + one outer pin</b>.</li>
+        <li>Gauge <b>+</b> → switch output. Gauge <b>−</b> → black wire.</li>
+        <li>ON: battery voltage, gauge lit. OFF: <span class="v">0 V</span>. Leave it OFF.</li>
+      </ul>
+      <p class="why"><b>Why</b>After the switch, the gauge draws nothing when the box is off.</p>
+    </div></div>
+
+    <div class="step"><div class="n">6</div><div>
+      <h3>C3, two diodes, transistor</h3>
+      <div class="state">Switch OFF · no cable</div>
+      <ul class="do">
+        <li>Switch output → <b>D1</b> → C3 <b>5V</b>. Black wire → C3 <b>GND</b>.</li>
+        <li>Switch output → <b>D2</b> → <b>sense point</b>. Both stripes point away from the switch.</li>
+        <li>Sense point → <b>2.2 kΩ</b> → GND, and → <b>220 Ω</b> → S8550 <b>base</b>.</li>
+        <li><b>Emitter</b> → C3 <b>5V</b>. <b>Collector</b> → free end of the 22 Ω bundle.</li>
+        <li>Second <b>100 kΩ</b> → GND. Junction of the two → <b>GPIO4</b>.</li>
+        <li>Sleeve every bare joint.</li>
+      </ul>
+      <p class="why"><b>Why</b>D1 keeps USB's 5 V out of the battery. The transistor is a gate to the charger: shut on battery, because base and emitter sit at the same voltage; open when a cable lifts the emitter to 5 V. D2 keeps the gauge dark while charging. The 100 kΩ pair halves the battery voltage so the C3 can read it.</p>
+    </div></div>
+
+    <div class="step"><div class="n">7</div><div>
+      <h3>Wire the sensor</h3>
+      <div class="state">Switch OFF · no cable</div>
+      <ul class="do">
+        <li>C3 <b>3V3</b> → BMI160 <b>3V3</b>, not VIN. <b>GND</b> → <b>GND</b>.</li>
+        <li><b>GPIO6 → SDA</b>, <b>GPIO7 → SCL</b>, <b>GPIO3 → INT1</b>.</li>
+        <li>Jumpers from step 1. Never use GPIO2, 8 or 9.</li>
+      </ul>
+      <p class="why"><b>Why</b>SDA is data, SCL the clock. INT1 is a doorbell the sensor rings when 20 readings are waiting.</p>
+    </div></div>
+
+    <div class="step"><div class="n">8</div><div>
+      <h3>Check, then flash</h3>
+      <div class="state">Still loose on the desk</div>
+      <ul class="do">
+        <li>No steady beep: <b>5V↔GND</b>, <b>3V3↔GND</b>, <b>SDA↔SCL</b>.</li>
+        <li>Switch OFF. Data cable into the <b>C3's own socket</b>.</li>
+        <li>Desktop Chrome → <b>Install</b>:<br><span class="url">matias-ceau.github.io/<wbr>power-kettle/flash.html</span></li>
+        <li>C3 not listed? Hold <b>BOOT</b> while plugging in.</li>
+      </ul>
+    </div></div>
+
+    <div class="step"><div class="n">9</div><div>
+      <h3>Test on the bench</h3>
+      <div class="subh">Charging · switch OFF, cable in</div>
+      <ul class="do">
+        <li>TP4056 LED lit, gauge dark, cell cool.</li>
+        <li>Volts across the 22 Ω bundle: <span class="v">0.5…2 V</span>. <span class="v bad">Over 2.2 V</span>: unplug.</li>
+      </ul>
+      <div class="subh">On battery · cable out, switch ON</div>
+      <ul class="do">
+        <li>C3 5V: <span class="v">battery − 0.3 V</span>. 3V3: <span class="v">≈3.3 V</span>.</li>
+        <li>TP4056 IN+↔OUT−: <span class="v">under 1 V</span>.</li>
+        <li>Android Chrome, <span class="url">…/record.html</span> → Connect: <span class="v">≈400 Hz</span>, <span class="v">0 gaps</span>.</li>
+      </ul>
+      <p class="why"><b>Why</b>Volts across the bundle ÷ 7.3 = charge current in amps, so it doubles as your ammeter. Under 1 V at IN+ proves the battery is not feeding the charger.</p>
+    </div></div>
+
+    <div class="step"><div class="n">10</div><div>
+      <h3>Box it</h3>
+      <div class="state">Tape first, epoxy last</div>
+      <ul class="do">
+        <li>Tape it together, stick it on the bell, do a real set, check the recording. <b>Then</b> epoxy.</li>
+        <li>Sensor on Kapton, bedded <b>rigidly</b> in epoxy, flat on the plate. No foam.</li>
+        <li>Battery on the plate. C3 and TP4056 under the lid, <b>antenna end at an edge</b>.</li>
+      </ul>
+      <div class="boxdraw">
+        <svg viewBox="0 0 300 118" aria-label="Side view of the box on the kettlebell">
+          <defs><pattern id="iron" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#2a2f3a"/><path d="M0 0 v8" stroke="#3d4452" stroke-width="3"/></pattern></defs>
+          <g font-size="10.5" fill="#161a22" font-weight="600">
+            <rect x="0" y="100" width="176" height="18" fill="url(#iron)"/>
+            <rect x="8" y="88" width="160" height="12" fill="#f6c9a6"/>
+            <g fill="#7a8290" stroke="#161a22" stroke-width="0.8"><rect x="16" y="80" width="22" height="20"/><rect x="46" y="80" width="22" height="20"/><rect x="76" y="80" width="22" height="20"/><rect x="106" y="80" width="22" height="20"/><rect x="136" y="80" width="22" height="20"/></g>
+            <rect x="12" y="74" width="152" height="6" fill="#161a22"/>
+            <path d="M8 88 V10 M168 88 V10" stroke="#161a22" stroke-width="2" fill="none"/>
+            <path d="M5 11 H171" stroke="#0b7a75" stroke-width="2.2" stroke-dasharray="6 3" fill="none"/>
+            <rect x="15" y="61" width="40" height="13" rx="2" fill="#f6c9a6"/><rect x="18" y="64" width="34" height="5" fill="#7b3fa0"/>
+            <rect x="62" y="46" width="100" height="27" rx="3" fill="#e9edf3" stroke="#161a22"/>
+            <text x="112" y="63" text-anchor="middle" font-size="9.5">battery</text>
+            <rect x="84" y="22" width="80" height="7" fill="#161a22"/><rect x="154" y="16" width="9" height="6" fill="#e8590c"/>
+            <rect x="13" y="22" width="62" height="7" fill="#1f5fbf"/>
+            <g stroke="#5b6472" stroke-width="0.8" fill="none"><path d="M163 19 H186"/><path d="M40 29 V38 H186"/><path d="M36 61 V54 H186"/><path d="M164 77 H186"/><path d="M168 92 H186"/><path d="M176 109 H186"/></g>
+            <text x="96" y="7" fill="#0b7a75" text-anchor="middle" font-size="9">clear lid</text>
+            <text x="190" y="23">C3, antenna end</text>
+            <text x="190" y="41">TP4056, gauge</text>
+            <text x="190" y="57">BMI160 in epoxy</text>
+            <text x="190" y="80">steel plate</text>
+            <text x="190" y="95">magnets + epoxy</text>
+            <text x="190" y="112">kettlebell</text>
+          </g>
+        </svg>
+      </div>
+      <p class="why"><b>Why</b>Any flex between sensor and bell shows up as noise. Flat on the plate, one sensor axis points straight out of the bell's face.</p>
+    </div></div>
+
+  </div>
+
+  <div class="fix">
+    <b class="t">If it goes wrong</b>
+    <div><b>Gauge glows while charging, switch OFF</b>D2 is the wrong way round.</div>
+    <div><b>TP4056 LED lit with no cable in</b>Transistor legs or D2 wrong: the battery is feeding its own charger.</div>
+    <div><b>C3 keeps restarting on battery</b>Cell below 3.5 V, or D1 is not a 1N5819 or 1N5817.</div>
+    <div><b>Sensor not found</b>SDA and SCL swapped, or CS / SAO not tied (step 1).</div>
+  </div>
+  <div class="lights">
+    <b class="t">Lights</b>
+    <span><span class="blink o"></span><b>C3 slow blink</b> waiting for the phone</span>
+    <span><span class="blink"></span><b>C3 solid</b> connected</span>
+    <span><span class="blink r"></span><b>C3 fast blink</b> battery below 3.5 V, charge</span>
+    <span><span class="blink r"></span><b>TP4056 red</b> charging</span>
+    <span><span class="blink b"></span><b>TP4056 blue</b> full, 4 to 5 h</span>
+  </div>
+  <footer><span>Full guide and troubleshooting: docs/hardware/build-guide.md</span><span>Not bench-tested yet: step 9 is the test. Runtime (about 6 h) and the 3.5 V cut-off are estimates.</span></footer>
+</div>
+
+</body>
+</html>

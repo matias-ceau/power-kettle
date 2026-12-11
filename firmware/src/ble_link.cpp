@@ -17,12 +17,22 @@ CommandHandler g_on_command = nullptr;
 std::atomic<uint16_t> g_conn{BLE_HS_CONN_HANDLE_NONE};
 std::atomic<uint16_t> g_mtu{0};
 
+// Log only: the connection interval decides how many packets per second the
+// phone can take (the stream needs about 21), so it belongs in the serial log.
+void print_conn_params(const char* what, const NimBLEConnInfo& info) {
+  unsigned itvl_us = info.getConnInterval() * 1250u;  // unit is 1.25 ms
+  Serial.printf("[ble] %s: interval %u.%02u ms, latency %u, timeout %u ms\n", what,
+                itvl_us / 1000, (itvl_us % 1000) / 10, info.getConnLatency(),
+                info.getConnTimeout() * 10u);
+}
+
 class ServerCallbacks : public NimBLEServerCallbacks {
   void onConnect(NimBLEServer*, NimBLEConnInfo& info) override {
     g_mtu = info.getMTU();  // 23 until an MTU exchange completes
     g_conn = info.getConnHandle();
     Serial.printf("[ble] connected %s, mtu %u\n", info.getAddress().toString().c_str(),
                   info.getMTU());
+    print_conn_params("connection", info);
     // setMTU() only sets the value offered in an exchange; not every central
     // starts one, so the peripheral does. The result arrives in onMTUChange.
     int rc = ble_gattc_exchange_mtu(info.getConnHandle(), nullptr, nullptr);
@@ -40,6 +50,14 @@ class ServerCallbacks : public NimBLEServerCallbacks {
     if (info.getConnHandle() == g_conn) g_mtu = mtu;
     Serial.printf("[ble] mtu %u -> %u samples/packet\n", mtu,
                   static_cast<unsigned>(pk::max_samples_for_mtu(mtu)));
+  }
+
+  void onConnParamsUpdate(NimBLEConnInfo& info) override {
+    print_conn_params("connection updated", info);
+  }
+
+  void onPhyUpdate(NimBLEConnInfo&, uint8_t tx_phy, uint8_t rx_phy) override {
+    Serial.printf("[ble] phy tx %u, rx %u (1 = 1M, 2 = 2M, 3 = coded)\n", tx_phy, rx_phy);
   }
 };
 
@@ -97,6 +115,18 @@ bool BleLink::send_imu(const uint8_t* data, size_t len) {
   // notify() returns false when NimBLE could not allocate/queue the packet
   // (mbuf pool exhausted while the link is congested).
   return g_imu->notify(data, len, conn);
+}
+
+void BleLink::keep_advertising() {
+  static bool idle_last_call = false;
+  bool idle = !connected() && !NimBLEDevice::getAdvertising()->isAdvertising();
+  // Two calls in a row: the instant between the controller accepting a
+  // connection and the connect callback must not look like a dead radio.
+  if (idle && idle_last_call) {
+    bool ok = NimBLEDevice::startAdvertising();
+    Serial.printf("[ble] not connected and not advertising: restart %s\n", ok ? "ok" : "failed");
+  }
+  idle_last_call = idle;
 }
 
 void BleLink::send_status(const uint8_t* data, size_t len) {

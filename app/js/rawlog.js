@@ -11,6 +11,7 @@ const MAX_PAYLOAD = 0xffff;
 export class RawLogWriter {
   #chunks = [];
   #size = 0;
+  #taken = 0; // chunks already handed out by takeNew()
 
   constructor(meta) {
     const metaBytes = new TextEncoder().encode(JSON.stringify(meta));
@@ -38,6 +39,16 @@ export class RawLogWriter {
     dv.setUint16(9, payloadBytes.length, true);
     rec.set(payloadBytes, REC_HEADER_BYTES);
     this.#push(rec);
+  }
+
+  /**
+   * The chunks added since the last call, for a safety copy (see journal.js); the first call
+   * includes the file header. Nothing is removed: toBytes() still returns the whole file.
+   */
+  takeNew() {
+    const fresh = this.#chunks.slice(this.#taken);
+    this.#taken = this.#chunks.length;
+    return fresh;
   }
 
   toBytes() {

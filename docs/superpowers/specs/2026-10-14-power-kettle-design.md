@@ -56,65 +56,55 @@ can be re-analysed when the algorithms improve.
 
 | Part | Notes |
 |---|---|
-| ESP32-C3 SuperMini | Owned. BLE 5, USB-C (flashing, serial log). Powered on its 5V pin from the boost through a Schottky; its onboard LDO makes 3.3 V. |
+| ESP32-C3 SuperMini | Owned. BLE 5, USB-C (flashing, serial log). Powered on its 5V pin from the battery through a Schottky, or from its own USB; its onboard LDO makes 3.3 V. |
 | BMI160 breakout (purple GY-BMI160) | Owned. ±16 g accel, ±2000 °/s gyro, 1 KB FIFO. Chosen over the MPU-9250 board: smaller, current part (MPU-9250 discontinued, boards often relabelled MPU-6500 clones), and a magnetometer is useless on an iron bell. |
-| 1S LiPo, Creative 520 mAh (PL-433040, salvaged, ~2006) | ~5 h streaming through boost + LDO if it were new; measured by the soak test. |
-| TP4056 charger 4.2 V 1 A **with protection** (DW01A + 8205A, 6-pad) | Charging + over-discharge protection. R_PROG stays at the stock 1.2 kΩ (1 A): the lifter ruled out SMD rework. Its own USB-C socket is blocked; power comes in on IN±. |
-| USB-C female breakout, 4 pads (V, D+, D−, G) | The charge port. No CC pins, so USB-A to USB-C cables only. |
-| 3 × 22 Ω, ¼ W, in parallel (7.3 Ω) | In series with charge-port V → TP4056 IN+. Hard cap on charge current: I ≤ (5 V − V_bat) / 7.3 Ω ≈ 270 mA at 3.0 V (0.5C), ≈ 150 mA mid-charge; ≤ 0.18 W each. The TP4056 runs in dropout against this limit (its LED may flicker below ≈ 3.6 V). Unverified on the bench: the build guide has the lifter measure the voltage across the bundle. |
-| Small 5 V boost | Owned. Battery (3.0–4.2 V) → 5 V. An adjustable XL6009-type replacement must be set to 5.0 V before connecting. |
-| IRLZ44N + 2N7000, 2 × 100 kΩ, 10 kΩ | Automatic load cut-off while charging, low side (no P-MOSFET in the inventory, and a PNP high-side switch would draw ≈ 6 mA of base current even in sleep). IRLZ44N: S = TP4056 OUT−, D = circuit GND, G → 100 kΩ → OUT+ (on by default, no static current). 2N7000: S = OUT−, D = IRLZ44N gate, G ← 10 kΩ ← charge-port V, G → 100 kΩ → OUT−. Charger present → 2N7000 on → IRLZ44N off → the load's ground opens, so charging terminates. |
-| 1N5819 Schottky | Boost OUT+ → C3 5V (cathode at the C3). OR-ing with the C3's USB VBUS: with a cable in the C3, VBUS (5.0 V) beats the boost (≈ 4.7 V after the diode) and cannot back-feed it. |
-| Push button | GPIO5 → GND, internal pull-up. Wakes the C3 from deep sleep (only GPIO0–5 can); held 1.5 s it switches the device off. |
-| LED + 1 kΩ | GPIO10, active high. Indicator on the box; mirrors the onboard LED. |
+| 1S LiPo, Liter 602535 (3.7 V, 2.22 Wh = 600 mAh) | Roughly 6 h streaming through the LDO alone (estimate); measured by the soak test. |
+| TP4056 charger 4.2 V 1 A **with protection** (DW01A + 8205A, 6-pad) | Charging + over-discharge protection. R_PROG stays at the stock 1.2 kΩ (1 A): the lifter ruled out SMD rework. Its own USB-C socket is blocked and IN− is unused; power comes in on IN+ and returns through OUT− and the protection FETs. |
+| 3 × 22 Ω, ¼ W, in parallel (7.3 Ω) | In series with the charger's supply (S8550 collector → IN+). Hard cap on charge current: I ≤ (5 V − V_bat) / 7.3 Ω ≈ 270 mA at 3.0 V (0.45C), ≈ 150 mA mid-charge; ≤ 0.18 W each. The TP4056 runs in dropout against this limit (its LED may flicker below ≈ 3.6 V; the charge may end a little short of full). Unverified on the bench: the build guide has the lifter measure the voltage across the bundle. |
+| Slide switch, 3-pin (used as on/off) | Battery on/off, after TP4056 OUT+. |
+| 1N5819 Schottky D1 | Switch output → C3 5V (cathode at the C3). Stops USB VBUS from reaching the battery. |
+| 1N5819 Schottky D2 | Switch output → sense node (cathode at the node). Stops the PNP's base current from back-feeding the gauge when the switch is OFF. |
+| 4-LED battery gauge (optional) | Switch output to GND: lit only when ON. |
+| S8550 PNP + 220 Ω + 2.2 kΩ | Charger feed switch. E = C3 5V pin (= USB VBUS), C → 22 Ω bundle → TP4056 IN+, B → 220 Ω → sense node, sense node → 2.2 kΩ → GND. On battery alone: emitter = Vbat − V(D1), sense node = Vbat − V(D2), so V(EB) ≈ 0 → off, and the battery cannot feed the charger. USB present: emitter ≈ 5 V, sense node ≤ 4.0 V (switch ON) or pulled to GND (switch OFF) → on. With the switch ON the base drive shrinks as the cell fills, so charging may stop short of full; harmless, since D1 is reverse-biased and the C3 runs from USB. Costs ≈ 1.7 mA through the 2.2 kΩ while running. |
+| USB-C female breakout, 4 pads (optional) | Second, power-only charge port: V → C3 5V, G → GND. No CC pins, so USB-A to USB-C cables only. |
 | 2 × 100 kΩ | Battery voltage divider. |
-| Pot magnet 20–25 mm, countersunk | Shear ≈ 30 N vs ≈ 7 N for a ~30 g device at 20 g impact. |
-| Small ABS project box (~60 × 40 × 20 mm), epoxy | No 3D printer available. |
+| Flat box with clear lid, steel floor plate, several magnets, epoxy | Replaces the single pot magnet and small ABS box. BMI160 epoxied rigidly to the plate (Kapton-insulated), parallel to it; C3 near the lid with its antenna end clear of metal. No 3D printer available. |
 
-Power path: LiPo → TP4056 B± ; TP4056 OUT+ → boost (5 V) → Schottky → C3 5V pin →
-onboard LDO (3.3 V) → C3 + BMI160; return through circuit GND → IRLZ44N → TP4056 OUT−.
-Boost ≈ 90 % × LDO 3.3/4.7 ≈ 63 % overall; accepted for simplicity with parts on hand.
-Every part except the box, magnet and epoxy comes from the lifter's `hardware` inventory.
+Power path: LiPo → TP4056 B± ; TP4056 OUT+ → switch → Schottky → C3 5V pin →
+onboard LDO (3.3 V) → C3 + BMI160. No boost converter (removed 2026-12-06: trimming,
+switching noise, an inductor next to ten magnets, board space in a 50 × 50 mm box).
+LDO efficiency ≈ 3.3/3.8 ≈ 87 %. Every electronic part comes from the lifter's
+`hardware` inventory.
 
 Consequences:
 
-- Two grounds: OUT− (battery side) and circuit GND (IRLZ44N drain). They must not be
-  joined except through the IRLZ44N.
-- No physical power switch. "Off" is C3 deep sleep with the BMI160 suspended; the
-  boost keeps idling, so the off current is whatever the boost and the C3 board draw
-  (measured by the lifter in the build guide), plus ≈ 20 µA for the divider.
-- No idle timeout and no low-battery shutdown: the device sleeps only when the button
-  is held (lifter's ruling). The 3500 mV low-battery warning is the cue to stop and
-  charge; the DW01A (≈ 2.5 V) is the backstop.
-- A cold power-up (battery attached, charger unplugged) boots awake.
-- Either USB port can be plugged in at any time: the charge port cuts the load off,
-  the C3 port takes over the 5 V rail through the diode OR. With both plugged into
-  supplies that share a ground, that shared ground bypasses the IRLZ44N; the boost then
-  idles unloaded (the C3 is on VBUS), which does not stop charge termination.
-- The boost output is verified (4.9–5.3 V, ≥ 4.75 V at 50 mA, never above 5.5 V)
-  before it is connected to the C3.
+- One USB port for everything: the C3's own. Any cable charges: with VBUS present
+  D1 is reverse-biased and the C3 runs from VBUS, so the battery is never charged
+  under load. Switch OFF is the way to charge fully (and to flash).
+- One ground (OUT−). The slide switch is a real disconnect: off current is the
+  divider's ≈ 20 µA plus the TP4056's standby.
+- The 3.3 V rail drops out of regulation when the battery is at about 3.5 V
+  (D1 drop plus LDO dropout; depends on the board's LDO, unverified). This coincides
+  with the 3500 mV low-battery warning; about the last 10–15 % of the cell is unused.
 
 ### 3.2 Wiring
 
 | From | To |
 |---|---|
 | LiPo | TP4056 B+ / B− |
-| Charge port V | 3 × 22 Ω ∥ → TP4056 IN+ |
-| Charge port G | TP4056 IN− |
-| Charge port V | 10 kΩ → 2N7000 G; 2N7000 G → 100 kΩ → OUT− |
-| 2N7000 S / D | OUT− / IRLZ44N G; IRLZ44N G → 100 kΩ → OUT+ |
-| TP4056 OUT− | IRLZ44N S; IRLZ44N D = circuit GND → boost IN− |
-| TP4056 OUT+ | boost IN+ |
-| boost OUT+ | Schottky (cathode at C3) → C3 **5V** |
-| boost OUT− | C3 **GND** |
+| TP4056 OUT+ | slide switch |
+| TP4056 OUT− | C3 **GND** (this is circuit ground; B− is the unprotected battery side and is not ground) |
+| switch output | Schottky D1 (cathode at C3) → C3 **5V** |
+| switch output | optional 4-LED gauge + (gauge − to GND) |
+| C3 **5V** | S8550 E; S8550 C → 3 × 22 Ω ∥ → TP4056 IN+ |
+| switch output | Schottky D2 (cathode at the sense node); sense node → 220 Ω → S8550 B; sense node → 2.2 kΩ → GND |
+| optional breakout V / G | C3 **5V** / **GND** |
 | C3 **3V3** | BMI160 **3V3** (bypass its LDO) |
 | C3 GND | BMI160 GND |
 | C3 **GPIO6** | BMI160 **SDA** |
 | C3 **GPIO7** | BMI160 **SCL** (I²C 400 kHz) |
 | C3 **GPIO3** | BMI160 **INT1** (FIFO watermark) |
-| TP4056 OUT+ (same net as B+ on protected boards) → 100 kΩ → C3 **GPIO4** → 100 kΩ → circuit GND | Battery sense (ADC1) |
-| C3 **GPIO5** | push button → GND |
-| C3 **GPIO10** | 1 kΩ → LED → GND |
+| TP4056 OUT+ (before the switch; same net as B+ on protected boards) → 100 kΩ → C3 **GPIO4** → 100 kΩ → GND | Battery sense (ADC1) |
 | BMI160 CS | high (I²C mode) |
 | BMI160 SAO/SDO | low (address 0x68) |
 
@@ -128,8 +118,8 @@ against the board silkscreen in the build guide.
   Ø 10 cm) on the side that faces the lifter at the hike. This face is opposite
   the forearm contact for either hand and away from the handle window. Before
   gluing, the lifter tests clearance with a dummy box taped in place.
-- Pot magnet epoxied to the box base; a thin rubber pad or steel washer if the
-  raised lettering prevents flat contact.
+- Several magnets under a steel plate that forms the box floor; a thin rubber pad if
+  the raised lettering prevents flat contact.
 - The BMI160 board is **rigidly** fixed (epoxy/screw, no foam) and **parallel to
   the box base**, so one sensor axis is the outward normal of the flat face.
 - In-plane rotation of the box on the face does not need to be precise; it is
@@ -202,12 +192,17 @@ n × i16[6]        ax, ay, az, gx, gy, gz  (raw counts)
   gap is explicit via `first_index`.
 - Status (1 Hz) pairs the C3 microsecond clock with the sample index so the app
   estimates the true sensor rate (nominal 400 Hz, up to ~±1 % off).
-- LED (onboard GPIO8 and indicator GPIO10): slow blink = advertising, solid =
-  connected, fast blink = low battery, dark = off.
-- Power: holding the button (GPIO5, or the onboard BOOT button) for 1.5 s suspends the
-  BMI160 and enters deep sleep once the button is released; a press of the button
-  (GPIO wake, low level) or RST boots it again. The press that woke it is ignored
-  until released. No idle timeout, no automatic sleep of any kind.
+- LED (onboard GPIO8): slow blink = advertising, solid = connected, fast blink = low
+  battery. The low-battery state (LED and status flag) uses a smoothed reading with
+  hysteresis: on below 3500 mV, off again at 3600 mV.
+- Power off via the slide switch. No idle timeout, no automatic sleep of any kind,
+  and no button handling: the push-button / deep-sleep code of the earlier design is
+  removed (GPIO5 and GPIO10 are unused; BOOT only selects download mode at power-up).
+- Self-recovery, none of which the user has to trigger: the BMI160 is looked for at
+  0x68, then 0x69, and retried every second until found; while streaming, 500 ms
+  without a frame re-initialises the sensor and the stream carries on in the same run
+  with the gap explicit in `first_index`; once a second, "no connection and not
+  advertising" twice in a row restarts advertising.
 
 ## 5. Signal processing (`powerkettle` package)
 

@@ -24,12 +24,9 @@ class Bmi160 {
   // it. Returns false on an unsupported value or a sensor/I2C error.
   bool configure(uint16_t odr_hz, uint8_t acc_g, uint16_t gyro_dps);
 
-  void flush_fifo();
-
-  // Puts accel and gyro back in suspend (a few uA) by soft-resetting the chip.
-  // The sensor stays powered while the C3 sleeps, so call this before sleep.
-  // begin() is needed again afterwards.
-  void suspend();
+  // Empties the FIFO. Returns false if the sensor did not acknowledge the
+  // command (the frames are then still in the FIFO).
+  bool flush_fifo();
 
   // Reads up to `max` complete frames from the FIFO (oldest first) into `out`
   // as {ax, ay, az, gx, gy, gz}. Pass max >= kMaxFifoFrames to drain it, so
@@ -42,12 +39,15 @@ class Bmi160 {
   // esp_timer time at which the FIFO length was sampled by the last
   // read_frames() call; the last frame read was produced at or before it.
   // After an I2C error it is the time of the resynchronising flush.
+  // Only meaningful when that call returned frames or reported lost data.
   uint64_t last_read_time_us() const { return last_read_time_us_; }
 
   // True if the last read_frames() call saw a nearly full FIFO (>= 1000
-  // bytes; stream mode discards the oldest frames on overflow) or hit an I2C
-  // error mid-burst (FIFO flushed, 0 frames returned): frames may have been
-  // lost before the ones returned.
+  // bytes; stream mode discards the oldest frames on overflow) or completed
+  // the flush that follows an I2C error mid-burst (0 frames returned): frames
+  // may have been lost before the ones returned. If that flush itself fails,
+  // nothing is read and nothing is reported until a later call gets it
+  // through, so the loss is reported once, with the time of the real flush.
   bool last_read_lost_data() const { return last_read_lost_data_; }
 
  private:
@@ -58,4 +58,5 @@ class Bmi160 {
   uint8_t addr_ = 0x68;
   uint64_t last_read_time_us_ = 0;
   bool last_read_lost_data_ = false;
+  bool flush_pending_ = false;  // a resynchronising flush has not succeeded yet
 };

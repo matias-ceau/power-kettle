@@ -9,14 +9,12 @@ constexpr int kPinScl = 7;
 constexpr int kPinImuInt1 = 3;
 constexpr int kPinBattery = 4;  // ADC via 2 x 100 kOhm divider (Vbat / 2)
 constexpr int kPinLed = 8;      // on-board LED, active low
-constexpr int kPinStatusLed = 10;  // indicator LED on the box, active high (1 kOhm in series)
-// Power button: push button to GND, internal pull-up. Must be one of GPIO0..5:
-// only those can wake the C3 from deep sleep.
-constexpr int kPinButton = 5;
-constexpr int kPinBootButton = 9;  // on-board BOOT button: can ask for sleep, cannot wake
 
 constexpr uint32_t kI2cClockHz = 400000;
-constexpr uint8_t kBmi160Addr = 0x68;  // SDO low; 0x69 when SDO high
+// The BMI160 answers at 0x68 with SAO/SDO low and at 0x69 with it high. The
+// build ties it low, but both are tried so either wiring works.
+constexpr uint8_t kBmi160Addr = 0x68;
+constexpr uint8_t kBmi160AltAddr = 0x69;
 
 // Default sensor configuration.
 constexpr uint16_t kDefaultOdrHz = 400;
@@ -27,11 +25,17 @@ constexpr uint8_t kFifoWatermarkFrames = 20;
 // Main loop timing / buffering.
 constexpr size_t kRingSamples = 1600;        // 4 s at 400 Hz
 constexpr uint32_t kFifoPollMs = 25;         // fallback when INT1 edge is missed
+// Streaming but not one frame for this long (200 are due at 400 Hz): the
+// sensor was reset or the bus is down, so it is re-initialised.
+constexpr uint32_t kImuStallMs = 500;
 constexpr uint32_t kSendMaxAgeMs = 50;       // flush a partial packet after this
 constexpr int kMaxPacketsPerLoop = 4;
 constexpr uint32_t kStatusPeriodMs = 1000;
+constexpr uint32_t kAdvCheckPeriodMs = 1000;  // how often loop() checks the box is still discoverable
+// Low-battery warning (status flag + fast blink): on when the smoothed
+// battery voltage falls below kLowBatteryMv, off again at kLowBatteryClearMv.
 constexpr uint16_t kLowBatteryMv = 3500;
-constexpr uint32_t kButtonHoldMs = 1500;     // hold this long to switch off
+constexpr uint16_t kLowBatteryClearMv = 3600;
 
 // BLE.
 constexpr const char* kDeviceName = "PowerKettle";

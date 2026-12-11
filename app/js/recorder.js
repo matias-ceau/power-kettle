@@ -15,6 +15,8 @@ export class Recorder {
   #lastStatus = null;
   #firstImuMs = null;
   #lastImuMs = null;
+  #runFirstMs = null; // phone time of the current run's first packet
+  #runSamples = 0; // samples of the current run that arrived after its first packet
 
   constructor(meta = {}) {
     this.#writer = new RawLogWriter(meta);
@@ -34,7 +36,13 @@ export class Recorder {
       throw new Error(`IMU packet length ${bytes.length} != ${expected} for n=${h.n}`);
     }
     if (this.#nextIndex !== null && h.firstIndex > this.#nextIndex) this.#gaps++;
-    if (this.#prevFirst === null || h.firstIndex < this.#prevFirst) this.#runs++;
+    if (this.#prevFirst === null || h.firstIndex < this.#prevFirst) {
+      this.#runs++;
+      this.#runFirstMs = phoneMs;
+      this.#runSamples = 0;
+    } else {
+      this.#runSamples += h.n;
+    }
     this.#prevFirst = h.firstIndex;
     this.#nextIndex = h.firstIndex + h.n;
     this.#packets++;
@@ -57,7 +65,12 @@ export class Recorder {
     this.#writer.add(TYPE.EVENT, phoneMs, new TextEncoder().encode(JSON.stringify(obj)));
   }
 
-  /** durationS spans the first to the last IMU packet's phone time. */
+  /**
+   * durationS spans the first to the last IMU packet's phone time, outages included.
+   * runSamples / runDurationS is the live sample rate: of the current run only, so that an outage
+   * between runs does not dilute it, and without the run's first packet, whose samples were taken
+   * before it arrived.
+   */
   get stats() {
     return {
       samples: this.#samples,
@@ -66,10 +79,17 @@ export class Recorder {
       runs: this.#runs,
       lastStatus: this.#lastStatus,
       durationS: this.#firstImuMs === null ? 0 : (this.#lastImuMs - this.#firstImuMs) / 1000,
+      runSamples: this.#runSamples,
+      runDurationS: this.#runFirstMs === null ? 0 : (this.#lastImuMs - this.#runFirstMs) / 1000,
     };
   }
 
   bytes() {
     return this.#writer.toBytes();
+  }
+
+  /** The parts of the file added since the last call, for the safety copy. */
+  takeNew() {
+    return this.#writer.takeNew();
   }
 }

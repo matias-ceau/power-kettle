@@ -146,3 +146,33 @@ test("handles Uint8Array views with a byteOffset", () => {
   assert.equal(r.stats.samples, 3);
   assert.deepEqual(parse(r.bytes())[0].payload, p);
 });
+
+// Live rate: 19 samples every 47.5 ms is 400 Hz.
+function feedRun(r, packets, startMs) {
+  for (let k = 0; k < packets; k++) r.onImu(imu(k, 19 * k, 19), startMs + 47.5 * k);
+}
+const liveRate = (s) => s.runSamples / s.runDurationS;
+
+test("live rate leaves out the first packet, whose samples were taken before it arrived", () => {
+  const one = new Recorder();
+  feedRun(one, 1, 1000);
+  assert.equal(one.stats.runSamples, 0);
+  assert.equal(one.stats.runDurationS, 0); // one packet: no rate yet
+  const r = new Recorder();
+  feedRun(r, 41, 1000);
+  assert.equal(r.stats.samples, 41 * 19);
+  assert.equal(r.stats.runSamples, 40 * 19);
+  assert.ok(Math.abs(liveRate(r.stats) - 400) < 1e-9, String(liveRate(r.stats)));
+});
+
+test("live rate is that of the current run: an outage between runs does not dilute it", () => {
+  const r = new Recorder();
+  feedRun(r, 41, 1000);          // run 1: 1.9 s at 400 Hz
+  feedRun(r, 21, 1000 + 180_000); // three minutes later the device restarts at index 0
+  const s = r.stats;
+  assert.equal(s.runs, 2);
+  assert.equal(s.samples, 62 * 19);
+  assert.equal(s.runSamples, 20 * 19);
+  assert.ok(Math.abs(liveRate(s) - 400) < 1e-9, String(liveRate(s)));
+  assert.ok(s.samples / s.durationS < 10); // what the page used to show
+});
