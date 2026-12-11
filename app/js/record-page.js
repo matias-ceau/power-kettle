@@ -168,6 +168,7 @@ function logEvent(obj) {
 
 ble.addEventListener("imu", (e) => {
   if (!recording) return;
+  streamWatch.data(performance.now());
   try {
     recorder.onImu(e.detail.bytes, e.detail.phoneMs);
   } catch (err) {
@@ -195,7 +196,6 @@ function setStatusTruncated(on) {
 
 ble.addEventListener("status", (e) => {
   const { bytes, phoneMs, source } = e.detail;
-  if (bytes.length >= 2) streamWatch.status(bytes[1]); // flags survive truncation
   if (source === "notify") setStatusTruncated(isTruncatedStatus(bytes));
   if (isTruncatedStatus(bytes)) return; // not decodable; the 1 s reads supply full statuses
   try {
@@ -220,6 +220,7 @@ ble.addEventListener("connected", async (e) => {
   reconnectAttempt = 0;
   if (recorder && recording) {
     logEvent({ e: "reconnect" });
+    streamWatch.started(performance.now()); // samples are due again; the last ones are from before the drop
     let resumed = true;
     if (!e.detail.reconnect) {
       // Manual reconnect: ble.js only resumes the stream on its own retries.
@@ -276,7 +277,7 @@ el.connect.addEventListener("click", async () => {
   }
 });
 
-/** Logs a `start` that was just written and watches that the device really streams. */
+/** Logs a `start` that was just written and watches that samples follow it. */
 function logStarted() {
   logEvent({ e: "start" });
   streamWatch.started(performance.now());

@@ -404,7 +404,7 @@ cable still in.
    - **Gaps** stays at 0, **Runs** stays at 1, and **Dropped** stays at 0.
      (A Runs count above 1 means the Bluetooth link dropped and the page
      reconnected; data around each drop is lost.)
-   - No "Bluetooth MTU too small" or "Device is not streaming" banner.
+   - No "Bluetooth MTU too small" or "No data from the box" banner.
 8. **Bluetooth packet size (serial log).** Open the serial monitor (see the
    end of this section) and connect the record page again. The log must show
    `[ble] mtu 247 -> 19 samples/packet` shortly after `[ble] connected`. (The
@@ -602,6 +602,7 @@ one-time setup in the repository settings:
 | Rate far from 400 Hz, or no samples | Sensor not talking. See next row. |
 | Serial log says chip ID failure (retries every second) | BMI160 not found at either address. Check SDA/SCL are not swapped, 3V3 and GND are connected, **SAO is tied** to GND (or to 3V3) and not left open, **CS is high**, and no solder bridges. |
 | Samples stop climbing for a second or two during a recording, then go on with a gap | The sensor lost power or its data wires for a moment and the firmware restarted it (serial log: `[imu] no data while streaming`). A loose BMI160 wire: resolder and strain-relieve it. |
+| Panel turns red: "No data" | The box is connected but no samples have arrived for 3 seconds. Phone far away: move closer and it clears by itself. Phone close and it stays red: the sensor is not answering (serial log: `[imu] no data while streaming` again and again, or `[cmd] start ignored: IMU not available`). Tap Stop & save, switch the box off and on, connect again. If it comes back, check the BMI160 wires as in the chip ID row above. |
 | Battery mV reads 0 | Divider not connected to OUT+ or GPIO4, or a broken resistor joint. |
 | Battery mV reads about double or half | Check both resistors are really 100 kΩ and the midpoint goes to GPIO4. |
 | Soak test noise well above the expected values | Check for a loose ground wire, or add a 10 µF capacitor across the BMI160's 3V3 and GND. |

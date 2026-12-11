@@ -6,8 +6,7 @@ export const MARKERS = Object.freeze([
 ]);
 
 const LOW_BATTERY_FLAG = 0b10;
-const STREAMING_FLAG = 0b01;
-export const START_ACK_TIMEOUT_MS = 2000;
+const NO_DATA_TIMEOUT_MS = 3000; // the firmware brings a sensor that stopped back in about 2 s
 
 const pad = (n, w = 2) => String(n).padStart(w, "0");
 
@@ -57,26 +56,28 @@ export function isTruncatedStatus(bytes) {
   return bytes.length < STATUS_BYTES;
 }
 
-/** Notices a `start` the device ignores: status bit0 (streaming) still clear 2 s after it. */
+/**
+ * Notices samples that stop arriving while the link is up. The cause can be the box (it ignored
+ * `start`, or its sensor gives nothing) or a link that is dying and not yet reported lost; the
+ * page's answer is the same. Stalled: no IMU packet for more than 3 s after a start or a packet.
+ */
 export class StreamingWatch {
-  #sentAt = null; // ms of the last start; null when not watching
-  #seen = false;
+  #since = null; // ms of the last start or packet; null when not watching
 
   started(nowMs) {
-    this.#sentAt = nowMs;
-    this.#seen = false;
+    this.#since = nowMs;
+  }
+
+  data(nowMs) {
+    if (this.#since !== null) this.#since = nowMs;
   }
 
   stop() {
-    this.#sentAt = null;
-  }
-
-  status(flags) {
-    if (flags & STREAMING_FLAG) this.#seen = true;
+    this.#since = null;
   }
 
   stalled(nowMs) {
-    return this.#sentAt !== null && !this.#seen && nowMs - this.#sentAt > START_ACK_TIMEOUT_MS;
+    return this.#since !== null && nowMs - this.#since > NO_DATA_TIMEOUT_MS;
   }
 }
 

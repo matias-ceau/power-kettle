@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   pkrawFilename, formatDuration, measuredRateHz, buildMeta, isLowBattery, MARKERS,
-  isTruncatedStatus, StreamingWatch, START_ACK_TIMEOUT_MS, controls, isChooserCancel,
+  isTruncatedStatus, StreamingWatch, controls, isChooserCancel,
 } from "../js/format.js";
 
 test("pkrawFilename uses local time, zero padded", () => {
@@ -48,20 +48,35 @@ test("isTruncatedStatus: any status shorter than 28 bytes was cut by a small MTU
   assert.equal(isTruncatedStatus(new Uint8Array(29)), false); // not cut: reported as a bad packet
 });
 
-test("StreamingWatch flags a start the device ignores for more than 2 s", () => {
-  assert.equal(START_ACK_TIMEOUT_MS, 2000);
+test("StreamingWatch: a start that no packet follows within 3 s is a stall", () => {
   const w = new StreamingWatch();
-  assert.equal(w.stalled(10_000), false); // never started
+  assert.equal(w.stalled(10_000), false); // nothing is watched before a start
   w.started(1000);
-  w.status(0b00, 1500); // idle status: flag still clear
-  assert.equal(w.stalled(3000), false);   // exactly 2 s: not yet
-  assert.equal(w.stalled(3001), true);
-  w.status(0b01, 3100);                   // streaming flag seen
-  assert.equal(w.stalled(9000), false);
-  w.started(10_000);                      // a re-sent start re-arms the watch
-  assert.equal(w.stalled(12_500), true);
+  assert.equal(w.stalled(4000), false);   // exactly 3 s: not yet
+  assert.equal(w.stalled(4001), true);    // the box ignored the start, or its sensor gives nothing
+});
+
+test("StreamingWatch: packets keep it quiet; a hole of more than 3 s is a stall until the next packet", () => {
+  const w = new StreamingWatch();
+  w.started(1000);
+  w.data(1050);
+  w.data(60_000);
+  assert.equal(w.stalled(63_000), false); // 3 s after the last packet: not yet
+  assert.equal(w.stalled(63_001), true);  // the sensor stopped answering, or the link is dying
+  w.data(64_000);                         // samples are back
+  assert.equal(w.stalled(64_100), false);
+});
+
+test("StreamingWatch: a new start gives the box 3 s again, and stop ends the watch", () => {
+  const w = new StreamingWatch();
+  w.started(1000);
+  w.data(1050);
+  w.started(30_000);                      // start sent again after a reconnect
+  assert.equal(w.stalled(30_100), false); // the packets from before the reconnect do not count against it
+  assert.equal(w.stalled(33_000), false);
+  assert.equal(w.stalled(33_001), true);
   w.stop();
-  assert.equal(w.stalled(20_000), false);
+  assert.equal(w.stalled(99_000), false);
 });
 
 // ---- controls: which buttons are usable, and what they say ------------------------------------

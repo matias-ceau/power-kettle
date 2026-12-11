@@ -85,6 +85,10 @@ Leave the page alone: it keeps trying and carries on recording by itself when
 the link is back. Tap a free-text marker such as `link lost in set 2`
 afterwards, because the seconds in between are missing from the file.
 
+If the panel turns red and says **No data**, the box is still connected but
+its samples are not arriving. Move the phone closer. If it stays red, tap
+**Stop & save**, switch the box off and on, connect again and repeat the set.
+
 The `L` and `R` in `snatch L` / `swing L` mean the hand holding the bell.
 `swing 2H` means a two-handed swing.
 
