@@ -27,4 +27,11 @@ class BleLink {
 
   // Updates the readable status value and notifies it (best effort).
   void send_status(const uint8_t* data, size_t len);
+
+  // Safety net for "the box must always be discoverable": call about once a
+  // second from the loop. Advertising is restarted in the disconnect callback;
+  // if that restart failed, nothing else would try again. This restarts it
+  // when there is no connection and the radio is not advertising on two calls
+  // in a row. Does nothing in normal operation.
+  void keep_advertising();
 };

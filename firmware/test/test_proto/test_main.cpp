@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include "battery.h"
 #include "proto.h"
 #include "ring_buffer.h"
 #include "segments.h"
@@ -240,6 +241,59 @@ void test_estimate_lost_frames() {
   TEST_ASSERT_EQUAL_UINT32(80, estimate_lost_frames(0, 100000, 800, 0));
 }
 
+void test_low_battery_seed_and_threshold() {
+  LowBattery ok(3500, 3600);
+  TEST_ASSERT_FALSE(ok.low());              // nothing fed yet
+  TEST_ASSERT_FALSE(ok.update(3700));
+  TEST_ASSERT_EQUAL_UINT16(3700, ok.average_mv());
+
+  LowBattery flat(3500, 3600);
+  TEST_ASSERT_TRUE(flat.update(3400));      // first reading seeds: low at once
+  LowBattery missing(3500, 3600);
+  TEST_ASSERT_TRUE(missing.update(0));      // divider not connected reads ~0
+  LowBattery edge(3500, 3600);
+  TEST_ASSERT_FALSE(edge.update(3500));     // "below", not "at"
+}
+
+void test_low_battery_ignores_single_dip() {
+  LowBattery lb(3500, 3600);
+  lb.update(3700);
+  TEST_ASSERT_FALSE(lb.update(3300));       // one reading taken during a TX burst
+  TEST_ASSERT_EQUAL_UINT16(3600, lb.average_mv());
+  TEST_ASSERT_FALSE(lb.update(3700));
+  // a sustained drop does trip it, within a few readings
+  bool low = false;
+  int n = 0;
+  while (!low && n < 20) {
+    low = lb.update(3400);
+    ++n;
+  }
+  TEST_ASSERT_TRUE(low);
+  TEST_ASSERT_TRUE(n >= 2 && n <= 6);
+}
+
+void test_low_battery_hysteresis() {
+  LowBattery lb(3500, 3600);
+  lb.update(3400);
+  TEST_ASSERT_TRUE(lb.low());
+  // back above the "on" threshold but below the "off" threshold: stays on
+  for (int i = 0; i < 40; ++i) lb.update(3550);
+  TEST_ASSERT_TRUE(lb.low());
+  TEST_ASSERT_UINT16_WITHIN(1, 3550, lb.average_mv());
+  // clearly recovered (charger connected): goes off
+  for (int i = 0; i < 40; ++i) lb.update(3650);
+  TEST_ASSERT_FALSE(lb.low());
+  // readings jittering around the "on" threshold do not make it flicker
+  int changes = 0;
+  bool prev = lb.low();
+  for (int i = 0; i < 200; ++i) {
+    bool now = lb.update(i % 2 ? 3480 : 3530);
+    if (now != prev) ++changes;
+    prev = now;
+  }
+  TEST_ASSERT_TRUE(changes <= 1);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_encode_imu_golden);
@@ -255,5 +309,8 @@ int main(int, char**) {
   RUN_TEST(test_ring_buffer_peek_then_drop);
   RUN_TEST(test_segments_contiguous_and_gaps);
   RUN_TEST(test_estimate_lost_frames);
+  RUN_TEST(test_low_battery_seed_and_threshold);
+  RUN_TEST(test_low_battery_ignores_single_dip);
+  RUN_TEST(test_low_battery_hysteresis);
   return UNITY_END();
 }

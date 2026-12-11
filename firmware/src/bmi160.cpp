@@ -100,13 +100,15 @@ bool Bmi160::read_regs(uint8_t r, uint8_t* buf, size_t len) {
 bool Bmi160::begin(TwoWire& wire, uint8_t addr) {
   wire_ = &wire;
   addr_ = addr;
+  flush_pending_ = false;  // the soft reset below empties the FIFO
 
   uint8_t id = 0;
   if (!read_regs(reg::kChipId, &id, 1) || id != kChipIdValue) {
-    Serial.printf("[bmi160] chip id 0x%02X (expected 0x%02X)\n", id, kChipIdValue);
+    Serial.printf("[bmi160] address 0x%02X: chip id 0x%02X (expected 0x%02X)\n", addr_, id,
+                  kChipIdValue);
     return false;
   }
-  Serial.printf("[bmi160] chip id 0x%02X\n", id);
+  Serial.printf("[bmi160] chip id 0x%02X at address 0x%02X\n", id, addr_);
 
   // Soft reset restores all registers to defaults (sensors suspended, FIFO
   // in header mode).
@@ -168,24 +170,33 @@ bool Bmi160::configure(uint16_t odr_hz, uint8_t acc_g, uint16_t gyro_dps) {
     Serial.printf("[bmi160] ERR_REG 0x%02X after configure\n", err);
     return false;
   }
-  flush_fifo();  // drop frames produced under the previous configuration
-  return true;
+  // Drop frames produced under the previous configuration.
+  return flush_fifo();
 }
 
-void Bmi160::flush_fifo() { write_reg(reg::kCmd, cmd::kFifoFlush); }
-
-void Bmi160::suspend() {
-  if (wire_ == nullptr) return;
-  write_reg(reg::kCmd, cmd::kSoftReset);
-  delay(100);
+bool Bmi160::flush_fifo() {
+  if (!write_reg(reg::kCmd, cmd::kFifoFlush)) return false;
+  flush_pending_ = false;
+  return true;
 }
 
 size_t Bmi160::read_frames(pk::Sample* out, size_t max) {
   uint8_t lenbuf[2];
   last_read_lost_data_ = false;
+  if (flush_pending_) {
+    // An earlier burst error could not be followed by a flush, so the FIFO
+    // still holds frames from before it. Reading them now would index them
+    // after the gap. Read nothing until a flush has gone through, and report
+    // the loss then.
+    if (!flush_fifo()) return 0;
+    last_read_time_us_ = static_cast<uint64_t>(esp_timer_get_time());
+    last_read_lost_data_ = true;
+    return 0;
+  }
   // A failed length read consumed nothing from the FIFO: nothing is lost,
   // the next read picks the frames up.
   if (!read_regs(reg::kFifoLength, lenbuf, 2)) return 0;
+  const uint64_t prev_read_time_us = last_read_time_us_;
   last_read_time_us_ = static_cast<uint64_t>(esp_timer_get_time());
   uint16_t fifo_bytes = static_cast<uint16_t>(lenbuf[0] | ((lenbuf[1] & 0x07) << 8));
   if (fifo_bytes >= kFifoOverflowBytes) last_read_lost_data_ = true;
@@ -199,12 +210,18 @@ size_t Bmi160::read_frames(pk::Sample* out, size_t max) {
     size_t n = frames - done;
     if (n > kChunkFrames) n = kChunkFrames;
     if (!read_regs(reg::kFifoData, buf, n * kFrameBytes)) {
-      // A failed burst may have consumed part of a frame and left the FIFO
-      // misaligned: flush to resynchronise. Everything produced up to the
-      // flush is discarded, including frames already read in this call, so
-      // the whole gap lies before the next frame read and the caller can
-      // size it from the elapsed time (last_read_time_us = flush time).
-      flush_fifo();
+      // A failed burst may have consumed an unknown number of frames (a
+      // partly read frame is repeated by the sensor, whole ones are gone):
+      // flush to resynchronise. Everything produced up to the flush is
+      // discarded, including frames already read in this call, so the whole
+      // gap lies before the next frame read and the caller can size it from
+      // the elapsed time (last_read_time_us = flush time).
+      if (!flush_fifo()) {
+        flush_pending_ = true;  // retried by the next call, which reports the loss
+        last_read_time_us_ = prev_read_time_us;
+        last_read_lost_data_ = false;
+        return 0;
+      }
       last_read_time_us_ = static_cast<uint64_t>(esp_timer_get_time());
       last_read_lost_data_ = true;
       return 0;

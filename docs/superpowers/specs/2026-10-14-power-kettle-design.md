@@ -193,12 +193,16 @@ n × i16[6]        ax, ay, az, gx, gy, gz  (raw counts)
 - Status (1 Hz) pairs the C3 microsecond clock with the sample index so the app
   estimates the true sensor rate (nominal 400 Hz, up to ~±1 % off).
 - LED (onboard GPIO8): slow blink = advertising, solid = connected, fast blink = low
-  battery.
-- Power off via the slide switch. No idle timeout, no automatic sleep of any kind.
-- Left in from the push-button design and unused by the current hardware: GPIO10
-  mirrors the LED (active high), and holding a button on GPIO5 or the onboard BOOT
-  button for 1.5 s suspends the BMI160 and enters deep sleep (GPIO5 low or RST
-  wakes it).
+  battery. The low-battery state (LED and status flag) uses a smoothed reading with
+  hysteresis: on below 3500 mV, off again at 3600 mV.
+- Power off via the slide switch. No idle timeout, no automatic sleep of any kind,
+  and no button handling: the push-button / deep-sleep code of the earlier design is
+  removed (GPIO5 and GPIO10 are unused; BOOT only selects download mode at power-up).
+- Self-recovery, none of which the user has to trigger: the BMI160 is looked for at
+  0x68, then 0x69, and retried every second until found; while streaming, 500 ms
+  without a frame re-initialises the sensor and the stream carries on in the same run
+  with the gap explicit in `first_index`; once a second, "no connection and not
+  advertising" twice in a row restarts advertising.
 
 ## 5. Signal processing (`powerkettle` package)
 

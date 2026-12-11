@@ -129,7 +129,7 @@ Plain-text version of the same wiring (if the picture does not display, open
 | C3 **GPIO3** | BMI160 **INT1** | Sensor taps this pin when 20 new samples are ready. |
 | TP4056 **OUT+** (before the switch) → 100 kΩ → C3 **GPIO4** → 100 kΩ → GND | divider, see diagram | Battery voltage sensing. The C3's ADC (analogue-to-digital converter, the part that measures voltage) can only measure about 0 to 2.5 V in the mode the firmware uses, so two equal resistors halve the battery's 3.0 to 4.2 V. The firmware doubles the reading. |
 | BMI160 **CS** | 3V3 (high) | Tells the sensor to use I²C rather than SPI. |
-| BMI160 **SAO** (sometimes labelled SDO) | GND (low) | Selects I²C address 0x68, which is what the firmware expects. |
+| BMI160 **SAO** (sometimes labelled SDO) | GND (low) | Selects I²C address 0x68. The firmware also finds the chip at 0x69 (SAO high), but the pin must not be left open. |
 | Optional breakout **V** / **G** | C3 **5V** / **GND** | A second charge port. D+ and D− stay empty. |
 
 The TP4056's **IN−** pad stays empty. It is the same point as B−; the charge
@@ -176,9 +176,11 @@ Notes:
   should be recharged around there anyway. The exact point depends on the
   regulator on your C3 board; the soak test shows yours. Do not leave the
   device switched on overnight.
-- **BOOT button.** Holding the C3's BOOT button for 1.5 s puts the C3 to
-  sleep (LED dark); the RST button, or the slide switch off and on, wakes it.
-  You do not need this: the slide switch is the power switch.
+- **BOOT button.** It does nothing while the box is running: the slide
+  switch is the only power control, and the firmware never sleeps or turns
+  anything off by itself. BOOT is only used in section 6, held while the
+  cable goes in, if the C3 does not show up for flashing.
+
 ## 4. Before you solder: check the BMI160 pin labels
 
 BMI160 breakout boards from different sellers label pins slightly differently,
@@ -188,8 +190,9 @@ matter:
 
 - **CS** (chip select). The BMI160 decides at power-up whether to talk I²C or
   SPI based on CS. For I²C, **CS must be high** (3.3 V).
-- **SAO / SDO**. This sets the I²C address: **low = 0x68** (what the firmware
-  uses), high = 0x69.
+- **SAO / SDO**. This sets the I²C address: **low = 0x68**, high = 0x69. The
+  firmware tries both, so either is fine, but the pin must be tied one way or
+  the other: left open, the address is undefined.
 
 Steps (board unpowered, nothing connected to it):
 
@@ -214,11 +217,10 @@ Steps (board unpowered, nothing connected to it):
      connection to 3V3, nothing to do. If it reads a resistor to GND (a pull-
      down), the jumper to 3V3 still works but wastes a little current. If it
      reads open to both, add a short jumper from CS to 3V3 in the build.
-   - **SAO**: same logic mirrored. Hard-connected to 3V3 gives address 0x69,
-     which the firmware will not find ("chip not found"); cut that tie. If it
-     is already tied (hard or by a resistor) to GND, nothing to do. If it is
-     open to both, add a jumper from SAO to GND. Never add a jumper to a rail
-     the pin is hard-tied to the other rail of.
+   - **SAO**: if it is already tied (hard or by a resistor) to GND or to 3V3,
+     nothing to do: the firmware finds the chip at either address (0x68 or
+     0x69). If it is open to both, add a jumper from SAO to GND. Never add a
+     jumper to a rail the pin is hard-tied to the other rail of.
 5. Check the labels against the wiring table in section 3. The diagram uses
    the names SDA, SCL, INT1, CS, SAO. If your board prints something different
    for any of them, trust the silkscreen and look the board up.
@@ -365,8 +367,9 @@ cd firmware && pio run -e c3 -t upload
 
 The C3's onboard LED has three modes: slow blink 1 Hz = advertising (waiting
 for a phone), solid on = connected, fast blink 5 Hz = **low battery (below
-3500 mV)**. Low battery **overrides** the other two: if the battery reads
-below 3500 mV, the LED fast-blinks even while connected.
+3500 mV)**. Low battery **overrides** the other two: once the battery has
+read below 3500 mV, the LED fast-blinks even while connected, and it goes
+back to normal only when the reading is above 3600 mV again (on the charger).
 
 **Part A: charging (switch OFF, cable in the C3).** Right after flashing,
 cable still in.
@@ -402,7 +405,9 @@ cable still in.
    - No "Bluetooth MTU too small" or "Device is not streaming" banner.
 8. **Bluetooth packet size (serial log).** Open the serial monitor (see the
    end of this section) and connect the record page again. The log must show
-   `[ble] mtu 247 -> 19 samples/packet` shortly after `[ble] connected`. A
+   `[ble] mtu 247 -> 19 samples/packet` shortly after `[ble] connected`. (The
+   line `[ble] connection: interval ... ms` next to it is the pace the phone
+   chose; note it if a recording ever shows gaps.) A
    smaller MTU (for example `mtu 23 -> 1 samples/packet`) means the phone did
    not accept a larger packet size: the recording still works but sends far
    more, smaller packets; try another phone or update Chrome.
@@ -425,7 +430,8 @@ cable still in.
 If the sensor is not found, the serial log shows the problem. Open the serial
 monitor (`pio device monitor -b 115200` or any serial terminal at **115200
 baud** on the C3's USB port). If the BMI160 is not detected it prints the chip
-ID failure and retries every second. See troubleshooting.
+ID failure (once for each of the two addresses) and retries every second. See
+troubleshooting.
 
 ## 8. Soak test (30 minutes)
 
@@ -577,7 +583,7 @@ one-time setup in the repository settings:
 
 | Symptom | Likely cause and fix |
 |---|---|
-| Nothing happens when switched on (USB unplugged), no LED | Battery flat or not connected: check OUT+ to OUT− (0 V on a new board until a charger has been plugged in once). Then follow the chain with the switch ON: switch output (battery voltage), C3 5V (about 0.3 V less), C3 3V3 (about 3.3 V). The first place the voltage is missing is the fault. If all the voltages are there but the LED is dark, the C3 may be asleep (BOOT was held): press RST. |
+| Nothing happens when switched on (USB unplugged), no LED | Battery flat or not connected: check OUT+ to OUT− (0 V on a new board until a charger has been plugged in once). Then follow the chain with the switch ON: switch output (battery voltage), C3 5V (about 0.3 V less), C3 3V3 (about 3.3 V). The first place the voltage is missing is the fault. If all the voltages are there but the LED is dark, the firmware is not on the C3 yet (section 6); if it is, press RST. |
 | LED keeps restarting or the connection drops on battery, fine on USB | Battery below about 3.5 V: charge it. If it happens on a full battery, D1 is dropping too much (use a 1N5817 or 1N5819, not an ordinary 1N400x), or a thin or long battery wire is sagging. A 100 µF or larger capacitor across C3 5V and GND can help. |
 | Battery drains fast with the switch ON, TP4056 LED lit without a cable | The transistor is not switching off, so the battery is feeding the charger. Check the S8550's leg order, that D2's stripe points away from the switch, and that the 220 Ω goes to the sense point (D2's striped end). |
 | Does not charge (switch OFF, cable in the C3) | The transistor is not switching on: check the 2.2 kΩ from the sense point to ground, and the leg order. Check TP4056 IN+ to OUT−: it should read about 4 V or more while charging. |
@@ -587,12 +593,13 @@ one-time setup in the repository settings:
 | The cell gets warm while charging, or the voltage across the resistor bundle is above 2.2 V | Unplug. Check the cable is in the C3 (or the breakout) and not in the TP4056's own socket, and that the bundle measures about 7 Ω. |
 | Charging LED never shows "full" | Check the switch is OFF. If it has not finished after 7 h, unplug: the cell is nearly full anyway; tell me. |
 | C3 not listed in the flash dialog | Charge-only USB cable: use another. Or the cable is in the breakout, which carries no data. Or hold BOOT while plugging in. |
-| LED blinks fast | Low battery: the reading is below 3500 mV. Low battery overrides "solid when connected", so it blinks fast even while connected. Charge the battery (switch OFF, cable in). |
+| LED blinks fast | Low battery: the reading fell below 3500 mV. Low battery overrides "solid when connected", so it blinks fast even while connected, until the reading is back above 3600 mV. Charge the battery (switch OFF, cable in). |
 | LED blinks slowly, phone cannot find "PowerKettle" | Bluetooth and location off on the phone; another phone is already connected; or you are not using Chrome. |
 | Bluetooth range is short or the link drops | The C3's antenna end is against metal or the battery. Move it towards the lid and away from the plate. |
 | Record page says no Web Bluetooth | Use Chrome on Android (not Firefox, not an in-app browser). |
 | Rate far from 400 Hz, or no samples | Sensor not talking. See next row. |
-| Serial log says chip ID failure (retries every second) | BMI160 not found. Check SDA/SCL are not swapped, 3V3 and GND are connected, **SAO is low** (address 0x68), **CS is high**, and no solder bridges. |
+| Serial log says chip ID failure (retries every second) | BMI160 not found at either address. Check SDA/SCL are not swapped, 3V3 and GND are connected, **SAO is tied** to GND (or to 3V3) and not left open, **CS is high**, and no solder bridges. |
+| Samples stop climbing for a second or two during a recording, then go on with a gap | The sensor lost power or its data wires for a moment and the firmware restarted it (serial log: `[imu] no data while streaming`). A loose BMI160 wire: resolder and strain-relieve it. |
 | Battery mV reads 0 | Divider not connected to OUT+ or GPIO4, or a broken resistor joint. |
 | Battery mV reads about double or half | Check both resistors are really 100 kΩ and the midpoint goes to GPIO4. |
 | Soak test noise well above the expected values | Check for a loose ground wire, or add a 10 µF capacitor across the BMI160's 3V3 and GND. |
