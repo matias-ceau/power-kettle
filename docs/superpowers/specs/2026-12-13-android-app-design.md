@@ -93,8 +93,12 @@ The box-side buffer: RAM only (~30 s) or RAM + flash (~8 min). **Picked: RAM + f
 - Today: on disconnect, streaming stops and the ring is discarded; `start` begins a new run.
 - New: on disconnect **during a stream**, the box keeps sampling with the same sample index.
   Samples go to the RAM ring as now. While disconnected, when the RAM ring fills, the oldest
-  samples spill to a **flash ring** in a dedicated data partition. **Flash is written only while
-  disconnected**, so normal streaming behaves exactly as today.
+  samples spill to a **flash ring** in a dedicated data partition. Flash is written only while
+  disconnected **or while a backlog is still being sent** after a reconnect (live samples keep
+  spilling behind the backlog until it is gone, so catch-up never drops live data and indices stay
+  in order). With no backlog, streaming behaves exactly as today and never touches flash.
+  *(Correction after review: "only while disconnected" could not work with in-order catch-up,
+  because the RAM ring is full at reconnect and empties only after the flash part is sent.)*
 - Capacity target: about 8 minutes of samples in total (flash ring about 2.3–2.5 MB, the rest of
   the 4 MB holding the app and the partition table). The exact split is the builder's.
 - If the drop outlasts the buffer, the oldest samples are overwritten. The gap is explicit in the
@@ -104,6 +108,15 @@ The box-side buffer: RAM only (~30 s) or RAM + flash (~8 min). **Picked: RAM + f
   from that index on (flash, then RAM, then live), then carries on live. Same run, same indices,
   no gap if nothing was overwritten. If the asked-for index is older than anything held, it sends
   from the oldest held sample and the gap shows in `first_index`.
+- The box **keeps the last few seconds of samples it has already sent** (target about 10 s,
+  builder's call) so that `resume` can rewind to them: notifications are fire-and-forget, and the
+  phone may die after receiving packets but before writing them. *(My call.)*
+- **Box restart mid-session** (battery cut, switch knocked, watchdog): the buffers and the sample
+  count are lost. The status carries a **boot/run ID** so the app can tell "my run is still going"
+  from "the box restarted". On a restart the app sends `start`, and the **session continues as a
+  second run** in the same file, with the gap shown in the summary. *(My call: ending the session
+  instead would throw away a workout over a knocked switch.)* The analysis therefore merges runs
+  within a session (§7.5).
 - `start` keeps its meaning: a new run from index 0, buffers cleared. `stop` ends the stream and
   clears the buffers. The web record page (which sends `start` on reconnect) keeps working as
   today.
@@ -166,8 +179,11 @@ Home                         Recording                    Summary
 - **History:** sessions list; trends per kind (rep power, best efforts, weekly work and reps).
 - **Settings:** bell profile (the measurements of old spec §3.4, with validation), voice on/off,
   beep per rep on/off, forget box, export all sessions, re-analyse all.
-- **Share:** a session's raw file (`.pkraw`, unchanged format so the Python tools still read it)
-  plus its summary, through the Android share sheet (Drive as backup).
+- **Share:** a session as one zip of its whole directory (§6.3: raw `.pkraw` in the unchanged
+  format so the Python tools still read it, result, labels, bell profile), through the Android
+  share sheet (Drive as backup). **Import** of such zips (one or many) rebuilds the history on a
+  new phone. *(My call: a backup that cannot be restored is not a backup; exporting the whole
+  folder makes import cheap.)*
 
 ### 6.2 Reliability (decided)
 
@@ -254,8 +270,11 @@ From the decisions file's "Must-fix / decide before or during M3" list:
   much rarer with the box-side buffer, still fixed in the Kotlin version.
 - Final rep put down from the top: one policy for live and batch. Recommended: count it (the
   concentric phase is complete).
-- Cross-run merge after reconnects: mostly gone with `resume` (one run); a session with a gap
-  longer than the buffer is still one session with an explicit gap, analysed as one.
+- Cross-run merge: a Bluetooth drop no longer makes a new run (`resume`), and a gap longer than
+  the buffer is an explicit gap within one run. A **box restart still starts a new run** (§5.1),
+  so the merge is needed: one session result across runs (set numbering, best efforts, density),
+  later runs carrying over the previous run's mounting and calibration as `analyse_run` already
+  does, since the bell will rarely be upright at a restart.
 - Bell profile validation in the Settings screen.
 - Thresholds stay as they are; they are tuned on the first real sessions.
 
@@ -276,5 +295,11 @@ the Kotlin analysis.
 
 ## 9. Open questions for the lifter
 
-- Phone model and Android version (sets the minimum Android version and the bench phone for the
-  speed check).
+- Phone model and Android version: sets the minimum Android version, how much the plan must do
+  against the maker's background-app killing (Samsung, Xiaomi and others are aggressive), whether
+  the faster Bluetooth modes the catch-up target relies on are there, and the speed-check phone.
+- Is the box built and working, and who runs the bench and phone checks? Nothing has run on the
+  box or the phone yet (review plan 2026-12-11). Catch-up speed and keeping the sensor fed during
+  flash erases are unmeasured; if they miss, the firmware design changes (for example compressing
+  in the box). Without hardware at hand, part 1's plan starts with that measurement and the app
+  does not lean on firmware behaviour until it is back.
