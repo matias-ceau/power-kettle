@@ -92,6 +92,8 @@ data class AnalysisConfig(
  * A label correction of one rep: [kind] and [hand] may be absent (null). [phoneMs], the phone
  * clock time of the label, picks the run of a multi-run session ([analyseSession]); a run's sample
  * indices restart at 0 after a box restart, so the key alone does not say which run it is in.
+ * A label without [phoneMs] applies to every run of a session (as Python's command line passes the
+ * same labels to each run); the app always sets [phoneMs].
  */
 data class RepLabel(val kind: String? = null, val hand: String? = null, val phoneMs: Double? = null)
 
