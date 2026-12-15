@@ -42,12 +42,16 @@ class RepsTest {
     }
 
     @Test
-    fun finalTopWithoutClosingLowIsNotARep() {
+    fun finalTopPutDownFromTheTopIsAPutDownRep() {
         val an = listOf(
             a(0, 99, AnchorKind.REST), a(120, 120, AnchorKind.LOW), a(200, 200, AnchorKind.TOP_SWING),
             a(280, 280, AnchorKind.LOW), a(360, 399, AnchorKind.TOP_LOCKOUT), a(500, 899, AnchorKind.REST),
         )
-        assertEquals(listOf(listOf(120, 200, 200, 280)), segs(segmentReps(an, 900)))
+        // low -> top -> floor rest: the rep ends at the rest's first sample, flagged as put down
+        val got = segmentReps(an, 1000)
+        assertEquals(listOf(listOf(120, 200, 200, 280), listOf(280, 360, 399, 500)), segs(got))
+        assertEquals(listOf(false, true), got.map { it.putDown })
+        assertEquals(listOf(listOf(120, 200, 200, 280)), segs(segmentReps(an, 500))) // the rest lies past the end
         assertEquals(listOf(100 to 499), segmentSets(an))
     }
 
@@ -127,6 +131,20 @@ class RepsTest {
         approx(1.5, m.apexM)
         approx(1.25, m.cycleS)
         assertEquals(emptySet(), m.flags)
+    }
+
+    @Test
+    fun repMetricsPutDownHasNoEccentricWorkOrCycleTime() {
+        val m = syntheticMetricsInput()
+        val put = repMetrics(RepSegment(100, 300, 340, 600, putDown = true), m.t, m.v, m.pos, m.p, m.valid, m.saturated)
+        val plain = m.metrics()
+        assertTrue(put.workEccJ.isNaN() && put.cycleS.isNaN())
+        assertEquals(setOf("put_down"), put.flags)
+        approx(plain.workConJ, put.workConJ)
+        approx(plain.powerW, put.powerW)
+        approx(plain.peakPowerW, put.peakPowerW)
+        approx(plain.apexM, put.apexM)
+        approx(plain.conDurationS, put.conDurationS)
     }
 
     @Test

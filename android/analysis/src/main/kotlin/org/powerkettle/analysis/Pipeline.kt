@@ -30,7 +30,7 @@ import kotlinx.serialization.json.JsonObject
  * [SessionResult.summary] is the JSON form (`Summary.kt`).
  */
 
-const val ALGORITHM_VERSION = "1"
+const val ALGORITHM_VERSION = "2"
 val KINDS: List<String> = listOf("snatch", "swing", "other")
 val SNATCH_HANDS: List<String> = listOf("L", "R", "?") // a snatch's hand; swing and other always have "-"
 const val WARN_NOMINAL_RATE = "sample rate nominal (no status data)"
@@ -331,14 +331,16 @@ internal fun analyseRunTimed(
     if (!run.rateEstimated) warnings.add(WARN_NOMINAL_RATE)
     lap("calibrateRun")
     val m = motionStages(imu, calib, bell, cfg).also { lap("motionStages") }
-    return sessionResult(imu, calib, m, warnings, cfg, labels).also { lap("buildSets+paths+metrics") }
+    return sessionResult(imu, calib, m, warnings, cfg, labels, bell).also { lap("buildSets+paths+metrics") }
 }
 
 /** The rest of [analyseRun] after [motionStages]: sets, labels, paths and metrics. */
 internal fun sessionResult(
     imu: ImuData, calib: Calibration, m: Motion, warnings: List<String>, cfg: AnalysisConfig, labels: Map<Long, RepLabel>?,
+    bell: BellProfile = BellProfile(),
 ): SessionResult {
-    val sets = buildSets(m.anchors, imu, m.q, calib, m.v, m.pos, m.P, cfg.classifier, m.suspect)
+    val pd = withPutDownTops(imu, calib, m, bell.massKg, cfg.anchors, cfg.classifier.swingMinApexM) // algorithm 2: a final rep put down from the top counts
+    val sets = buildSets(pd.anchors, imu, m.q, calib, pd.v, pd.pos, pd.p, cfg.classifier, m.suspect)
     if (!labels.isNullOrEmpty()) applyLabels(sets.flatMap { it.reps }, labels, imu.firstIndex, imu.fs)
 
     val bounds = segmentSets(m.anchors) // one per run of non-rest anchors, as setForwards
@@ -346,8 +348,8 @@ internal fun sessionResult(
     for (s in sets) {
         val k = bounds.indexOf(s.iStart to s.iEnd)
         check(k >= 0) { "set (${s.iStart}, ${s.iEnd}) is not a run of anchors" }
-        val fwd = athleteForward(m.v, s.iStart..s.iEnd, hints[k])
-        for (r in s.reps) r.path = repPath(m.pos, RepSegment(r.iLow, r.iTop, r.iTopEnd, r.iEnd), fwd, fs = imu.fs)
+        val fwd = athleteForward(pd.v, s.iStart..s.iEnd, hints[k])
+        for (r in s.reps) r.path = repPath(pd.pos, RepSegment(r.iLow, r.iTop, r.iTopEnd, r.iEnd), fwd, fs = imu.fs)
     }
 
     val t = imu.t

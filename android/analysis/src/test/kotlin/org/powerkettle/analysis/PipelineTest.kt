@@ -86,7 +86,7 @@ class PipelineTest {
         assertEquals(truth.map { it.hand }, reps.map { it.hand })
         assertEquals(3, clean.sets.size)
         assertEquals(ALGORITHM_VERSION, clean.algorithmVersion)
-        assertEquals("1", ALGORITHM_VERSION)
+        assertEquals("2", ALGORITHM_VERSION)
         assertTrue(reps.all { it.flags.isEmpty() })
     }
 
@@ -252,7 +252,7 @@ class PipelineTest {
         val s = clean.summary()
         assertJsonSafe(s)
         assertEquals(s, Json.parseToJsonElement(s.toString()))
-        assertEquals("1", s["algorithm_version"]!!.jsonPrimitive.content)
+        assertEquals("2", s["algorithm_version"]!!.jsonPrimitive.content)
         assertEquals(26, s["reps"]!!.jsonArray.size)
         assertEquals(3, s["sets"]!!.jsonArray.size)
         val rep = s["reps"]!!.jsonArray[0].jsonObject

@@ -51,6 +51,7 @@ class Snatch:
     hand: str = "R"
     apex_m: float = 1.6
     lockout_s: float = 0.4  # at least MIN_LOCKOUT_S
+    put_down: bool = False  # the last rep goes from its lockout straight down to the floor
 
 
 @dataclass(frozen=True)
@@ -126,6 +127,7 @@ class RepEvent:
     t_end: float
     kind: str
     hand: str
+    put_down: bool = False  # t_end is the arrival on the floor (no closing backswing)
 
 
 class Script:
@@ -198,9 +200,14 @@ class Script:
             self.tremor.append((t_top, self.t))
             t_top_end = self.t
             self.to(0.35, drop)
+            if mv.put_down and i == mv.n - 1:
+                self.to(0.8, FLOOR)
+                self.reps.append(RepEvent(t_low, t_top, t_top_end, self.t, "snatch", mv.hand, True))
+                break
             self.to(0.45, self.low)
             self.reps.append(RepEvent(t_low, t_top, t_top_end, self.t, "snatch", mv.hand))
-        self.to(1.0, FLOOR)
+        else:
+            self.to(1.0, FLOOR)
         self.sets.append((start, self.t))
 
 

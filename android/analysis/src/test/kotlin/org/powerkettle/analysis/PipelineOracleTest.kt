@@ -18,7 +18,8 @@ import org.junit.jupiter.api.TestFactory
  * tolerance, anchors and the suspect mask exactly), and `calibrateRun`'s warnings equal
  * `calibration.json`'s; (b) `analyseRun(run).summary()` equals `result.json` (deep JSON
  * comparison, key order included, `algorithm_version` skipped) and each rep's path equals
- * `paths.json`; `no_still` throws [CalibrationError] with `result.json`'s message.
+ * `paths.json` (except the scenarios of [RESULT_CHECKED_AGAINST_TRUTH], checked against the
+ * simulator's truth); `no_still` throws [CalibrationError] with `result.json`'s message.
  */
 class PipelineOracleTest {
     private val withStages = Oracle.scenarios().filter { "error" !in Oracle.json(it, "calibration.json").jsonObject }
@@ -71,6 +72,10 @@ class PipelineOracleTest {
                 return@dynamicTest
             }
             val res = analyseRun(run)
+            if (sc in RESULT_CHECKED_AGAINST_TRUTH) { // algorithm 2 counts what the oracle (algorithm 1) does not
+                assertRepsMatchTruth(sc, res)
+                return@dynamicTest
+            }
             Oracle.assertJsonClose(expected, res.summary(), "$sc result")
             val paths = Oracle.json(sc, "paths.json").jsonArray
             val reps = res.sets.flatMap { it.reps }

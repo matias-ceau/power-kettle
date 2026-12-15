@@ -221,6 +221,9 @@ SCENARIOS: dict[str, Scenario] = {
     # test_live's parked-turned bell, its case (0, 85, 0) (its own session, not _yaw_session's)
     "parked_yaw_0_85_0": Scenario([Rest(3, yaw_deg=0.0), Swing(6), Rest(5, yaw_deg=85.0),
                                    Snatch(5, "L"), Rest(3, yaw_deg=0.0)], SimConfig(), _identity),
+    # Task 15: the last rep is put down from the top (no closing backswing)
+    "put_down": Scenario([Rest(3), Snatch(6, "R", put_down=True), Rest(5)], SimConfig(),
+                         _identity),
     "live_long_hold": Scenario([Rest(3), Snatch(3), Hold(60), Snatch(3), Rest(4)], SimConfig(),
                                _identity),
 }
