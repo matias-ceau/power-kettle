@@ -219,6 +219,11 @@ def write_scenario(out: Path, name: str) -> None:
                  for r in truth.reps],
         "sets": [list(s) for s in truth.sets]})
 
+    # the simulator's orientation truth (rows align with the IMU rows unless `post` cut samples)
+    write_npy(d / "truth/quat_ws.npy", truth.quat_ws)
+    write_npy(d / "truth/omega_w.npy", truth.omega_w)
+    write_json(d / "truth/gyro_bias_s.json", truth.gyro_bias_s)
+
     # The command line sees the file name only, so no absolute path ends up in the text.
     here = os.getcwd()
     os.chdir(d)

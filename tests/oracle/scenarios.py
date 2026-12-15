@@ -49,6 +49,16 @@ def _fourth_left_pull(seconds: float) -> Post:
     return post
 
 
+def _swing_mid_gap(n: int) -> Post:
+    """Remove `n` samples from the middle of the third rep (test_orientation's mid-swing gap:
+    short enough to be bridged by interpolation, the samples stay invalid)."""
+    def post(run: Run, truth: Truth) -> tuple[Run, Truth]:
+        tr = truth.reps[2]
+        lo = (tr.i_low + tr.i_top) // 2
+        return remove_samples(run, lo, lo + n), truth
+    return post
+
+
 def truncate(run: Run, truth: Truth, n: int) -> tuple[Run, Truth]:
     """`run` and `truth` without the samples from row `n` on (a recording that stops there)."""
     keep = run.sample_index < n
@@ -95,6 +105,12 @@ SCENARIOS: dict[str, Scenario] = {
                         _identity),
     "gap_bridged": Scenario(SNATCH_LR, SimConfig(), _fourth_left_pull(0.1)),
     "gap_pull": Scenario(SNATCH_LR, SimConfig(), _fourth_left_pull(0.4)),
+    # test_orientation's simulator sessions (tilt error, working bias, backwards integration)
+    "orientation_session": Scenario([Rest(3), Snatch(10, "R"), Rest(10), Swing(10), Rest(3)],
+                                    SimConfig(), _identity),
+    "gap_swing": Scenario([Rest(3), Swing(6), Rest(3)], SimConfig(), _swing_mid_gap(40)),
+    "start_moving": Scenario([Rest(0.5), Swing(6), Rest(3), Swing(2), Rest(2)], SimConfig(),
+                             _identity),
     "clock_scale": Scenario([Rest(3), Swing(6), Rest(4), Snatch(6, "R"), Rest(4)],
                             SimConfig(clock_error=-0.01, acc_scale=1.03, mount_angle_deg=120,
                                       seed=5), _identity),
