@@ -51,6 +51,7 @@ const val MAX_WINDOW_S = 6.0 // a window inside a long hand-held hold is cut to 
 const val DESCENT_MIN_MS = 0.5 // m/s: falling speed that confirms a swing top
 const val LOCKOUT_CONFIRM_S = 0.15 // a lockout still going on confirms a top once it lasts this long
 private const val INITIAL_CAPACITY = 4096
+private const val MAX_ROWS = Int.MAX_VALUE / 6 // rows the buffers can hold (6 int16 per row)
 
 /** An event of [LiveAnalyser.feed]; [toJson] is Python's event dict (same keys, in the same order). */
 sealed interface LiveEvent {
@@ -213,8 +214,11 @@ class LiveAnalyser(
         require(index >= lastFirst - RING_TOLERANCE_SAMPLES) {
             "sample index went backwards ($index after ${f0 + n - 1}): start a new LiveAnalyser per run"
         }
-        lastFirst = max(lastFirst, index)
         var row0 = index - f0
+        require(row0 + raw.size / 6 <= MAX_ROWS) {
+            "sample index $index lies $row0 samples after the run's first ($f0), more than a run can hold: corrupt index?"
+        }
+        lastFirst = max(lastFirst, index)
         if (row0 < n) { // a duplicate or overlapping packet: keep the rows not seen yet
             val skip = n - row0
             if (skip >= data.size / 6) return emptyList()
@@ -222,13 +226,13 @@ class LiveAnalyser(
             index = f0 + n
             row0 = n.toLong()
         }
+        val len = data.size / 6
         if (row0 > n) {
             gaps.add((f0 + n - 1) to index)
             events.add(Warning("data gap: ${row0 - n} samples missing at t = ${pyFixed2(n / rateHz)} s"))
         }
-        val len = data.size / 6
-        val r0 = Math.toIntExact(row0)
-        val rows = Math.addExact(r0, len)
+        val r0 = row0.toInt()
+        val rows = r0 + len
         grow(rows)
         val imu = scaleRun(Run(LongArray(len) { index + it }, data, emptyList(), emptyList(), rateHz, accRangeG, gyroRangeDps))
         System.arraycopy(data, 0, this.raw, 6 * r0, 6 * len)
@@ -254,19 +258,24 @@ class LiveAnalyser(
     /** [analyseRun] on every sample fed (throws like it). */
     fun finish(): SessionResult {
         val f0 = first ?: throw IllegalArgumentException("no samples fed")
-        val rows = (0 until n).filter { present[it] }
-        val out = ShortArray(6 * rows.size)
-        for ((k, i) in rows.withIndex()) System.arraycopy(raw, 6 * i, out, 6 * k, 6)
-        val run = Run(
-            LongArray(rows.size) { f0 + rows[it] }, out, gaps.toList(), emptyList(), rateHz, accRangeG,
-            gyroRangeDps, rateEstimated = rateEstimated,
-        )
+        var count = 0 // two passes over primitive arrays: no per-sample object
+        for (i in 0 until n) if (present[i]) count++
+        val index = LongArray(count)
+        val out = ShortArray(6 * count)
+        var k = 0
+        for (i in 0 until n) {
+            if (!present[i]) continue
+            index[k] = f0 + i
+            System.arraycopy(raw, 6 * i, out, 6 * k, 6)
+            k++
+        }
+        val run = Run(index, out, gaps.toList(), emptyList(), rateHz, accRangeG, gyroRangeDps, rateEstimated = rateEstimated)
         return analyseRun(run, bell, cfg, priorCalib = priorCalib)
     }
 
     private fun grow(rows: Int) {
         if (rows <= cap) return
-        val c = max(rows, max(2 * cap, INITIAL_CAPACITY))
+        val c = min(MAX_ROWS, max(rows, max(2 * cap, INITIAL_CAPACITY)))
         raw = raw.copyOf(6 * c)
         present = present.copyOf(c)
         acc = acc.copyOf(3 * c).also { java.util.Arrays.fill(it, 3 * n, 3 * c, Double.NaN) }

@@ -218,6 +218,9 @@ SCENARIOS: dict[str, Scenario] = {
     "live_short_seed2": Scenario(LIVE_SHORT, SimConfig(seed=2), _identity),
     "live_short_acc_bias": Scenario(LIVE_SHORT, SimConfig(acc_bias=(0.2, 0.3, 0.0)), _identity),
     "live_swing15": Scenario([Rest(3), Swing(15), Rest(4)], SimConfig(), _identity),
+    # test_live's parked-turned bell, its case (0, 85, 0) (its own session, not _yaw_session's)
+    "parked_yaw_0_85_0": Scenario([Rest(3, yaw_deg=0.0), Swing(6), Rest(5, yaw_deg=85.0),
+                                   Snatch(5, "L"), Rest(3, yaw_deg=0.0)], SimConfig(), _identity),
     "live_long_hold": Scenario([Rest(3), Snatch(3), Hold(60), Snatch(3), Rest(4)], SimConfig(),
                                _identity),
 }

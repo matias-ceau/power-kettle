@@ -339,6 +339,35 @@ class LiveTest {
         assertContains(e.message!!, "backwards")
     }
 
+    /** A sample index too far ahead for a run's buffers (a corrupt index) is rejected, and the run goes on. */
+    @Test
+    fun farAheadIndexRejected() {
+        val run = scenarioRun("swings")
+        val live = liveFor(run)
+        live.feed(0, rawRows(run, 0, CHUNK))
+        val e = assertFailsWith<IllegalArgumentException> { live.feed(Int.MAX_VALUE.toLong() * 4, rawRows(run, CHUNK, 2 * CHUNK)) }
+        assertContains(e.message!!, "corrupt index")
+        assertEquals(emptyList(), live.feed(CHUNK.toLong(), rawRows(run, CHUNK, 2 * CHUNK)))
+        assertEquals(2 * CHUNK, live.windowRows)
+    }
+
+    /**
+     * `pairwiseSum` is numpy's `np.sum` bit for bit (sequential summation differs from length 8 on).
+     * Expected values: `np.sum(np.array([((i*7919)%1013-506)/(37.0*(1+i%5)) for i in range(n)]))`.
+     */
+    @Test
+    fun pairwiseSumMatchesNumpy() {
+        val want = mapOf(
+            1 to -13.675675675675675, 7 to -15.430630630630631, 8 to -13.4036036036036, 9 to -13.13333333333333,
+            127 to -0.7301801801801782, 128 to 2.071621621621624, 129 to 2.9229729729729774,
+            1000 to 33.97612612612612, 4097 to 40.81846846846845,
+        )
+        for ((n, sum) in want) {
+            val x = DoubleArray(n) { i -> ((i.toLong() * 7919 % 1013) - 506) / (37.0 * (1 + i % 5)) }
+            assertEquals(sum, pairwiseSum(x), "n = $n")
+        }
+    }
+
     /**
      * A packet sent twice, or overlapping the samples already received (a BLE retransmit): the
      * rows already seen are dropped, the new ones kept; the result is the batch one.
@@ -416,7 +445,7 @@ class LiveTest {
      * sums before a checkpoint are carried, so the reps match the batch result.
      */
     @ParameterizedTest
-    @ValueSource(strings = ["parked_yaw_120_120_120", "parked_yaw_180_0_0", "parked_yaw_0_120_0", "parked_yaw_85_85_85"])
+    @ValueSource(strings = ["parked_yaw_120_120_120", "parked_yaw_180_0_0", "parked_yaw_0_120_0", "parked_yaw_85_85_85", "parked_yaw_0_85_0"])
     fun bellParkedTurnedLive(scenario: String) {
         liveMatchesBatch(scenarioRun(scenario), truthReps(scenario))
     }

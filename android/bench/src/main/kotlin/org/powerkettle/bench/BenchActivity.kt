@@ -50,9 +50,9 @@ class BenchActivity : Activity() {
             Toast.makeText(this@BenchActivity, "Copied", Toast.LENGTH_SHORT).show()
         }
         buttons = listOf(
-            button("Run batch (30 min)") { start("batch") { clip -> batch(clip, gaps = false) } },
-            button("Run batch (30 min, gaps)") { start("batch with gaps") { clip -> batch(clip, gaps = true) } },
-            button("Run live (30 min)") { start("live") { clip -> live(clip) } },
+            button("Run batch (30 min)") { start("batch") { clip, p -> batch(clip, p, gaps = false) } },
+            button("Run batch (30 min, gaps)") { start("batch with gaps") { clip, p -> batch(clip, p, gaps = true) } },
+            button("Run live (30 min)") { start("live") { clip, p -> live(clip, p) } },
             copyButton,
         )
         output = TextView(this).apply {
@@ -90,20 +90,29 @@ class BenchActivity : Activity() {
         for (b in buttons) b.isEnabled = !BenchState.running
     }
 
+    /** How far a run got: the failure header says where it stopped and whether the tile was built. */
+    private class Progress {
+        @Volatile var stage = "reading the clip"
+        @Volatile var samples: Int? = null // the tiled run's samples, once built
+    }
+
     /** Runs [work] on the clip in a background thread, unless a run is already going. */
-    private fun start(name: String, work: (Run) -> String) {
+    private fun start(name: String, work: (Run, Progress) -> String) {
         if (BenchState.running) return
         BenchState.running = true
         BenchState.text = "Running $name..."
         render()
         thread(name = "bench") {
+            val p = Progress()
             val text = try {
                 val bytes = assets.open("clip.pkraw").use { it.readBytes() }
-                work(toRecording(readRawLog(bytes)).runs[0])
+                val clip = toRecording(readRawLog(bytes)).runs[0]
+                p.stage = "tiling"
+                work(clip, p)
             } catch (e: OutOfMemoryError) {
-                "OUT OF MEMORY ($name): ${e.message}\n" + header(null)
+                "OUT OF MEMORY ($name, during ${p.stage}): ${e.message}\n" + header(p.samples)
             } catch (e: Throwable) {
-                "FAILED ($name): $e\n" + header(null)
+                "FAILED ($name, during ${p.stage}): $e\n" + header(p.samples)
             }
             BenchState.text = text
             BenchState.running = false
@@ -111,19 +120,23 @@ class BenchActivity : Activity() {
         }
     }
 
-    private fun batch(clip: Run, gaps: Boolean): String {
+    private fun batch(clip: Run, p: Progress, gaps: Boolean): String {
         val run = if (gaps) Benchmark.tileWithGaps(clip, 30.0, Benchmark.descentRow(clip)) else Benchmark.tile(clip, 30.0)
+        p.samples = run.n
+        p.stage = "the batch analysis"
         val what = if (gaps) "batch, ${run.gaps.size} gaps of 0.4 s (mid-descent)" else "batch"
         return Benchmark.report(Benchmark.batch(run), header(run.n) + "\n" + what)
     }
 
-    private fun live(clip: Run): String {
+    private fun live(clip: Run, p: Progress): String {
         val run = Benchmark.tile(clip, 30.0)
-        return Benchmark.report(Benchmark.live(run), header(run.n) + "\nlive, per feed")
+        p.samples = run.n
+        p.stage = "the live feed or finish"
+        return Benchmark.report(Benchmark.live(run), header(run.n) + "\nlive, per feed, then finish()")
     }
 
     private fun header(samples: Int?): String =
         "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n" +
             "max heap ${Runtime.getRuntime().maxMemory() / (1024 * 1024)} MB, " +
-            (if (samples == null) "not tiled" else "$samples samples (30 min)")
+            (if (samples == null) "before tiling" else "$samples samples (30 min)")
 }

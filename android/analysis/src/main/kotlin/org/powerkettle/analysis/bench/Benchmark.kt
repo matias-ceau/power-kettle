@@ -12,8 +12,14 @@ import org.powerkettle.analysis.analyseRunTimed
 /** Wall-clock time of one analysis stage, milliseconds. */
 data class StageTiming(val stage: String, val ms: Double)
 
-/** Wall-clock time of the live analyser's `feed` calls, milliseconds: percentiles per feed (nearest rank) and their sum. */
-data class LiveTiming(val feeds: Int, val p50Ms: Double, val p99Ms: Double, val maxMs: Double, val totalMs: Double)
+/**
+ * Wall-clock time of the live analyser, milliseconds: its `feed` calls (percentiles per feed,
+ * nearest rank, and their sum), then its `finish()` (the end-of-session batch on everything fed,
+ * with the live buffers still alive).
+ */
+data class LiveTiming(
+    val feeds: Int, val p50Ms: Double, val p99Ms: Double, val maxMs: Double, val totalMs: Double, val finishMs: Double,
+)
 
 /** Timing harness for the speed check (JVM test and the `:bench` phone app). */
 object Benchmark {
@@ -120,13 +126,18 @@ object Benchmark {
 
     /**
      * Feeds [run] to a [LiveAnalyser] in packets of PACKET_SAMPLES consecutive samples (split at
-     * gaps, as `test_live.feed_all`) and times each `feed` call.
+     * gaps, as `test_live.feed_all`), timing each `feed` call, then times its `finish()`.
      */
-    fun live(run: Run, bell: BellProfile = BellProfile(), cfg: AnalysisConfig = AnalysisConfig()): LiveTiming {
+    fun live(run: Run, bell: BellProfile = BellProfile(), cfg: AnalysisConfig = AnalysisConfig()): LiveTiming =
+        liveWithResult(run, bell, cfg).first
+
+    /** [live] and the result of `finish()`. */
+    internal fun liveWithResult(run: Run, bell: BellProfile, cfg: AnalysisConfig): Pair<LiveTiming, SessionResult> {
         require(run.n > 0) { "cannot feed an empty run" }
         val analyser = LiveAnalyser(bell, cfg, run.rateHz, run.accRangeG, run.gyroRangeDps, run.rateEstimated)
         val idx = run.sampleIndex
-        val times = ArrayList<Long>(run.n / PACKET_SAMPLES + 16)
+        var times = LongArray(run.n / PACKET_SAMPLES + 16) // ns per feed (primitive: alive during finish)
+        var feeds = 0
         var lo0 = 0
         while (lo0 < run.n) {
             var hi0 = lo0 + 1
@@ -135,13 +146,18 @@ object Benchmark {
                 val packet = run.raw.copyOfRange(6 * lo, 6 * minOf(lo + PACKET_SAMPLES, hi0))
                 val t0 = System.nanoTime()
                 analyser.feed(idx[lo], packet)
-                times.add(System.nanoTime() - t0)
+                val dt = System.nanoTime() - t0
+                if (feeds == times.size) times = times.copyOf(2 * feeds)
+                times[feeds++] = dt
             }
             lo0 = hi0
         }
-        val sorted = times.sorted()
-        fun rank(q: Double) = sorted[maxOf(0, ceil(q * sorted.size).toInt() - 1)] / 1e6
-        return LiveTiming(sorted.size, rank(0.50), rank(0.99), sorted.last() / 1e6, sorted.sum() / 1e6)
+        val t0 = System.nanoTime()
+        val res = analyser.finish()
+        val finishMs = (System.nanoTime() - t0) / 1e6
+        val sorted = times.copyOf(feeds).also { it.sort() }
+        fun rank(q: Double) = sorted[maxOf(0, ceil(q * feeds).toInt() - 1)] / 1e6
+        return LiveTiming(feeds, rank(0.50), rank(0.99), sorted[feeds - 1] / 1e6, sorted.sum() / 1e6, finishMs) to res
     }
 
     fun report(timings: List<StageTiming>, extra: String = ""): String = buildString {
@@ -157,6 +173,7 @@ object Benchmark {
         appendLine("p99    ${ms(live.p99Ms, 2)} ms")
         appendLine("max    ${ms(live.maxMs, 2)} ms")
         appendLine("total  ${ms(live.totalMs)} ms")
+        appendLine("finish ${ms(live.finishMs)} ms (batch on everything fed)")
     }
 
     private fun ms(v: Double, digits: Int = 1) = "%.${digits}f".format(java.util.Locale.ROOT, v)

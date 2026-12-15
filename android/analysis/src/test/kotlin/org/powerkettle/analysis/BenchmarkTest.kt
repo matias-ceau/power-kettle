@@ -77,8 +77,9 @@ class BenchmarkTest {
         val t = Benchmark.live(run)
         assertEquals(ceil(run.n / 19.0).toInt(), t.feeds)
         assertTrue(t.p50Ms > 0.0 && t.p50Ms <= t.p99Ms && t.p99Ms <= t.maxMs && t.maxMs <= t.totalMs, t.toString())
+        assertTrue(t.finishMs > 0.0, t.toString())
         val report = Benchmark.report(t, "extra line")
-        for (s in listOf("feeds", "p50", "p99", "max", "total", "extra line")) assertContains(report, s)
+        for (s in listOf("feeds", "p50", "p99", "max", "total", "finish", "extra line")) assertContains(report, s)
     }
 
     @Test
@@ -124,14 +125,20 @@ class BenchmarkTest {
         assertTrue(res.sets.sumOf { it.reps.size } >= 10 * tiles - run.gaps.size, "${res.sets.sumOf { it.reps.size }} reps in $tiles tiles")
     }
 
-    /** The 30-minute tile fed live in 19-sample packets: per-feed p50 / p99 / max. */
+    /**
+     * The 30-minute tile fed live in 19-sample packets (per-feed p50 / p99 / max), then `finish()`
+     * with the live buffers still alive, in the 512 MB heap: the app's real end-of-session peak.
+     */
     @Test
     @Tag("slow")
     fun thirtyMinuteLive() {
-        val run = Benchmark.tile(swings(), 30.0)
-        val t = Benchmark.live(run)
+        val source = swings()
+        val run = Benchmark.tile(source, 30.0)
+        val (t, res) = Benchmark.liveWithResult(run, BellProfile(), AnalysisConfig())
         println(Benchmark.report(t, "JVM live, ${run.n} samples, max heap ${Runtime.getRuntime().maxMemory() / (1 shl 20)} MB"))
         assertEquals(ceil(run.n / 19.0).toInt(), t.feeds)
+        val tiles = run.n / source.n
+        assertTrue(res.sets.sumOf { it.reps.size } >= 10 * tiles, "${res.sets.sumOf { it.reps.size }} reps in $tiles tiles")
         assertTrue(t.p99Ms < 100.0, t.toString())
     }
 }
