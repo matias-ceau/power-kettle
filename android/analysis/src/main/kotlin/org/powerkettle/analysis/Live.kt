@@ -93,6 +93,20 @@ internal fun confirmTop(
     return Anchor(low + im, low + im, AnchorKind.TOP_SWING)
 }
 
+/**
+ * Rows [from, to] for the athlete frame of the rep whose low is row [low], clipped to the piece of
+ * [stretches] holding the low where an unbridged gap splits its stretch (the heading differs on
+ * the other side), as the batch's per-piece set frame; [from]..[to] where nothing is split.
+ */
+internal fun frameRows(stretches: List<Stretch>, from: Int, low: Int, to: Int): IntRange {
+    val k = stretches.indexOfFirst { low < it.s1 }.let { if (it < 0) stretches.size - 1 else it }
+    val piece = stretches[k]
+    val next = stretches.getOrNull(k + 1)
+    val a = if (piece.afterGap) max(from, piece.s0) else from
+    val b = if (next != null && next.afterGap && next.s0 <= to) next.s0 - 1 else to
+    return a..b
+}
+
 /** An event of [LiveAnalyser.feed]; [toJson] is Python's event dict (same keys, in the same order). */
 sealed interface LiveEvent {
     fun toJson(): JsonObject
@@ -458,7 +472,7 @@ class LiveAnalyser(
             lo, top.i0, top.i1, -1, c.kind, c.hand, c.confidence, feats, flags, met.powerW, met.peakPowerW,
             met.peakVelocityMs, met.workConJ, Double.NaN, met.apexM, met.conDurationS, Double.NaN, // need the next low
         )
-        val fwd = athleteForward(v, max(0, setStart!! - w0)..seg.iTopEnd, win.forwardAt(seg.iLow))
+        val fwd = athleteForward(v, win.frameRows(max(0, setStart!! - w0), seg.iLow, seg.iTopEnd), win.forwardAt(seg.iLow))
         val path = repPath(pos, seg, fwd, fs = rateHz)
         events.add(RepEvent(
             nSets, setReps.size, c.kind, c.hand, rep.powerW, rep.peakPowerW, rep.peakVelocityMs, rep.apexM,
@@ -549,6 +563,9 @@ private class Window(
     val forwardAt: (Int) -> DoubleArray, // local row -> its stretch's forward (θ plane)
     val massKg: Double,
 ) {
+    /** [frameRows] on the window's stretches. */
+    fun frameRows(from: Int, low: Int, to: Int): IntRange = frameRows(m.stretches, from, low, to)
+
     /**
      * The orientation from local row [low] on is suspect (after an unbridged gap) and the region
      * is still open (no static window yet): more anchors may yet correct it ([motionStages]), so

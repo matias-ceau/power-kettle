@@ -1,9 +1,11 @@
 package org.powerkettle.analysis
 
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlin.test.fail
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -17,9 +19,12 @@ import org.junit.jupiter.api.TestFactory
  * equals the `motion/` arrays and `motion/anchors.json` (q up to sign, the rest within the global
  * tolerance, anchors and the suspect mask exactly), and `calibrateRun`'s warnings equal
  * `calibration.json`'s; (b) `analyseRun(run).summary()` equals `result.json` (deep JSON
- * comparison, key order included, `algorithm_version` skipped) and each rep's path equals
- * `paths.json` (except the scenarios of [RESULT_CHECKED_AGAINST_TRUTH], checked against the
- * simulator's truth); `no_still` throws [CalibrationError] with `result.json`'s message. A stretch
+ * comparison, key order included, `algorithm_version` skipped; the scenarios of
+ * [RESULT_CHECKED_AGAINST_TRUTH] against the simulator's truth) and each rep's path equals
+ * Python's in `paths.json` (the rep with the same low), except in a set split at an unbridged gap
+ * (frame per piece) and in the scenarios of [PATHS_CHECKED_AGAINST_TRUTH], whose paths are checked
+ * against the truth ([assertRepPathMatchesTruth]);
+ * `no_still` throws [CalibrationError] with `result.json`'s message. A stretch
  * is split at an unbridged gap in the scenarios of [SPLIT_AT_GAP] only; in those of
  * [CHANGED_BY_SPLIT] the motion arrays and anchors are compared with Python outside the
  * [splitRows], and the anchors in them with the truth.
@@ -81,26 +86,43 @@ class PipelineOracleTest {
                 return@dynamicTest
             }
             val res = analyseRun(run)
-            if (sc in RESULT_CHECKED_AGAINST_TRUTH) { // algorithm 2 counts what the oracle (algorithm 1) does not
-                assertRepsMatchTruth(sc, res)
-                return@dynamicTest
-            }
-            Oracle.assertJsonClose(expected, res.summary(), "$sc result")
+            // algorithm 2 / 3 counts or splits what the oracle (algorithm 1) does not
+            if (sc in RESULT_CHECKED_AGAINST_TRUTH) assertRepsMatchTruth(sc, res)
+            else Oracle.assertJsonClose(expected, res.summary(), "$sc result")
+
+            // paths: of a set an unbridged gap splits (its frame per piece) against the truth; of
+            // every other set against Python's, rep by rep (matched by the low: a truth-checked
+            // result may hold reps Python does not)
+            val cuts = gapCutRows(run)
             val paths = Oracle.json(sc, "paths.json").jsonArray
-            val reps = res.sets.flatMap { it.reps }
-            assertEquals(paths.size, reps.size, "$sc path count")
-            for ((k, want) in paths.withIndex()) {
-                val got = reps[k].path!!
-                val rows = want.jsonArray
-                assertEquals(rows.size, got.rows, "$sc path $k rows")
-                assertEquals(3, got.cols)
-                for ((i, row) in rows.withIndex()) {
-                    for ((j, v) in row.jsonArray.withIndex()) {
-                        val e = if (v == JsonNull) Double.NaN else v.jsonPrimitive.content.toDouble()
-                        Oracle.assertClose(e, got[i, j], "$sc path $k [$i, $j]")
+            val pyLows = expected.jsonObject["reps"]!!.jsonArray.map { it.jsonObject["i_low"]!!.jsonPrimitive.int }
+            assertEquals(paths.size, pyLows.size, "$sc path count")
+            val truth = if (sc in SPLIT_AT_GAP || sc in PATHS_CHECKED_AGAINST_TRUTH) truthReps(sc) else emptyList()
+            var compared = 0
+            for (s in res.sets) {
+                val split = sc in PATHS_CHECKED_AGAINST_TRUTH || cuts.any { s.iStart < it && it <= s.iEnd }
+                for (r in s.reps) {
+                    val got = r.path!!
+                    assertEquals(3, got.cols)
+                    if (split) {
+                        val k = truth.indices.minBy { abs(truth[it].iLow - r.iLow) }
+                        if (k != GAP_REP[sc]) assertRepPathMatchesTruth("$sc path of rep ${r.iLow}", sc, r, truth[k])
+                        continue
                     }
+                    val k = pyLows.indexOf(r.iLow)
+                    if (k < 0) fail("$sc rep ${r.iLow}: no Python path")
+                    val rows = paths[k].jsonArray
+                    assertEquals(rows.size, got.rows, "$sc path $k rows")
+                    for ((i, row) in rows.withIndex()) {
+                        for ((j, v) in row.jsonArray.withIndex()) {
+                            val e = if (v == JsonNull) Double.NaN else v.jsonPrimitive.content.toDouble()
+                            Oracle.assertClose(e, got[i, j], "$sc path $k [$i, $j]")
+                        }
+                    }
+                    compared++
                 }
             }
+            if (sc !in RESULT_CHECKED_AGAINST_TRUTH && cuts.isEmpty()) assertEquals(paths.size, compared, "$sc paths compared")
         }
     }
 

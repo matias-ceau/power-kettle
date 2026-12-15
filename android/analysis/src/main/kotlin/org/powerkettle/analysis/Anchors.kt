@@ -91,10 +91,13 @@ class StretchMotion(val uu: DoubleArray, val moving: Int, val signRef: DoubleArr
  * Samples [s0, s1) between rests (or a piece of them, split at an unbridged gap: see the file
  * comment), their rest-based [hint] (fallback) and their [forward] (θ plane). [afterGap]: the
  * piece starts at an unbridged gap and continues the stretch of the piece before it.
+ * [hintAcrossGap]: the forward, or its sign, is the hint's (too few moving samples, or the sign
+ * undecided), and the hint was read across an unbridged gap from the piece (under another heading):
+ * the θ plane is unknown, and the pipeline marks the piece's samples orientation-suspect.
  */
 class Stretch(
     val s0: Int, val s1: Int, val hint: DoubleArray, val forward: DoubleArray, val motion: StretchMotion,
-    val afterGap: Boolean = false,
+    val afterGap: Boolean = false, val hintAcrossGap: Boolean = false,
 )
 
 /**
@@ -351,16 +354,22 @@ private fun heldMask(n: Int, fs: Double, heldWins: List<IntRange>): BooleanArray
  * for one before it (integrated backwards) the gap's first row ([a]; the gap's rows hold the
  * orientation of the side after it).
  */
-private class GapCut(val at: Int, val a: Int, val b: Int)
+internal class GapCut(val at: Int, val a: Int, val b: Int)
 
-/** The [GapCut]s of [imu] (with the calibration window's start and [static], as the orientation), sorted. */
-private fun gapCuts(imu: ImuData, calib: Calibration, static: BooleanArray): List<GapCut> {
+/**
+ * The [GapCut]s of [imu] (with the calibration window's start and [static], as the orientation),
+ * sorted. A region lies after the calibration window start s0 when its restart does (restart = b >
+ * a > s0); one before it has restart = a - 1 < s0. (`restart == lo` does not tell them apart: a
+ * backward region whose only non-static row is a - 1 has lo == restart too.)
+ */
+internal fun gapCuts(imu: ImuData, calib: Calibration, static: BooleanArray): List<GapCut> {
     val n = imu.t.size
     if (n == 0) return emptyList()
     val g = imu.gyro.data
     fun ok(i: Int) = imu.valid[i] && g[3 * i].isFinite() && g[3 * i + 1].isFinite() && g[3 * i + 2].isFinite()
-    return gapRegions(imu, min(max(calib.still.first, 0), n - 1), static).map { (restart, lo, hi) ->
-        if (restart == lo) { // after the calibration window: the gap ends at the restart
+    val s0 = min(max(calib.still.first, 0), n - 1)
+    return gapRegions(imu, s0, static).map { (restart, _, hi) ->
+        if (restart > s0) { // after the calibration window: the gap ends at the restart
             var a = restart
             while (a > 0 && !ok(a - 1)) a--
             GapCut(restart, a, restart)
@@ -383,6 +392,9 @@ private fun stretchForwardsUp(
         val s0 = if (k == 0) 0 else rests[k - 1].last + 1
         val s1 = if (k == rests.size) imu.t.size else rests[k].first
         val hint = if (k == 0) first else chain[k - 1]
+        // the row the hint was read at: the rest before the stretch, the calibration window, or
+        // (live) the window's first row
+        val hintRow = if (k > 0) rests[k - 1].last else if (forward0 != null) 0 else calib.still.first
         val inside = cuts.filter { s0 < it.at && it.at < s1 }
         for (j in 0..inside.size) {
             val p0 = if (j == 0) s0 else inside[j - 1].at
@@ -393,7 +405,9 @@ private fun stretchForwardsUp(
             val until = if (j == inside.size) p1 else max(min(p1, inside[j].a), from)
             val (fwd, motion) = motionForwardRange(up, kin, imu.valid, held, from, until, hint, minProm,
                 if (k == 0 && p0 == 0) motion0 else null, ::principalAxis)
-            out.add(Stretch(p0, p1, hint, fwd, motion, afterGap = j > 0))
+            val fromHint = motion.moving < MOTION_MIN_SAMPLES || motion.signRef == null
+            val across = cuts.any { (hintRow < it.at && it.at <= p0) || (p0 < it.at && it.at <= hintRow) }
+            out.add(Stretch(p0, p1, hint, fwd, motion, afterGap = j > 0, hintAcrossGap = fromHint && across))
         }
     }
     return out
@@ -448,17 +462,33 @@ fun setForwards(
     quats: Mat, calib: Calibration, anchors: List<Anchor>, cfg: AnchorConfig = AnchorConfig(),
     imu: ImuData? = null, kin: Kinematics? = null,
 ): List<DoubleArray> {
+    if (imu != null && kin != null) return setStretches(quats, calib, anchors, cfg, imu, kin).map { it.first().forward.copyOf() }
     val sorted = anchors.sorted()
     val rests = sorted.filter { it.kind == AnchorKind.REST }.map { it.i0..it.i1 }
-    val fwds = if (imu != null && kin != null) {
-        val heldWins = staticWindows(imu, cfg).second
-        stretchForwards(imu, quats, kin, calib, rests, heldMask(imu.t.size, imu.fs, heldWins), cfg)
-            .filter { !it.afterGap }.map { it.forward } // a stretch split at a gap: its first piece's
-    } else {
-        val (first, chain) = forwardChain(quats, calib, rests, cfg.forwardUprightMaxDeg, null)
-        listOf(first) + chain
+    val (first, chain) = forwardChain(quats, calib, rests, cfg.forwardUprightMaxDeg, null)
+    return perSet(sorted, listOf(first) + chain).map { it.copyOf() }
+}
+
+/**
+ * Per set (as [setForwards]), the pieces of its stretch ([stretchForwards] between the rests of
+ * [anchors]): one unless the stretch is split at an unbridged gap.
+ */
+internal fun setStretches(
+    quats: Mat, calib: Calibration, anchors: List<Anchor>, cfg: AnchorConfig, imu: ImuData, kin: Kinematics,
+): List<List<Stretch>> {
+    val sorted = anchors.sorted()
+    val rests = sorted.filter { it.kind == AnchorKind.REST }.map { it.i0..it.i1 }
+    val heldWins = staticWindows(imu, cfg).second
+    val groups = ArrayList<List<Stretch>>()
+    for (st in stretchForwards(imu, quats, kin, calib, rests, heldMask(imu.t.size, imu.fs, heldWins), cfg)) {
+        if (st.afterGap) groups[groups.size - 1] = groups.last() + st else groups.add(listOf(st))
     }
-    val out = ArrayList<DoubleArray>()
+    return perSet(sorted, groups)
+}
+
+/** [perStretch] (one per stretch between the rests of [sorted]) picked once per set, in order. */
+private fun <T> perSet(sorted: List<Anchor>, perStretch: List<T>): List<T> {
+    val out = ArrayList<T>()
     var k = 0
     var inSet = false
     for (a in sorted) {
@@ -466,7 +496,7 @@ fun setForwards(
             k++
             inSet = false
         } else if (!inSet) {
-            out.add(fwds[k].copyOf())
+            out.add(perStretch[k])
             inSet = true
         }
     }

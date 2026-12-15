@@ -200,9 +200,10 @@ private fun tiltCorrection(m: Motion, imu: ImuData, static: BooleanArray, restar
  * E is estimated ([tiltCorrection]), the orientation is restarted at the region's first sample
  * (forward; its last, backward) with that tilt undone and the chain re-run, up to
  * GAP_TILT_MAX_ITER times. If no estimate is possible, or GAP_TILT_RESIDUAL_DEG remain, the
- * region's samples are marked `suspect` (reps over them get the flag "orientation").
- * [suspect0]: the orientation at sample 0 is already suspect (live): so are the samples up to the
- * first static one.
+ * region's samples are marked `suspect` (reps over them get the flag "orientation"), and so are
+ * those of a stretch piece whose θ plane falls back on a hint read across an unbridged gap
+ * ([Stretch.hintAcrossGap]). [suspect0]: the orientation at sample 0 is already suspect (live):
+ * so are the samples up to the first static one.
  */
 fun motionStages(
     imu: ImuData, calib: Calibration, bell: BellProfile, cfg: AnalysisConfig,
@@ -238,6 +239,7 @@ internal fun motionStagesWith(
             open = open || hi == n
         }
     }
+    for (st in m.stretches) if (st.hintAcrossGap) java.util.Arrays.fill(m.suspect, st.s0, st.s1, true)
     if (suspect0) {
         val firstStatic = static.indexOfFirst { it }
         java.util.Arrays.fill(m.suspect, 0, if (firstStatic >= 0) firstStatic else n, true)
@@ -343,13 +345,22 @@ internal fun sessionResult(
     val sets = buildSets(pd.anchors, imu, m.q, calib, pd.v, pd.pos, pd.p, cfg.classifier, m.suspect)
     if (!labels.isNullOrEmpty()) applyLabels(sets.flatMap { it.reps }, labels, imu.firstIndex, imu.fs)
 
-    val bounds = segmentSets(m.anchors) // one per run of non-rest anchors, as setForwards
-    val hints = setForwards(m.q, calib, m.anchors, cfg.anchors, imu, m.kin)
+    val bounds = segmentSets(m.anchors) // one per run of non-rest anchors, as setStretches
+    val stretches = setStretches(m.q, calib, m.anchors, cfg.anchors, imu, m.kin)
     for (s in sets) {
         val k = bounds.indexOf(s.iStart to s.iEnd)
         check(k >= 0) { "set (${s.iStart}, ${s.iEnd}) is not a run of anchors" }
-        val fwd = athleteForward(pd.v, s.iStart..s.iEnd, hints[k])
-        for (r in s.reps) r.path = repPath(pd.pos, RepSegment(r.iLow, r.iTop, r.iTopEnd, r.iEnd), fwd, fs = imu.fs)
+        // the set's frame: per piece of its stretch where an unbridged gap splits it inside the
+        // set (the heading differs on either side), each rep in the frame of its low's piece
+        val pieces = stretches[k].filter { it.s1 > s.iStart && it.s0 <= s.iEnd }.ifEmpty { stretches[k].take(1) }
+        val frames = pieces.map { p ->
+            if (pieces.size == 1) athleteForward(pd.v, s.iStart..s.iEnd, p.forward)
+            else athleteForward(pd.v, max(s.iStart, p.s0)..min(s.iEnd, p.s1 - 1), p.forward)
+        }
+        for (r in s.reps) {
+            val fwd = frames[max(0, pieces.indexOfLast { it.s0 <= r.iLow })]
+            r.path = repPath(pd.pos, RepSegment(r.iLow, r.iTop, r.iTopEnd, r.iEnd), fwd, fs = imu.fs)
+        }
     }
 
     val t = imu.t

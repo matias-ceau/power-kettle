@@ -9,41 +9,6 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 
 /**
- * Scenarios whose batch result (and the live `finish()`, the batch of the live analyser) changed
- * with algorithm 2 or 3 and is therefore checked against `truth.json` instead of the Python oracle:
- * `put_down` and `put_down_swing`, whose last rep is put down from the top (the oracle, algorithm
- * 1, does not count it; their stage checks and live events still compare with Python), and the
- * scenarios of [CHANGED_BY_SPLIT] (a stretch split at an unbridged gap, algorithm 3).
- */
-val RESULT_CHECKED_AGAINST_TRUTH: Set<String> = setOf("put_down", "put_down_swing") + CHANGED_BY_SPLIT.keys
-
-/**
- * Scenario -> truth index of the rep whose pull holds an unbridged gap (`gap_pull`, Task 16): it
- * must be reported and flagged "gap"; its kind, hand and power are not compared (the data of its
- * pull is missing).
- */
-val GAP_REP: Map<String, Int> = mapOf("gap_pull" to 3)
-
-/**
- * Rep count, kinds and hands equal to the simulator's truth; power within 10 % of the truth's
- * (the rep of [GAP_REP]: reported and flagged "gap" only).
- */
-fun assertRepsMatchTruth(sc: String, result: SessionResult) {
-    val truth = truthReps(sc)
-    val reps = result.sets.flatMap { it.reps }
-    val gap = GAP_REP[sc]
-    assertEquals(truth.size, reps.size, "$sc rep count")
-    if (gap != null) assertTrue("gap" in reps[gap].flags, "$sc rep $gap flags ${reps[gap].flags}")
-    val compared = truth.indices.filter { it != gap }
-    assertEquals(compared.map { truth[it].kind }, compared.map { reps[it].kind }, "$sc kinds")
-    assertEquals(compared.map { truth[it].hand }, compared.map { reps[it].hand }, "$sc hands")
-    for (k in compared) {
-        val t = truth[k]
-        assertTrue(abs(reps[k].powerW - t.powerW) <= 0.1 * t.powerW, "$sc rep $k power ${reps[k].powerW} vs truth ${t.powerW}")
-    }
-}
-
-/**
  * Task 15 (algorithm 2): a final rep put down from the top (low -> top -> floor rest, no closing
  * backswing) counts in batch, as it does live. Scenarios `put_down` (six snatches, the last one
  * lowered straight to the floor from its lockout) and `put_down_swing` (eight swings, likewise).

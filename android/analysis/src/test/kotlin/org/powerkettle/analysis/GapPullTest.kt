@@ -11,82 +11,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * The scenarios with a stretch split at an unbridged gap (Task 16, algorithm 3; the Python oracle
- * keeps one θ plane per stretch). The oracle tests check that exactly these scenarios split.
- */
-val SPLIT_AT_GAP: Set<String> = setOf("gap_before_calibration", "gap_open_end", "gap_pull")
-
-/**
- * Of [SPLIT_AT_GAP], the scenarios whose stages and result change with the split, and why. In
- * their [splitRows] the stages are not compared with Python: the anchors there are checked against
- * the simulator's truth ([assertAnchorsMatchTruth]); every row and anchor outside is still
- * compared with Python. Their batch result and live `finish()` are checked against the truth
- * ([RESULT_CHECKED_AGAINST_TRUTH]), their live events up to the gap against Python's and the reps
- * sent after it against the truth ([assertLiveRepsMatchTruth]). `gap_before_calibration` (a gap in
- * a swing's descent, before the calibration window: it loses a pitch rotation, the heading after
- * it is 0.9° off) splits but keeps every stage and the result.
- */
-val CHANGED_BY_SPLIT: Map<String, String> = mapOf(
-    "gap_pull" to "the fix: the 0.4 s gap mid snatch pull turns the heading by 105°; the stretch's one θ plane " +
-        "followed the heading after the gap and lost the reps before it (Python: 5 L reps, 3 of them garbled 'other')",
-    "gap_open_end" to "the piece after the gap gets its own axis (1.1° from the piece before it), so the first pass " +
-        "already finds the right anchors after the gap and the open region's tilt correction (from the anchored " +
-        "segments) takes another path: q differs from the restart on (residual tilt vs the truth 0.34° mean, " +
-        "Python 0.37°), apex by at most 2 mm, confidence by at most 0.004; same reps, kinds and flags",
-)
-
-/**
- * Rows of each stretch of [stretches] split at an unbridged gap, with the rests on either side
- * (velocity there is integrated towards the stretch's anchors), in a run of [n] rows.
- */
-fun splitRows(stretches: List<Stretch>, n: Int): List<IntRange> {
-    val out = ArrayList<IntRange>()
-    var k = 0
-    while (k < stretches.size) {
-        var e = k + 1
-        while (e < stretches.size && stretches[e].afterGap) e++
-        if (e > k + 1) out.add((if (k > 0) stretches[k - 1].s1 else 0) until (if (e < stretches.size) stretches[e].s0 else n))
-        k = e
-    }
-    return out
-}
-
-/** True for a row outside every range of [ranges]. */
-fun outside(ranges: List<IntRange>): (Int) -> Boolean = { i -> ranges.none { i in it } }
-
-/** The anchors (i0, i1, kind) of [anchors] that lie wholly outside [ranges]. */
-fun anchorsOutside(anchors: List<Triple<Int, Int, String>>, ranges: List<IntRange>) =
-    anchors.filter { a -> ranges.none { a.first <= it.last && a.second >= it.first } }
-
-/**
- * The lows and tops of [anchors] in [rows] against the truth reps of [sc] with their low there:
- * a top within 20 samples of each rep's top and no other top; a low within 20 samples of each
- * rep's low and end (the next low, or the final backswing before the set-down) and no other low.
- */
-fun assertAnchorsMatchTruth(sc: String, anchors: List<Anchor>, rows: IntRange) {
-    val truth = truthReps(sc).filter { it.iLow in rows }
-    val lows = anchors.filter { it.kind == AnchorKind.LOW && it.i0 in rows }.map { it.i0 }
-    val tops = anchors.filter { (it.kind == AnchorKind.TOP_SWING || it.kind == AnchorKind.TOP_LOCKOUT) && it.i0 in rows }.map { it.i0 }
-    val wantLows = (truth.map { it.iLow } + truth.map { it.iEnd }).distinct().sorted()
-    assertEquals(wantLows.size, lows.size, "$sc lows in $rows: $lows vs truth $wantLows")
-    for ((k, w) in wantLows.withIndex()) assertTrue(abs(lows[k] - w) <= 20, "$sc low ${lows[k]} vs truth $w")
-    assertEquals(truth.size, tops.size, "$sc tops in $rows: $tops vs truth ${truth.map { it.iTop }}")
-    for ((k, r) in truth.withIndex()) assertTrue(abs(tops[k] - r.iTop) <= 20, "$sc top ${tops[k]} vs truth ${r.iTop}")
-}
-
-/** The reps live sends for [sc] against its truth: count, kinds and hands (the rep of [GAP_REP]: flagged "gap" only). */
-fun assertLiveRepsMatchTruth(sc: String, events: List<LiveEvent>) {
-    val truth = truthReps(sc)
-    val reps = events.filterIsInstance<RepEvent>()
-    val gap = GAP_REP[sc]
-    assertEquals(truth.size, reps.size, "$sc live rep count (kinds ${reps.map { it.kind + it.hand }})")
-    if (gap != null) assertTrue("gap" in reps[gap].flags, "$sc live rep $gap flags ${reps[gap].flags}")
-    for ((k, e) in reps.withIndex()) {
-        if (k != gap) assertEquals(truth[k].kind to truth[k].hand, e.kind to e.hand, "$sc live rep $k kind, hand")
-    }
-}
-
-/**
  * Task 16: an unbridged gap in the middle of a snatch pull (`gap_pull`: 0.4 s removed mid-pull of
  * the fourth left-hand rep) turns the heading (the rotation during the gap is lost). The stretch
  * is split at the gap's restart, each piece with its own motion axis and sign, so the reps before
@@ -142,6 +66,22 @@ class GapPullTest {
         for (k in want.indices) Oracle.assertJsonClose(noIndex(want[k]), noIndex(got[k]), "$sc R rep $k")
     }
 
+    /**
+     * The left-hand set's paths on both sides of the gap: each rep in the frame of its own piece
+     * (forward excursion within PATH_FORWARD_REL_TOL of the truth's, lateral at most
+     * PATH_LATERAL_MAX_M). One frame for the whole set fell between the two headings (105° apart):
+     * forward 0.31-0.32 m of the truth's 0.51 m and 0.40-0.44 m lateral before the gap, 0.46-0.48 m
+     * and 0.19 m after it.
+     */
+    @Test
+    fun batchPathsOnBothSidesOfTheGapMatchTheTruth() {
+        val res = analyseRun(scenarioRun(sc))
+        val truth = truthReps(sc)
+        val left = res.sets[0].reps
+        assertEquals(8, left.size)
+        for ((k, r) in left.withIndex()) if (k != gapRep) assertRepPathMatchesTruth("$sc L rep $k path", sc, r, truth[k])
+    }
+
     @Test
     fun liveKeepsTheRepsAroundAMidPullGap() {
         val run = scenarioRun(sc)
@@ -179,6 +119,73 @@ class GapPullTest {
         val want = Oracle.json(oe, "result.json").jsonObject["reps"]!!.jsonArray
         val got = res.summary()["reps"]!!.jsonArray
         for (k in 0 until ended) Oracle.assertJsonClose(want[k], got[k], "$oe rep $k")
+    }
+
+    /**
+     * A gap before the calibration window (integrated backwards) whose region is one non-static row
+     * long (static[a - 2] true, static[a - 1] false: gapRegions gives lo == restart == a - 1) is
+     * still cut at the gap's first row a, the gap rows [a, b) left out of the next piece.
+     */
+    @Test
+    fun aBackwardRegionOfOneRowIsCutAtTheGap() {
+        val n = 1000
+        val (a, b) = 300 to 500 // 0.5 s at 400 Hz: not bridged
+        val gyro = Mat(n, 3).also { for (i in a until b) for (c in 0 until 3) it[i, c] = Double.NaN }
+        val imu = ImuData(DoubleArray(n) { it / 400.0 }, Mat(n, 3), gyro, BooleanArray(n) { it !in a until b },
+            BooleanArray(n), 400.0, 0L)
+        val calib = Calibration(DoubleArray(3), doubleArrayOf(0.0, 0.0, 1.0), doubleArrayOf(-1.0, 0.0, 0.0), DoubleArray(3),
+            doubleArrayOf(1.0, 0.0, 0.0, 0.0), 800 until 900, G)
+        val static = BooleanArray(n).also { it[a - 2] = true }
+        assertEquals(listOf(Triple(a - 1, a - 1, a)), gapRegions(imu, 800, static))
+        val cut = gapCuts(imu, calib, static).single()
+        assertEquals(Triple(a, a, b), Triple(cut.at, cut.a, cut.b))
+    }
+
+    /** Live: a rep's frame rows are clipped to the piece holding its low (as the batch's set frame per piece). */
+    @Test
+    fun liveFrameRowsStayInTheLowsPiece() {
+        val m = StretchMotion(DoubleArray(4), 0, null)
+        val f = doubleArrayOf(1.0, 0.0, 0.0)
+        val split = listOf(Stretch(0, 100, f, f, m), Stretch(100, 200, f, f, m, afterGap = true), Stretch(250, 300, f, f, m))
+        assertEquals(10..99, frameRows(split, 10, 50, 150))
+        assertEquals(100..150, frameRows(split, 10, 120, 150))
+        assertEquals(10..90, frameRows(split, 10, 50, 90))
+        val whole = listOf(Stretch(0, 200, f, f, m), Stretch(250, 300, f, f, m))
+        assertEquals(10..260, frameRows(whole, 10, 50, 260)) // a top in a refined rest: not clipped
+    }
+
+    /**
+     * A piece after a gap whose sign the motion leaves undecided, or that has too few moving
+     * samples, falls back on the hint of the rest before the stretch, read under the heading
+     * before the gap: its samples are orientation-suspect and its reps flagged "orientation".
+     * `swings` with 0.4 s removed late in the last rep: from row 6134 (the piece holds no
+     * qualifying θ maximum) the rep over it is flagged; from row 6094 (the piece still holds the
+     * final backswing, the sign is decided) it is not; from row 6474 the piece has no moving sample.
+     */
+    @Test
+    fun aPieceOnTheHintAcrossAGapIsOrientationSuspect() {
+        fun at(lo: Int): Triple<Stretch, Motion, SessionResult> {
+            val run = withGap(scenarioRun("swings"), lo, 160)
+            val bell = BellProfile()
+            val (calib, imu, _) = calibrateRun(scaleRun(run), bell, CalibrationConfig(), null)
+            val m = motionStages(imu, calib, bell, AnalysisConfig())
+            return Triple(m.stretches.single { it.afterGap }, m, analyseRun(run))
+        }
+        val (decided, md, rd) = at(6094)
+        assertTrue(decided.motion.signRef != null && !decided.hintAcrossGap)
+        assertTrue((decided.s0 until decided.s1).none { md.suspect[it] })
+        assertTrue(rd.sets.flatMap { it.reps }.none { "orientation" in it.flags })
+
+        val (undecided, mu, ru) = at(6134)
+        assertTrue(undecided.motion.signRef == null && undecided.motion.moving >= MOTION_MIN_SAMPLES && undecided.hintAcrossGap)
+        assertTrue((undecided.s0 until undecided.s1).all { mu.suspect[it] })
+        val over = ru.sets.flatMap { it.reps }.filter { it.iEnd > undecided.s0 }
+        assertEquals(1, over.size)
+        assertTrue("orientation" in over[0].flags && "low_conf" in over[0].flags, "flags ${over[0].flags}")
+
+        val (still, ms, _) = at(6474)
+        assertTrue(still.motion.moving < MOTION_MIN_SAMPLES && still.hintAcrossGap)
+        assertTrue((still.s0 until still.s1).all { ms.suspect[it] })
     }
 
     @Test
