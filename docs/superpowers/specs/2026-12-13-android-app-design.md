@@ -1,7 +1,7 @@
 # Power Kettle: native Android app and box-side buffer — design
 
 Date: 2026-12-13
-Status: Draft, awaiting the lifter's approval
+Status: Draft, awaiting the lifter's approval (builder check done)
 Replaces: spec 2026-10-14 §8 (companion app as a PWA) and §2's "all analysis is one Python
 package" principle. Everything else in that spec (hardware, sensor setup, the analysis method in
 §5–7) still holds.
@@ -64,7 +64,12 @@ hear results as it goes if wanted, and see everything on the phone afterwards, w
   12 bytes/sample: 4.8 KB/s raw. Single core: while the flash is being erased or written, code
   that runs from flash stalls (tens of ms per 4 KB sector erase). The BMI160 FIFO holds about
   200 ms. Flashing still happens once over USB from a computer (web flasher, desktop Chrome).
-- **Phone:** the lifter's Android phone (model and Android version not yet known; see §9).
+- **Phone:** the lifter's **Pixel 10 Pro on an Android 17 developer build**. Stock Google Android
+  is the least aggressive about killing background apps, so no maker-specific workarounds are
+  needed. A developer build can change Bluetooth or background-service behaviour between updates:
+  the app targets the newest stable Android SDK and is checked on the lifter's Android 17 build.
+- **Hardware:** **the box is not built yet.** Nothing has run on a box or on this phone. All
+  bench and phone checks are done by the lifter, following written steps, once the box exists.
 - **Distribution:** an APK installed by hand (sideloaded), built by GitHub Actions.
 - **Analysis maturity:** the analysis has been tuned on simulated data only; no real recording
   has been analysed yet and no fix from real data has been made. So porting it now costs no
@@ -216,8 +221,8 @@ Home                         Recording                    Summary
 
 ### 6.4 Left to the builder
 
-- Minimum Android version (as low as the foreground-service and Bluetooth APIs comfortably
-  allow; at least the lifter's phone, §9), UI toolkit (Jetpack Compose is the natural choice),
+- Minimum Android version (the app only has to run on the lifter's Pixel; Android 12 or later,
+  for the modern Bluetooth permissions, is a sensible floor), UI toolkit (Jetpack Compose is the natural choice),
   architecture, charts.
 - Text-to-speech engine choice (Android's built-in TTS), voice wording beyond the set sentence.
 - Signing: a release key kept as a GitHub Actions secret, so every APK installs as an update
@@ -280,26 +285,31 @@ From the decisions file's "Must-fix / decide before or during M3" list:
 
 ## 8. Order of work
 
-Three parts, each with its own plan:
+The box is not built, so everything is first built and tested without hardware, and the hardware
+checks come as written steps for the lifter once the box exists. Three parts, each with its own
+plan:
 
-1. **Box buffer and `resume`** (firmware, native tests, bench test, build guide note). Can start
-   at once.
-2. **Analysis port to Kotlin** with the Python oracle fixtures and the early speed check. Can run
-   in parallel with part 1.
+1. **Analysis port to Kotlin** with the Python oracle fixtures. Needs no hardware. The early speed
+   check runs on the Pixel through a small test APK the lifter installs (a "benchmark" screen that
+   analyses a bundled simulated session and shows the timings).
+2. **Box buffer and `resume`**: firmware code and native tests now, plus a **simulated box** on
+   the JVM (the same packet format, `resume` behaviour, drops and restarts, fed by simulated
+   sessions) that the app's tests run against. The bench checks (catch-up speed, sensor fed
+   during erases, 1 min and 8 min drops) become a written checklist added to the build guide, run
+   by the lifter after the box is built and flashed. If they miss their targets, the firmware
+   design is revisited then.
 3. **Android app** on top of both: connection and foreground service with `resume`, live file
    writing, live analysis and voice, summary, history, settings, share, CI build of the APK.
+   Until the box exists, the app has a **demo source** (Settings, hidden or developer option) that
+   plays a simulated session through the whole app as if a box were connected, so the lifter can
+   try the screens, voice and history on the Pixel. The real Bluetooth path is first exercised
+   on the lifter's checklist.
 
 The validation recordings of `docs/hardware/recording-protocol.md` are then made with the app
 (relabelling sets in the summary instead of tapping markers), and the first tuning happens in
 the Kotlin analysis.
 
-## 9. Open questions for the lifter
+## 9. Answers from the lifter (2026-12-15)
 
-- Phone model and Android version: sets the minimum Android version, how much the plan must do
-  against the maker's background-app killing (Samsung, Xiaomi and others are aggressive), whether
-  the faster Bluetooth modes the catch-up target relies on are there, and the speed-check phone.
-- Is the box built and working, and who runs the bench and phone checks? Nothing has run on the
-  box or the phone yet (review plan 2026-12-11). Catch-up speed and keeping the sensor fed during
-  flash erases are unmeasured; if they miss, the firmware design changes (for example compressing
-  in the box). Without hardware at hand, part 1's plan starts with that measurement and the app
-  does not lean on firmware behaviour until it is back.
+- Phone: Pixel 10 Pro, Android 17 developer build (§3).
+- Box: not built yet; the lifter runs the hardware checks from written steps once it is (§3, §8).
