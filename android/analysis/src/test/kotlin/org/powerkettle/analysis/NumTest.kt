@@ -56,6 +56,25 @@ class NumTest {
     }
 
     @Test
+    fun bandPowerSelectsTheSameBinsAsRfftfreq() {
+        // Band edges where k / (n * d) and numpy's k * (1 / (n * d)) differ in the last bit.
+        // y = np.sin(0.37*i) + np.cos(0.011*i**1.5); sp = np.fft.rfft(y); fr = np.fft.rfftfreq(n, 1/fs)
+        // sel = (fr>=lo)&(fr<=hi)&(fr>0)&(fr<fs/2); np.sum(np.abs(sp[sel])**2)
+        val cases = listOf(
+            doubleArrayOf(737.0, 402.0, 4.0, 12.0, 23102.208630980578),
+            doubleArrayOf(1273.0, 402.0, 4.0, 12.0, 37956.52848718346),
+            doubleArrayOf(2320.0, 400.0, 5.0, 15.0, 114935.23116659519),
+            doubleArrayOf(2450.0, 400.0, 8.0, 12.0, 44311.589435265545),
+        )
+        for (c in cases) {
+            val n = c[0].toInt()
+            val y = DoubleArray(n) { sin(0.37 * it) + kotlin.math.cos(0.011 * Math.pow(it.toDouble(), 1.5)) }
+            val p = bandPower(y, c[1], c[2], c[3])
+            assertTrue(abs(p - c[4]) <= 1e-9 * c[4], "n=$n fs=${c[1]}: expected ${c[4]}, got $p")
+        }
+    }
+
+    @Test
     fun bandPowerExcludesDcAndNyquist() {
         // all power at DC and at Nyquist (alternating): neither bin is part of any band.
         val dc = DoubleArray(16) { 1.0 }

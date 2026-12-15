@@ -49,8 +49,13 @@ object Quat {
         val theta = sqrt(tx * tx + ty * ty + tz * tz)
         val half = 0.5 * theta
         val k = if (theta < 1e-12) 0.5 else sin(half) / theta
-        val dq = doubleArrayOf(cos(half), k * tx, k * ty, k * tz)
-        mulInto(q, qo, dq, 0, out, outo)
+        val w = cos(half)
+        val ax = k * tx; val ay = k * ty; val az = k * tz
+        val qw = q[qo]; val qx = q[qo + 1]; val qy = q[qo + 2]; val qz = q[qo + 3]
+        out[outo] = qw * w - qx * ax - qy * ay - qz * az
+        out[outo + 1] = qw * ax + qx * w + qy * az - qz * ay
+        out[outo + 2] = qw * ay - qx * az + qy * w + qz * ax
+        out[outo + 3] = qw * az + qx * ay - qy * ax + qz * w
         normalizeAt(out, outo)
     }
 

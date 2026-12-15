@@ -48,9 +48,10 @@ fun bandPower(resid: DoubleArray, fs: Double, lo: Double, hi: Double): Double {
     val n = resid.size
     if (n == 0) return 0.0
     val d = 1.0 / fs
+    val inv = 1.0 / (n * d) // np.fft.rfftfreq: val = 1.0 / (n * d); freq = k * val
     var total = 0.0
     for (k in 0..n / 2) {
-        val f = k / (n * d) // np.fft.rfftfreq(n, 1 / fs)
+        val f = k * inv
         if (!(f >= lo && f <= hi && f > 0 && f < fs / 2)) continue
         var re = 0.0
         var im = 0.0
@@ -206,7 +207,7 @@ fun searchsortedRight(a: DoubleArray, v: Double): Int {
     return lo
 }
 
-/** `np.nanmean(x)`; NaN when nothing is finite-or-infinite (all NaN or empty). */
+/** `np.nanmean(x)`; NaN when there are no non-NaN values (all NaN or empty). */
 fun nanmean(x: DoubleArray): Double {
     var s = 0.0
     var c = 0
