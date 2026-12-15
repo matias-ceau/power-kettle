@@ -105,7 +105,6 @@ fun withPutDownTops(imu: ImuData, calib: Calibration, m: Motion, massKg: Double,
                     else heightOver(imu, m, lo, rest, cand).also { if (!(it >= cfg.floorMaxHeightM)) failed[cand.i0] = cand.i1 }
                 },
                 tilt = { th?.copyOf(n - lo.i0) ?: DoubleArray(0) },
-                swingMinHeightM = SWING_TOP_MIN_HEIGHT_M,
             )
         }
         if (top != null) tops.add(top)
@@ -116,12 +115,6 @@ fun withPutDownTops(imu: ImuData, calib: Calibration, m: Motion, massKg: Double,
     return PutDownTops(anchors, v, segmentPosition(v, imu.t, anchors), power(m.kin.aCom, v, massKg))
 }
 
-/**
- * Batch only: a swing top lower than this above its low is the bell moved about on the way to the
- * floor, not a lift. Without it `gap_pull` (anchors garbled by the known unbridged-gap heading bug)
- * gains a spurious rep; live cannot take it (its own garbled confirmations there are negative too).
- */
-private const val SWING_TOP_MIN_HEIGHT_M = 0.1
 private const val MIN_TOP_SPAN = 3 // rows between a low and its rest for θ to hold a minimum and a rise
 private const val RETRY_HEIGHT_S = 0.05 // a lockout window that failed the height test is retried this much later
 

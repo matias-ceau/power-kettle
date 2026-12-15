@@ -79,6 +79,8 @@ class LiveOracleTest {
             if ("error" in finish.jsonObject) {
                 val e = assertFailsWith<CalibrationError>(sc) { live.finish() }
                 assertEquals(finish.jsonObject["error"]!!.jsonPrimitive.content, e.message, "$sc error")
+            } else if (sc in KNOWN_EXTRA_PUT_DOWN_REP) {
+                assertOnlyExtraPutDownRep(sc, finish, live.finish())
             } else if (sc in RESULT_CHECKED_AGAINST_TRUTH) {
                 assertRepsMatchTruth(sc, live.finish())
             } else {

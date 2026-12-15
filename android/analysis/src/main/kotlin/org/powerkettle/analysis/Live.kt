@@ -60,13 +60,12 @@ private const val MAX_ROWS = Int.MAX_VALUE / 6 // rows the buffers can hold (6 i
  * [held] after the low (ended, or lasting LOCKOUT_CONFIRM_S) that [height] puts at least
  * `floorMaxHeightM` above the low (a lockout), else the θ minimum since the low (a swing top) once
  * θ has risen `prominenceDeg` above it and the bell falls faster than DESCENT_MIN_MS (vertical
- * velocity integrated from the low); with [swingMinHeightM] the swing top must also be that high
- * above the low (live sets none). [height]: the top's height over the low with the top as a
- * zero-velocity anchor; [tilt]: θ of rows [low, n). Null if nothing is confirmed (yet).
+ * velocity integrated from the low). [height]: the lockout's height over the low with the top as a
+ * zero-velocity anchor (not used for a swing top); [tilt]: θ of rows [low, n). Null if nothing is confirmed (yet).
  */
 internal fun confirmTop(
     low: Int, n: Int, held: List<IntRange>, fs: Double, acfg: AnchorConfig, aCom: Mat, t: DoubleArray,
-    height: (Anchor) -> Double, tilt: () -> DoubleArray, swingMinHeightM: Double? = null,
+    height: (Anchor) -> Double, tilt: () -> DoubleArray,
 ): Anchor? {
     val grown = ceil(LOCKOUT_CONFIRM_S * fs - 1e-9).toInt()
     for (w in held) {
@@ -89,9 +88,7 @@ internal fun confirmTop(
         0.5 * (aCom[i + 1, 2] + aCom[i, 2]) * (t[i + 1] - t[i])
     }
     if (!(pairwiseSum(parts) < -DESCENT_MIN_MS)) return null // false for NaN (a gap): wait for the next low
-    val top = Anchor(low + im, low + im, AnchorKind.TOP_SWING)
-    if (swingMinHeightM != null && !(height(top) >= swingMinHeightM)) return null // false for NaN
-    return top
+    return Anchor(low + im, low + im, AnchorKind.TOP_SWING)
 }
 
 /** An event of [LiveAnalyser.feed]; [toJson] is Python's event dict (same keys, in the same order). */
