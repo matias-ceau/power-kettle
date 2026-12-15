@@ -1,12 +1,15 @@
 package org.powerkettle.analysis.bench
 
 import kotlin.math.ceil
+import org.powerkettle.analysis.AnalysisConfig
 import org.powerkettle.analysis.BellProfile
 import org.powerkettle.analysis.Run
-import org.powerkettle.analysis.calibrate
-import org.powerkettle.analysis.correctAccScale
-import org.powerkettle.analysis.estimateOrientation
+import org.powerkettle.analysis.SessionResult
+import org.powerkettle.analysis.WARN_NOMINAL_RATE
+import org.powerkettle.analysis.calibrateRun
+import org.powerkettle.analysis.motionStages
 import org.powerkettle.analysis.scaleRun
+import org.powerkettle.analysis.sessionResult
 
 /** Wall-clock time of one analysis stage, milliseconds. */
 data class StageTiming(val stage: String, val ms: Double)
@@ -38,8 +41,15 @@ object Benchmark {
         )
     }
 
-    /** Times the analysis stages ported so far, then their total. */
-    fun batch(run: Run, bell: BellProfile = BellProfile()): List<StageTiming> {
+    /**
+     * Times the stages of `analyseRun` on [run] (scaleRun, calibrateRun, motionStages, then
+     * buildSets with labels, paths and metrics), then their total.
+     */
+    fun batch(run: Run, bell: BellProfile = BellProfile(), cfg: AnalysisConfig = AnalysisConfig()): List<StageTiming> =
+        batchWithResult(run, bell, cfg).first
+
+    /** [batch] and the analysis result it timed. */
+    internal fun batchWithResult(run: Run, bell: BellProfile, cfg: AnalysisConfig): Pair<List<StageTiming>, SessionResult> {
         val out = ArrayList<StageTiming>()
         val start = System.nanoTime()
         var t = start
@@ -48,12 +58,13 @@ object Benchmark {
             out.add(StageTiming(stage, (now - t) / 1e6))
             t = System.nanoTime()
         }
-        val imu = scaleRun(run).also { lap("scaleRun") }
-        val calib = calibrate(imu, bell).also { lap("calibrate") }
-        val corrected = correctAccScale(imu, calib).also { lap("correctAccScale") }
-        estimateOrientation(corrected, calib).also { lap("estimateOrientation") }
+        val raw = scaleRun(run).also { lap("scaleRun") }
+        val (calib, imu, warnings) = calibrateRun(raw, bell, cfg.calibration, null).also { lap("calibrateRun") }
+        if (!run.rateEstimated) warnings.add(WARN_NOMINAL_RATE)
+        val m = motionStages(imu, calib, bell, cfg).also { lap("motionStages") }
+        val res = sessionResult(imu, calib, m, warnings, cfg, null).also { lap("buildSets+paths+metrics") }
         out.add(StageTiming("total", (System.nanoTime() - start) / 1e6))
-        return out
+        return out to res
     }
 
     fun report(timings: List<StageTiming>, extra: String = ""): String = buildString {

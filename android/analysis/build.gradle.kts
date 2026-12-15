@@ -53,6 +53,8 @@ val slowTest by tasks.registering(Test::class) {
     testClassesDirs = sourceSets.test.get().output.classesDirs
     classpath = sourceSets.test.get().runtimeClasspath
     useJUnitPlatform { includeTags("slow") }
+    // Review Focus 5: a whole 30-minute session must fit the phone-sized heap
+    maxHeapSize = "512m"
     dependsOn(generateOracle)
     systemProperty("oracle.dir", oracleDir.get().asFile.absolutePath)
     testLogging { showStandardStreams = true }
