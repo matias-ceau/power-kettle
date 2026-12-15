@@ -42,7 +42,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install numpy
+      - run: pip install numpy pytest  # the oracle imports tests/test_live.py, which imports pytest
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew :analysis:test
         working-directory: android
