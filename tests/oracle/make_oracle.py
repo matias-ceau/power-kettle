@@ -215,7 +215,8 @@ def write_scenario(out: Path, name: str) -> None:
 
     write_json(d / "truth.json", {
         "reps": [{"i_low": r.i_low, "i_top": r.i_top, "i_top_end": r.i_top_end, "i_end": r.i_end,
-                  "kind": r.kind, "hand": r.hand, "power_w": r.power_w, "apex_m": r.apex_m}
+                  "kind": r.kind, "hand": r.hand, "power_w": r.power_w, "apex_m": r.apex_m,
+                  "peak_velocity": r.peak_velocity}
                  for r in truth.reps],
         "sets": [list(s) for s in truth.sets]})
 
@@ -223,6 +224,7 @@ def write_scenario(out: Path, name: str) -> None:
     write_npy(d / "truth/quat_ws.npy", truth.quat_ws)
     write_npy(d / "truth/omega_w.npy", truth.omega_w)
     write_npy(d / "truth/acc.npy", truth.acc)  # COM acceleration, simulator world
+    write_npy(d / "truth/vel.npy", truth.vel)  # COM velocity, simulator world
     write_npy(d / "truth/theta.npy", truth.theta)  # sagittal tilt of bell-up, simulator world
     write_json(d / "truth/anchor_windows.json", [list(w) for w in truth.anchor_windows])
     write_json(d / "truth/forward_w.json", truth.forward_w)

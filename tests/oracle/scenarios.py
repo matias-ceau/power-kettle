@@ -132,4 +132,8 @@ SCENARIOS: dict[str, Scenario] = {
     "tremor_mount_0": Scenario(TREMOR_HOLD, SimConfig(mount_angle_deg=0.0), _identity),
     "tremor_mount_30": Scenario(TREMOR_HOLD, SimConfig(mount_angle_deg=30.0), _identity),
     "tremor_mount_90": Scenario(TREMOR_HOLD, SimConfig(mount_angle_deg=90.0), _identity),
+    # test_integrate's simulator sessions that no scenario above covers
+    "float_residual": Scenario([Rest(3), Swing(15), Rest(3)], SimConfig(float_residual_speed=0.15),
+                               _identity),
+    "table_lift": Scenario([Rest(3), TableLift(0.74), Rest(3)], SimConfig(), _identity),
 }
