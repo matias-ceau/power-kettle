@@ -91,7 +91,7 @@ fun withPutDownTops(imu: ImuData, calib: Calibration, m: Motion, massKg: Double,
         if (lo.kind != AnchorKind.LOW || rest.kind != AnchorKind.REST) continue
         val windows = (held ?: staticWindows(imu, cfg).second.also { held = it }).filter { it.first > lo.i0 && it.first < rest.i0 }
         val st = m.stretches.firstOrNull { lo.i0 >= it.s0 && lo.i0 < it.s1 }
-        val th = if (st != null && rest.i0 - lo.i0 > MIN_TOP_SPAN) sagittalTilt(m.q.slice(lo.i0, rest.i0), calib, st.forward) else null
+        val th = if (st != null && rest.i0 - lo.i0 > MIN_TOP_SPAN) stretchTilt(m.q, calib, m.stretches, lo.i0, rest.i0) else null
         if (windows.isEmpty() && (th == null || !risesBy(th, Math.toRadians(cfg.prominenceDeg)))) continue // no top can be confirmed
         val failed = HashMap<Int, Int>() // window start -> clipped end of its last failed height test
         val stride = Math.rint(RETRY_HEIGHT_S * imu.fs).toInt()

@@ -10,53 +10,37 @@ import kotlinx.serialization.json.jsonObject
 
 /**
  * Scenarios whose batch result (and the live `finish()`, the batch of the live analyser) changed
- * with algorithm 2 and is therefore checked against `truth.json` instead of the Python oracle
- * (which counts 5, algorithm 1): `put_down` and `put_down_swing`, whose last rep is put down from the top. The stage
- * checks (motion arrays, anchors) and the live events still compare with Python.
+ * with algorithm 2 and is therefore checked against `truth.json` instead of the Python oracle:
+ * `put_down` and `put_down_swing`, whose last rep is put down from the top (the oracle, algorithm
+ * 1, does not count it; their stage checks and live events still compare with Python), and the
+ * scenarios of [CHANGED_BY_SPLIT] (a stretch split at an unbridged gap).
  */
-val RESULT_CHECKED_AGAINST_TRUTH: Set<String> = setOf("put_down", "put_down_swing")
+val RESULT_CHECKED_AGAINST_TRUTH: Set<String> = setOf("put_down", "put_down_swing") + CHANGED_BY_SPLIT.keys
 
-/** Rep count, kinds and hands equal to the simulator's truth; power within 10 % of the truth's. */
+/**
+ * Scenario -> truth index of the rep whose pull holds an unbridged gap (`gap_pull`, Task 16): it
+ * must be reported and flagged "gap"; its kind, hand and power are not compared (the data of its
+ * pull is missing).
+ */
+val GAP_REP: Map<String, Int> = mapOf("gap_pull" to 3)
+
+/**
+ * Rep count, kinds and hands equal to the simulator's truth; power within 10 % of the truth's
+ * (the rep of [GAP_REP]: reported and flagged "gap" only).
+ */
 fun assertRepsMatchTruth(sc: String, result: SessionResult) {
     val truth = truthReps(sc)
     val reps = result.sets.flatMap { it.reps }
+    val gap = GAP_REP[sc]
     assertEquals(truth.size, reps.size, "$sc rep count")
-    assertEquals(truth.map { it.kind }, reps.map { it.kind }, "$sc kinds")
-    assertEquals(truth.map { it.hand }, reps.map { it.hand }, "$sc hands")
-    for ((k, t) in truth.withIndex()) {
+    if (gap != null) assertTrue("gap" in reps[gap].flags, "$sc rep $gap flags ${reps[gap].flags}")
+    val compared = truth.indices.filter { it != gap }
+    assertEquals(compared.map { truth[it].kind }, compared.map { reps[it].kind }, "$sc kinds")
+    assertEquals(compared.map { truth[it].hand }, compared.map { reps[it].hand }, "$sc hands")
+    for (k in compared) {
+        val t = truth[k]
         assertTrue(abs(reps[k].powerW - t.powerW) <= 0.1 * t.powerW, "$sc rep $k power ${reps[k].powerW} vs truth ${t.powerW}")
     }
-}
-
-/**
- * Scenarios whose batch result gains exactly one spurious put-down rep ("other", the last of its
- * set) next to the Python oracle's reps, pending Task 16: gap_pull: M3 heading bug -> its anchors
- * are garbled after the unbridged gap, and the low before the floor rest is followed by garbled
- * "top" motion that the shared top rule (`confirmTop`) confirms. The oracle's reps are otherwise
- * equal (compared without `index`, which shifts); sets and metrics are not compared.
- */
-val KNOWN_EXTRA_PUT_DOWN_REP: Set<String> = setOf("gap_pull")
-
-/** Checks [got] against the oracle's [expected] result up to the one extra put-down rep; returns that rep's index. */
-fun assertOnlyExtraPutDownRep(sc: String, expected: kotlinx.serialization.json.JsonElement, got: SessionResult): Int {
-    val reps = got.sets.flatMap { it.reps }
-    val extra = reps.indices.filter { "put_down" in reps[it].flags }
-    assertEquals(1, extra.size, "$sc: one put-down rep")
-    val e = extra[0]
-    assertEquals("other", reps[e].kind, "$sc extra rep kind")
-    assertTrue(got.sets.any { it.reps.last() === reps[e] }, "$sc: the extra rep ends its set")
-    val want = expected.jsonObject["reps"]!!.jsonArray
-    val have = got.summary()["reps"]!!.jsonArray
-    assertEquals(want.size + 1, have.size, "$sc rep count")
-    var k = 0
-    for ((i, r) in have.withIndex()) {
-        if (i == e) continue
-        fun noIndex(x: kotlinx.serialization.json.JsonElement) =
-            kotlinx.serialization.json.JsonObject(x.jsonObject.filterKeys { it != "index" })
-        Oracle.assertJsonClose(noIndex(want[k]), noIndex(r), "$sc rep $i")
-        k++
-    }
-    return e
 }
 
 /**

@@ -12,6 +12,7 @@ import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.TestFactory
 
@@ -29,6 +30,10 @@ import org.junit.jupiter.api.TestFactory
  * `finish()` (the batch result) matches, and the port's tail is pinned ([lieOnSideTail]): the
  * set's start and end as Python's, and 4 snatch R reps, the batch's reps 6-9 (the first snatch,
  * low 9488, is lost: the window had moved past it when the sign was decided).
+ *
+ * The scenarios of [CHANGED_BY_SPLIT] (a stretch split at an unbridged gap, Task 16): the events
+ * sent before any data after the gap arrived equal Python's; the reps sent are checked against
+ * the truth ([assertLiveRepsMatchTruth]) and `finish()` too ([RESULT_CHECKED_AGAINST_TRUTH]).
  */
 class LiveOracleTest {
     companion object {
@@ -36,8 +41,8 @@ class LiveOracleTest {
         val DIVERGES_AFTER = mapOf("lie_on_side" to 8)
     }
 
-    private fun events(run: Run, live: LiveAnalyser): List<JsonElement> =
-        feedAll(live, run).events.map { (i, e) -> JsonArray(listOf(JsonPrimitive(i), e.toJson())) }
+    private fun json(events: List<Pair<Long, LiveEvent>>): List<JsonElement> =
+        events.map { (i, e) -> JsonArray(listOf(JsonPrimitive(i), e.toJson())) }
 
     /** The events of `lie_on_side` after the divergence: Python's [want], the port's [got]. */
     private fun lieOnSideTail(want: List<JsonElement>, got: List<JsonElement>, batch: SessionResult) {
@@ -63,10 +68,18 @@ class LiveOracleTest {
         DynamicTest.dynamicTest(sc) {
             val run = scenarioRun(sc)
             val live = liveFor(run)
-            val got = events(run, live)
+            val fed = feedAll(live, run).events
+            val got = json(fed)
             val want = Oracle.json(sc, "live_events.json").jsonArray
             val upTo = DIVERGES_AFTER[sc]
-            if (upTo == null) {
+            if (sc in CHANGED_BY_SPLIT) { // up to the gap as Python; the reps after it against the truth
+                val gapEnd = run.gaps.minOf { it.second } // the first sample after the first gap
+                val before = want.count { it.jsonArray[0].jsonPrimitive.long < gapEnd }
+                assertTrue(before > 0 && got.size >= before, "$sc: events before the gap")
+                for (k in 0 until before) Oracle.assertJsonClose(want[k], got[k], "$sc event $k")
+                assertTrue(got.size == before || got[before].jsonArray[0].jsonPrimitive.long >= gapEnd, "$sc: event $before before the gap")
+                assertLiveRepsMatchTruth(sc, fed.map { it.second })
+            } else if (upTo == null) {
                 for (k in 0 until minOf(want.size, got.size)) Oracle.assertJsonClose(want[k], got[k], "$sc event $k")
                 assertEquals(want.size, got.size, "$sc event count")
             } else {
@@ -79,8 +92,6 @@ class LiveOracleTest {
             if ("error" in finish.jsonObject) {
                 val e = assertFailsWith<CalibrationError>(sc) { live.finish() }
                 assertEquals(finish.jsonObject["error"]!!.jsonPrimitive.content, e.message, "$sc error")
-            } else if (sc in KNOWN_EXTRA_PUT_DOWN_REP) {
-                assertOnlyExtraPutDownRep(sc, finish, live.finish())
             } else if (sc in RESULT_CHECKED_AGAINST_TRUTH) {
                 assertRepsMatchTruth(sc, live.finish())
             } else {

@@ -93,14 +93,17 @@ object Oracle {
     /**
      * Compares an `(N, k)` oracle array with a [Mat] element by element (the global tolerance, NaN
      * equals NaN). With [quaternion], each row matches when it equals the expected row or its
-     * negative (q and -q are the same rotation).
+     * negative (q and -q are the same rotation). Only the rows for which [row] is true are compared.
      */
-    fun assertMatClose(expected: NpyArray, actual: Mat, what: String, quaternion: Boolean = false) {
+    fun assertMatClose(
+        expected: NpyArray, actual: Mat, what: String, quaternion: Boolean = false, row: (Int) -> Boolean = { true },
+    ) {
         if (expected.shape.size != 2 || expected.shape[0] != actual.rows || expected.shape[1] != actual.cols) {
             throw AssertionError("$what: expected shape ${expected.shape.toList()}, got ${actual.rows}x${actual.cols}")
         }
         val k = actual.cols
         for (i in 0 until actual.rows) {
+            if (!row(i)) continue
             var plain = true
             var negated = quaternion
             for (j in 0 until k) {

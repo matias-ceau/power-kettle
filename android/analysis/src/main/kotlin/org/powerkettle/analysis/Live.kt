@@ -21,11 +21,13 @@ import kotlinx.serialization.json.JsonObject
  * by g / |g measured|. Whenever PROCESS_EVERY_S of new data has arrived, [motionStages] is re-run
  * on a window from a checkpoint to the newest sample. The window's orientation starts from the
  * orientation, working gyro bias, forward and motion sums carried over from the run that set the
- * checkpoint. A checkpoint is final data only: CONTEXT_S before the pending low (before the
- * newest sample when no rep is pending), moved back to a sample outside every static window; the
- * last sample of a floor rest the bell has left; with no rep pending, MAX_WINDOW_S before the
- * newest sample inside a hand-held static window. Every checkpoint is a valid sample with no
- * invalid sample within GAP_INTERP_MAX_S plus the gap guards (+2) on either side.
+ * checkpoint. A window's stretches are split at its unbridged gaps as the batch's (Anchors.kt);
+ * the motion sums carried are those of the piece holding the checkpoint. A checkpoint is final
+ * data only: CONTEXT_S before the pending low (before the newest sample when no rep is pending),
+ * moved back to a sample outside every static window; the last sample of a floor rest the bell
+ * has left; with no rep pending, MAX_WINDOW_S before the newest sample inside a hand-held static
+ * window. Every checkpoint is a valid sample with no invalid sample within GAP_INTERP_MAX_S plus
+ * the gap guards (+2) on either side.
  *
  * Events, in this order: [CalibrationEvent] once; per set [SetStart] (just before its first rep),
  * a [RepEvent] per rep as soon as its top is confirmed (lockout: a hand-held static window at
@@ -389,7 +391,7 @@ class LiveAnalyser(
         val c = carry
         val cal = calib!!.let { if (c == null) it else it.copy(q0 = c.q, gyroBias = c.bias, still = 0..0) }
         val m = motionStagesWith(imu, cal, bell, cfg, c?.forward, c?.motion, c?.suspect ?: false, gapTiltMaxIter)
-        // local row -> its stretch's forward (in a rest: the stretch after it)
+        // local row -> its stretch piece's forward (in a rest: the stretch after it)
         val win = Window(w0, imu, cal, m, { i -> (m.stretches.firstOrNull { i < it.s1 } ?: m.stretches.last()).forward }, bell.massKg)
         val anchors = m.anchors.map { Anchor(it.i0 + w0, it.i1 + w0, it.kind) }
         val events = advance(win, anchors)
@@ -503,9 +505,9 @@ class LiveAnalyser(
             target = c // inside a long hand-held static window
         }
         if (target > 0) {
-            val st = m.stretches.firstOrNull { target < it.s1 } ?: m.stretches.last()
+            val st = m.stretches.firstOrNull { target < it.s1 } ?: m.stretches.last() // a piece after a gap: its own sums
             var motion: StretchMotion? = null // the stretch starts at the checkpoint (it ends a rest)
-            if (st.s0 < target) { // sums over the stretch's part before the checkpoint
+            if (st.s0 < target) { // sums over the stretch's (piece's) part before the checkpoint
                 val prior = if (st.s0 == 0) carry?.motion else null
                 val sums = motionSums(
                     m.q.slice(st.s0, target), win.calib, m.kin.omegaW.slice(st.s0, target),
@@ -579,7 +581,7 @@ private class Window(
         val top = confirmTop(
             low, n, staticWindows(imu, acfg).second, imu.fs, acfg, m.kin.aCom, imu.t,
             height = { top -> withTop(low, top).let { it.pos[(top.i0 + top.i1) / 2, 2] - it.pos[low, 2] } },
-            tilt = { sagittalTilt(m.q.slice(low, n), calib, forwardAt(low)) },
+            tilt = { stretchTilt(m.q, calib, m.stretches, low, n) },
         ) ?: return null
         return top to withTop(low, top)
     }

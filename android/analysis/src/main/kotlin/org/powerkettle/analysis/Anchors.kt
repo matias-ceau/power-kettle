@@ -43,6 +43,14 @@ import kotlin.math.sqrt
  * with a low; a top anchor is only placed between two consecutive lows with no rest between them,
  * so a rest is always next to a low or another rest, never a top. Known limits: see `anchors.py`.
  *
+ * Unbridged gaps (algorithm 2, not in the Python): the rotation during a gap that orientation
+ * cannot bridge ([gapRegions]) is lost, so the heading on the far side of it (seen from the
+ * calibration window) is off by an unknown yaw, up to ~90° for a gap mid snatch pull. A stretch
+ * holding such a gap is therefore split there into pieces, each with its own motion sums, axis
+ * and sign (and the stretch's rest-based hint): one shared θ plane would follow the heading of the
+ * longer side and lose the reps of the other. Anchors are still found over the whole stretch, θ
+ * of each sample in the plane of its piece, so the rep holding the gap keeps its low and top.
+ *
  * Index windows: a static run [a, b) is the IntRange `a until b`; anchors and the rests given to
  * `stretchForwards` use inclusive (i0, i1) = (first, last).
  */
@@ -79,8 +87,15 @@ data class Anchor(val i0: Int, val i1: Int, val kind: AnchorKind) : Comparable<A
  */
 class StretchMotion(val uu: DoubleArray, val moving: Int, val signRef: DoubleArray?)
 
-/** Samples [s0, s1) between rests, their rest-based [hint] (fallback) and their [forward] (θ plane). */
-class Stretch(val s0: Int, val s1: Int, val hint: DoubleArray, val forward: DoubleArray, val motion: StretchMotion)
+/**
+ * Samples [s0, s1) between rests (or a piece of them, split at an unbridged gap: see the file
+ * comment), their rest-based [hint] (fallback) and their [forward] (θ plane). [afterGap]: the
+ * piece starts at an unbridged gap and continues the stretch of the piece before it.
+ */
+class Stretch(
+    val s0: Int, val s1: Int, val hint: DoubleArray, val forward: DoubleArray, val motion: StretchMotion,
+    val afterGap: Boolean = false,
+)
 
 /**
  * RMS (m/s^2) of the [band] (Hz, inclusive) content of the specific force over the window [acc]
@@ -330,40 +345,104 @@ private fun heldMask(n: Int, fs: Double, heldWins: List<IntRange>): BooleanArray
     return held
 }
 
+/**
+ * An unbridged gap ([gapRegions]) at which a stretch splits: rows [a, b) are the gap (invalid),
+ * the next piece starts at row [at]: for a gap after the calibration window its restart ([b]);
+ * for one before it (integrated backwards) the gap's first row ([a]; the gap's rows hold the
+ * orientation of the side after it).
+ */
+private class GapCut(val at: Int, val a: Int, val b: Int)
+
+/** The [GapCut]s of [imu] (with the calibration window's start and [static], as the orientation), sorted. */
+private fun gapCuts(imu: ImuData, calib: Calibration, static: BooleanArray): List<GapCut> {
+    val n = imu.t.size
+    if (n == 0) return emptyList()
+    val g = imu.gyro.data
+    fun ok(i: Int) = imu.valid[i] && g[3 * i].isFinite() && g[3 * i + 1].isFinite() && g[3 * i + 2].isFinite()
+    return gapRegions(imu, min(max(calib.still.first, 0), n - 1), static).map { (restart, lo, hi) ->
+        if (restart == lo) { // after the calibration window: the gap ends at the restart
+            var a = restart
+            while (a > 0 && !ok(a - 1)) a--
+            GapCut(restart, a, restart)
+        } else { // before it: the gap starts at hi
+            var b = hi
+            while (b < n && !ok(b)) b++
+            GapCut(hi, hi, b)
+        }
+    }.sortedBy { it.at }
+}
+
 private fun stretchForwardsUp(
     imu: ImuData, up: Mat, quats: Mat, kin: Kinematics, calib: Calibration, rests: List<IntRange>, held: BooleanArray,
-    cfg: AnchorConfig, forward0: DoubleArray?, motion0: StretchMotion?,
+    cfg: AnchorConfig, forward0: DoubleArray?, motion0: StretchMotion?, cuts: List<GapCut>,
 ): List<Stretch> {
     val (first, chain) = forwardChain(quats, calib, rests, cfg.forwardUprightMaxDeg, forward0)
     val minProm = Math.toRadians(cfg.prominenceDeg)
-    val out = ArrayList<Stretch>(rests.size + 1)
+    val out = ArrayList<Stretch>(rests.size + 1 + cuts.size)
     for (k in 0..rests.size) {
         val s0 = if (k == 0) 0 else rests[k - 1].last + 1
         val s1 = if (k == rests.size) imu.t.size else rests[k].first
         val hint = if (k == 0) first else chain[k - 1]
-        val (fwd, motion) = motionForwardRange(up, kin, imu.valid, held, s0, s1, hint, minProm,
-            if (k == 0) motion0 else null, ::principalAxis)
-        out.add(Stretch(s0, s1, hint, fwd, motion))
+        val inside = cuts.filter { s0 < it.at && it.at < s1 }
+        for (j in 0..inside.size) {
+            val p0 = if (j == 0) s0 else inside[j - 1].at
+            val p1 = if (j == inside.size) s1 else inside[j].at
+            // the piece's motion leaves out the gap's rows: their θ (NaN) at its edge would void
+            // the prominence of the θ maxima next to it, and with it the sign decision
+            val from = if (j == 0) p0 else min(max(p0, inside[j - 1].b), p1)
+            val until = if (j == inside.size) p1 else max(min(p1, inside[j].a), from)
+            val (fwd, motion) = motionForwardRange(up, kin, imu.valid, held, from, until, hint, minProm,
+                if (k == 0 && p0 == 0) motion0 else null, ::principalAxis)
+            out.add(Stretch(p0, p1, hint, fwd, motion, afterGap = j > 0))
+        }
     }
     return out
 }
 
 /**
  * One [Stretch] per stretch between the rest windows [rests] (inclusive ranges, sorted): before
- * the first, between consecutive ones, after the last (empty stretches included). [forward0] /
- * [motion0]: the fallback forward and motion sums carried into the stretch holding sample 0
- * (live analysis; default: the calibration window's forward).
+ * the first, between consecutive ones, after the last (empty stretches included), each split
+ * into pieces at the unbridged gaps it holds (file comment). [forward0] / [motion0]: the fallback
+ * forward and motion sums carried into the stretch holding sample 0 (live analysis; default: the
+ * calibration window's forward).
  */
 fun stretchForwards(
     imu: ImuData, quats: Mat, kin: Kinematics, calib: Calibration, rests: List<IntRange>, held: BooleanArray,
     cfg: AnchorConfig, forward0: DoubleArray? = null, motion0: StretchMotion? = null,
-): List<Stretch> = stretchForwardsUp(imu, Quat.rotate(quats, calib.upS), quats, kin, calib, rests, held, cfg, forward0, motion0)
+): List<Stretch> = stretchForwardsUp(
+    imu, Quat.rotate(quats, calib.upS), quats, kin, calib, rests, held, cfg, forward0, motion0,
+    gapCuts(imu, calib, staticMask(imu)),
+)
+
+/**
+ * θ of rows [from, until) of [quats], in the θ plane of the piece of [stretches] holding row
+ * [from] (in a rest: the stretch after it), and from a piece's end on in that of the next piece
+ * when it continues the stretch after an unbridged gap ([Stretch.afterGap]).
+ */
+internal fun stretchTilt(quats: Mat, calib: Calibration, stretches: List<Stretch>, from: Int, until: Int): DoubleArray =
+    stretchTiltUp(Quat.rotate(quats.slice(from, until), calib.upS), from, stretches, from, until)
+
+/** [stretchTilt] from world bell-up [up], whose row 0 is sample [upRow0]. */
+private fun stretchTiltUp(up: Mat, upRow0: Int, stretches: List<Stretch>, from: Int, until: Int): DoubleArray {
+    var k = stretches.indexOfFirst { from < it.s1 }.let { if (it < 0) stretches.size - 1 else it }
+    val th = DoubleArray(until - from)
+    var i = from
+    while (i < until) {
+        val next = stretches.getOrNull(k + 1)
+        val end = if (next != null && next.afterGap && next.s0 == stretches[k].s1 && next.s0 < until) next.s0 else until
+        tilt(up, stretches[k].forward, i - upRow0, end - upRow0).copyInto(th, i - from)
+        i = end
+        k++
+    }
+    return th
+}
 
 /**
  * One unit horizontal forward per set (run of non-rest anchors between rests): with [imu] and
- * [kin], the forward of the set's stretch from the motion, as [detectAnchors]; without, the
- * rest-based forward of the rest before the set (the calibration window if no rest precedes it),
- * sign-continuous, a rest where the bell is not upright keeping the previous forward.
+ * [kin], the forward of the set's stretch from the motion, as [detectAnchors] (of its first piece
+ * where it is split at an unbridged gap); without, the rest-based forward of the rest before the
+ * set (the calibration window if no rest precedes it), sign-continuous, a rest where the bell is
+ * not upright keeping the previous forward.
  */
 fun setForwards(
     quats: Mat, calib: Calibration, anchors: List<Anchor>, cfg: AnchorConfig = AnchorConfig(),
@@ -373,7 +452,8 @@ fun setForwards(
     val rests = sorted.filter { it.kind == AnchorKind.REST }.map { it.i0..it.i1 }
     val fwds = if (imu != null && kin != null) {
         val heldWins = staticWindows(imu, cfg).second
-        stretchForwards(imu, quats, kin, calib, rests, heldMask(imu.t.size, imu.fs, heldWins), cfg).map { it.forward }
+        stretchForwards(imu, quats, kin, calib, rests, heldMask(imu.t.size, imu.fs, heldWins), cfg)
+            .filter { !it.afterGap }.map { it.forward } // a stretch split at a gap: its first piece's
     } else {
         val (first, chain) = forwardChain(quats, calib, rests, cfg.forwardUprightMaxDeg, null)
         listOf(first) + chain
@@ -394,12 +474,15 @@ fun setForwards(
 }
 
 /** Static runs `a until b` of at least staticMinS, split into (rests, hand-held windows). */
-fun staticWindows(imu: ImuData, cfg: AnchorConfig): Pair<List<IntRange>, List<IntRange>> {
+fun staticWindows(imu: ImuData, cfg: AnchorConfig): Pair<List<IntRange>, List<IntRange>> = staticWindows(imu, cfg, staticMask(imu))
+
+/** [staticWindows] from the [static] mask of [imu]. */
+private fun staticWindows(imu: ImuData, cfg: AnchorConfig, static: BooleanArray): Pair<List<IntRange>, List<IntRange>> {
     val need = max(1, ceil(cfg.staticMinS * imu.fs - 1e-9).toInt())
     val needRest = ceil(cfg.restMinS * imu.fs - 1e-9).toInt()
     val rests = ArrayList<IntRange>()
     val held = ArrayList<IntRange>()
-    val (starts, stops) = runs(staticMask(imu))
+    val (starts, stops) = runs(static)
     for (r in starts.indices) {
         val a = starts[r]
         val b = stops[r]
@@ -446,7 +529,8 @@ fun detectAnchors(
  *
  * 1. Static windows of at least staticMinS: a rest if the tremor-band RMS of f is at most
  *    tremorRmsMax and it lasts restMinS; otherwise hand-held.
- * 2. Between rests, θ uses the stretch's forward from the motion.
+ * 2. Between rests, θ uses the stretch's forward from the motion (each piece's, where the stretch
+ *    is split at unbridged gaps).
  * 3. Lows: local maxima of θ with prominence ≥ prominenceDeg (within the stretch), outside
  *    hand-held windows (widened by ±50 ms), with |f| ≥ lowMinFG·g at some valid sample within ±25 ms.
  * 4. Between consecutive lows of a stretch: the longest hand-held window inside the interval
@@ -457,19 +541,25 @@ fun detectAnchorsAndForwards(
     forward0: DoubleArray? = null, motion0: StretchMotion? = null,
 ): Pair<List<Anchor>, List<Stretch>> {
     val n = imu.t.size
-    val (rests, heldWins) = staticWindows(imu, cfg)
+    val static = staticMask(imu)
+    val (rests, heldWins) = staticWindows(imu, cfg, static)
     val held = heldMask(n, imu.fs, heldWins)
     val fOk = fGate(kin.fNorm, imu.valid, max(0, Math.rint(LOW_GATE_HALF_S * imu.fs).toInt()), cfg.lowMinFG * G)
     val up = Quat.rotate(quats, calib.upS)
-    val stretches = stretchForwardsUp(imu, up, quats, kin, calib, rests, held, cfg, forward0, motion0)
+    val stretches = stretchForwardsUp(imu, up, quats, kin, calib, rests, held, cfg, forward0, motion0, gapCuts(imu, calib, static))
 
     val anchors = ArrayList<Anchor>()
     for (r in rests) anchors.add(Anchor(r.first, r.last, AnchorKind.REST))
     val minProm = Math.toRadians(cfg.prominenceDeg)
-    for (st in stretches) {
-        val s0 = st.s0
-        if (st.s1 - s0 < 3) continue
-        val th = tilt(up, st.forward, s0, st.s1)
+    var p = 0
+    while (p < stretches.size) { // a stretch between rests: its pieces (one unless split at gaps)
+        var e = p + 1
+        while (e < stretches.size && stretches[e].afterGap) e++
+        val s0 = stretches[p].s0
+        val s1 = stretches[e - 1].s1
+        p = e
+        if (s1 - s0 < 3) continue
+        val th = stretchTiltUp(up, 0, stretches, s0, s1)
         val ls = lows(th, fOk, held, s0, minProm)
         for (i in ls) anchors.add(Anchor(s0 + i, s0 + i, AnchorKind.LOW))
         for (k in 0 until ls.size - 1) {

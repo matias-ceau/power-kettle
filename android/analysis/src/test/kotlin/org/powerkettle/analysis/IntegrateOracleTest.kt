@@ -11,6 +11,10 @@ import kotlinx.serialization.json.jsonPrimitive
 /**
  * The whole chain of `stages/` run in Kotlin from each scenario's recording (Tasks 4-10) against
  * every array under `stages/` and `stages/anchors.json` / `raw_anchors.json` (this checks `refineRests`).
+ * In the scenarios of [CHANGED_BY_SPLIT] the anchors, v, pos and P are compared outside the
+ * [splitRows] only: this chain has no tilt correction after a gap, so inside them neither
+ * Python's θ plane nor the pieces' gives truth-like anchors (the production chain, with the
+ * correction, is checked against the truth in `PipelineOracleTest`).
  */
 class IntegrateOracleTest {
     private fun anchorList(sc: String, file: String) = Oracle.json(sc, file).jsonArray.map {
@@ -30,15 +34,18 @@ class IntegrateOracleTest {
             Oracle.assertMatClose(Oracle.npy(sc, "stages/a_com.npy"), c.kin.aCom, "$sc a_com")
             Oracle.assertMatClose(Oracle.npy(sc, "stages/omega_w.npy"), c.kin.omegaW, "$sc omega_w")
             Oracle.assertMatClose(Oracle.npy(sc, "stages/alpha_w.npy"), c.kin.alphaW, "$sc alpha_w")
-            assertEquals(anchorList(sc, "stages/raw_anchors.json"),
-                c.rawAnchors.map { Triple(it.i0, it.i1, it.kind.label) }, "$sc raw anchors")
-            assertEquals(anchorList(sc, "stages/anchors.json"),
-                c.anchors.map { Triple(it.i0, it.i1, it.kind.label) }, "$sc anchors")
-            Oracle.assertMatClose(Oracle.npy(sc, "stages/v.npy"), c.v, "$sc v")
-            Oracle.assertMatClose(Oracle.npy(sc, "stages/pos.npy"), c.pos, "$sc pos")
+            assertEquals(sc in SPLIT_AT_GAP, c.stretches.any { it.afterGap }, "$sc: a stretch split at a gap")
+            val changed = if (sc in CHANGED_BY_SPLIT) splitRows(c.stretches, c.imu.t.size) else emptyList()
+            val row = outside(changed)
+            assertEquals(anchorsOutside(anchorList(sc, "stages/raw_anchors.json"), changed),
+                anchorsOutside(c.rawAnchors.map { Triple(it.i0, it.i1, it.kind.label) }, changed), "$sc raw anchors")
+            assertEquals(anchorsOutside(anchorList(sc, "stages/anchors.json"), changed),
+                anchorsOutside(c.anchors.map { Triple(it.i0, it.i1, it.kind.label) }, changed), "$sc anchors")
+            Oracle.assertMatClose(Oracle.npy(sc, "stages/v.npy"), c.v, "$sc v", row = row)
+            Oracle.assertMatClose(Oracle.npy(sc, "stages/pos.npy"), c.pos, "$sc pos", row = row)
             val pw = Oracle.npy(sc, "stages/P.npy")
             assertEquals(pw.doubles.size, c.p.size, "$sc P size")
-            for (i in c.p.indices) Oracle.assertClose(pw.doubles[i], c.p[i], "$sc P[$i]")
+            for (i in c.p.indices) if (row(i)) Oracle.assertClose(pw.doubles[i], c.p[i], "$sc P[$i]")
             compared++
         }
         assertTrue("tremor_free_hold" in scenarios && "float_residual" in scenarios)

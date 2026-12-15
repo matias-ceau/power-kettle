@@ -11,6 +11,7 @@ import kotlinx.serialization.json.jsonPrimitive
 class Chain(
     val imu: ImuData, val calib: Calibration, val q: Mat, val bias: Mat, val kin: Kinematics,
     val rawAnchors: List<Anchor>, val anchors: List<Anchor>, val v: Mat, val pos: Mat, val p: DoubleArray,
+    val stretches: List<Stretch>,
 )
 
 /** The first run of a scenario's recording (`run.pkraw`). */
@@ -25,13 +26,13 @@ fun runChain(scenario: String): Chain {
     val o = estimateOrientation(imu, calib)
     val kin = comAcceleration(imu, o.q, calib, o.bias)
     val cfg = AnchorConfig()
-    val (raw, _) = detectAnchorsAndForwards(imu, o.q, kin, calib, cfg)
+    val (raw, stretches) = detectAnchorsAndForwards(imu, o.q, kin, calib, cfg)
     val v0 = segmentVelocity(kin.aCom, imu.t, raw)
     val pos0 = segmentPosition(v0, imu.t, raw)
     val anchors = refineRests(raw, pos0, cfg)
     val v = segmentVelocity(kin.aCom, imu.t, anchors)
     val pos = segmentPosition(v, imu.t, anchors)
-    return Chain(imu, calib, o.q, o.bias, kin, raw, anchors, v, pos, power(kin.aCom, v, bell.massKg))
+    return Chain(imu, calib, o.q, o.bias, kin, raw, anchors, v, pos, power(kin.aCom, v, bell.massKg), stretches)
 }
 
 /** One simulated rep of a scenario's `truth.json`. */

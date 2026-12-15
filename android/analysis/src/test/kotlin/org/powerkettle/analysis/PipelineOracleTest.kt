@@ -19,7 +19,10 @@ import org.junit.jupiter.api.TestFactory
  * `calibration.json`'s; (b) `analyseRun(run).summary()` equals `result.json` (deep JSON
  * comparison, key order included, `algorithm_version` skipped) and each rep's path equals
  * `paths.json` (except the scenarios of [RESULT_CHECKED_AGAINST_TRUTH], checked against the
- * simulator's truth); `no_still` throws [CalibrationError] with `result.json`'s message.
+ * simulator's truth); `no_still` throws [CalibrationError] with `result.json`'s message. A stretch
+ * is split at an unbridged gap in the scenarios of [SPLIT_AT_GAP] only; in those of
+ * [CHANGED_BY_SPLIT] the motion arrays and anchors are compared with Python outside the
+ * [splitRows], and the anchors in them with the truth.
  */
 class PipelineOracleTest {
     private val withStages = Oracle.scenarios().filter { "error" !in Oracle.json(it, "calibration.json").jsonObject }
@@ -38,26 +41,32 @@ class PipelineOracleTest {
                 warnings, "$sc calibrateRun warnings",
             )
             val m = motionStages(imu, calib, bell, AnalysisConfig())
-            Oracle.assertMatClose(mat(sc, "q.npy", 4), m.q, "$sc q", quaternion = true)
-            Oracle.assertMatClose(mat(sc, "bias.npy", 3), m.bias, "$sc bias")
-            Oracle.assertMatClose(mat(sc, "a_com.npy", 3), m.kin.aCom, "$sc a_com")
-            Oracle.assertMatClose(mat(sc, "omega_w.npy", 3), m.kin.omegaW, "$sc omega_w")
-            Oracle.assertMatClose(mat(sc, "alpha_w.npy", 3), m.kin.alphaW, "$sc alpha_w")
+            assertEquals(sc in SPLIT_AT_GAP, m.stretches.any { it.afterGap }, "$sc: a stretch split at a gap")
+            val changed = if (sc in CHANGED_BY_SPLIT) splitRows(m.stretches, imu.t.size) else emptyList()
+            val row = outside(changed)
+            Oracle.assertMatClose(mat(sc, "q.npy", 4), m.q, "$sc q", quaternion = true, row = row)
+            Oracle.assertMatClose(mat(sc, "bias.npy", 3), m.bias, "$sc bias", row = row)
+            Oracle.assertMatClose(mat(sc, "a_com.npy", 3), m.kin.aCom, "$sc a_com", row = row)
+            Oracle.assertMatClose(mat(sc, "omega_w.npy", 3), m.kin.omegaW, "$sc omega_w", row = row)
+            Oracle.assertMatClose(mat(sc, "alpha_w.npy", 3), m.kin.alphaW, "$sc alpha_w", row = row)
             val fNorm = mat(sc, "f_norm.npy", 1)
             assertEquals(fNorm.doubles.size, m.kin.fNorm.size, "$sc f_norm size")
-            for (i in m.kin.fNorm.indices) Oracle.assertClose(fNorm.doubles[i], m.kin.fNorm[i], "$sc f_norm[$i]")
-            Oracle.assertMatClose(mat(sc, "v.npy", 3), m.v, "$sc v")
-            Oracle.assertMatClose(mat(sc, "pos.npy", 3), m.pos, "$sc pos")
+            for (i in m.kin.fNorm.indices) if (row(i)) Oracle.assertClose(fNorm.doubles[i], m.kin.fNorm[i], "$sc f_norm[$i]")
+            Oracle.assertMatClose(mat(sc, "v.npy", 3), m.v, "$sc v", row = row)
+            Oracle.assertMatClose(mat(sc, "pos.npy", 3), m.pos, "$sc pos", row = row)
             val p = mat(sc, "P.npy", 1)
             assertEquals(p.doubles.size, m.P.size, "$sc P size")
-            for (i in m.P.indices) Oracle.assertClose(p.doubles[i], m.P[i], "$sc P[$i]")
+            for (i in m.P.indices) if (row(i)) Oracle.assertClose(p.doubles[i], m.P[i], "$sc P[$i]")
             val suspect = mat(sc, "suspect.npy", 1)
-            assertEquals(suspect.doubles.map { it != 0.0 }, m.suspect.toList(), "$sc suspect")
+            assertEquals(suspect.doubles.map { it != 0.0 }.filterIndexed { i, _ -> row(i) },
+                m.suspect.toList().filterIndexed { i, _ -> row(i) }, "$sc suspect")
             val anchors = Oracle.json(sc, "motion/anchors.json").jsonArray.map {
                 val a = it.jsonArray
                 Triple(a[0].jsonPrimitive.int, a[1].jsonPrimitive.int, a[2].jsonPrimitive.content)
             }
-            assertEquals(anchors, m.anchors.map { Triple(it.i0, it.i1, it.kind.label) }, "$sc anchors")
+            assertEquals(anchorsOutside(anchors, changed),
+                anchorsOutside(m.anchors.map { Triple(it.i0, it.i1, it.kind.label) }, changed), "$sc anchors")
+            for (rows in changed) assertAnchorsMatchTruth(sc, m.anchors, rows)
         }
     }
 
@@ -76,20 +85,15 @@ class PipelineOracleTest {
                 assertRepsMatchTruth(sc, res)
                 return@dynamicTest
             }
-            val extra = if (sc in KNOWN_EXTRA_PUT_DOWN_REP) assertOnlyExtraPutDownRep(sc, expected, res) else -1
-            if (extra < 0) Oracle.assertJsonClose(expected, res.summary(), "$sc result")
+            Oracle.assertJsonClose(expected, res.summary(), "$sc result")
             val paths = Oracle.json(sc, "paths.json").jsonArray
-            val all = res.sets.flatMap { it.reps }
-            // the set holding the extra rep: its forward (hence its paths' orientation) includes the extra rep's motion
-            val inExtraSet = if (extra >= 0) res.sets.first { all[extra] in it.reps }.reps.toSet() - all[extra] else emptySet()
-            val reps = all.filterIndexed { i, _ -> i != extra }
+            val reps = res.sets.flatMap { it.reps }
             assertEquals(paths.size, reps.size, "$sc path count")
             for ((k, want) in paths.withIndex()) {
                 val got = reps[k].path!!
                 val rows = want.jsonArray
                 assertEquals(rows.size, got.rows, "$sc path $k rows")
                 assertEquals(3, got.cols)
-                if (reps[k] in inExtraSet) continue // gap_pull: M3 heading bug -> spurious put-down rep, pending Task 16
                 for ((i, row) in rows.withIndex()) {
                     for ((j, v) in row.jsonArray.withIndex()) {
                         val e = if (v == JsonNull) Double.NaN else v.jsonPrimitive.content.toDouble()

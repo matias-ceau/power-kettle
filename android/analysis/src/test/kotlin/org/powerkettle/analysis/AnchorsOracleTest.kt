@@ -21,6 +21,11 @@ import kotlinx.serialization.json.jsonPrimitive
  * eigenvector sign (no qualifying θ maximum under either sign: Python takes +1, Kotlin leaves the
  * sign undecided, see `peakSign`) occurs in no scenario; `AnchorsTest.noQualifyingPeakLeavesTheSignUndecided`
  * pins it.
+ *
+ * A stretch split at an unbridged gap (the scenarios of [SPLIT_AT_GAP], Task 16; Python does not
+ * split): its pieces together have the bounds of Python's stretch and each its hint; their
+ * forwards (each piece's own axis) are not compared. In the scenarios of [CHANGED_BY_SPLIT] the
+ * anchors are compared outside the [splitRows] only (see `IntegrateOracleTest`).
  */
 class AnchorsOracleTest {
     private fun vec(e: kotlinx.serialization.json.JsonElement) = e.jsonArray.map { it.jsonPrimitive.double }.toDoubleArray()
@@ -39,24 +44,28 @@ class AnchorsOracleTest {
             val q = Mat(qa.shape[0], 4, qa.doubles)
             val kin = comAcceleration(imu, q, calib, Mat(ba.shape[0], 3, ba.doubles))
             val (anchors, stretches) = detectAnchorsAndForwards(imu, q, kin, calib)
+            assertEquals(sc in SPLIT_AT_GAP, stretches.any { it.afterGap }, "$sc: a stretch split at a gap")
+            val changed = if (sc in CHANGED_BY_SPLIT) splitRows(stretches, imu.t.size) else emptyList()
 
             val want = Oracle.json(sc, "stages/raw_anchors.json").jsonArray.map {
                 val a = it.jsonArray
                 Triple(a[0].jsonPrimitive.int, a[1].jsonPrimitive.int, a[2].jsonPrimitive.content)
             }
-            assertEquals(want, anchors.map { Triple(it.i0, it.i1, it.kind.label) }, "$sc raw anchors")
+            assertEquals(anchorsOutside(want, changed),
+                anchorsOutside(anchors.map { Triple(it.i0, it.i1, it.kind.label) }, changed), "$sc raw anchors")
 
+            // the pieces of each stretch (one unless split at a gap)
+            val groups = ArrayList<List<Stretch>>()
+            for (st in stretches) if (st.afterGap) groups[groups.size - 1] = groups.last() + st else groups.add(listOf(st))
             val ws = Oracle.json(sc, "stages/stretches.json").jsonArray.map { it.jsonObject }
-            assertEquals(ws.size, stretches.size, "$sc stretch count")
+            assertEquals(ws.size, groups.size, "$sc stretch count")
             for ((k, w) in ws.withIndex()) {
-                val st = stretches[k]
-                assertEquals(w["s0"]!!.jsonPrimitive.int to w["s1"]!!.jsonPrimitive.int, st.s0 to st.s1, "$sc stretch $k")
+                val pieces = groups[k]
+                assertEquals(w["s0"]!!.jsonPrimitive.int to w["s1"]!!.jsonPrimitive.int, pieces.first().s0 to pieces.last().s1, "$sc stretch $k")
                 val hint = vec(w["hint"]!!)
                 val fwd = vec(w["forward"]!!)
-                for (j in 0 until 3) {
-                    Oracle.assertClose(hint[j], st.hint[j], "$sc stretch $k hint[$j]")
-                    Oracle.assertClose(fwd[j], st.forward[j], "$sc stretch $k forward[$j]")
-                }
+                for (st in pieces) for (j in 0 until 3) Oracle.assertClose(hint[j], st.hint[j], "$sc stretch $k hint[$j]")
+                if (pieces.size == 1) for (j in 0 until 3) Oracle.assertClose(fwd[j], pieces[0].forward[j], "$sc stretch $k forward[$j]")
             }
             compared++
         }
