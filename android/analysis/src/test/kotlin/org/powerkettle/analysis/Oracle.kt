@@ -5,7 +5,11 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * An `.npy` array read into doubles, C order. `bool` / `uint8` and integer arrays are widened
@@ -106,6 +110,47 @@ object Oracle {
                 if (negated && !close(e, -a)) negated = false
                 if (!plain && !negated) {
                     throw AssertionError("$what: row $i col $j: expected $e, got $a")
+                }
+            }
+        }
+    }
+
+    private fun isIntegerText(s: String) = s.none { it == '.' || it == 'e' || it == 'E' } && s != "NaN" && !s.endsWith("Infinity")
+
+    /**
+     * Deep comparison of a JSON value written by the Python oracle with the port's: the same
+     * structure, object keys in the same order (except [skip]), strings, booleans, nulls and
+     * integers exact, floats within the global tolerance; an integer never matches a float.
+     */
+    fun assertJsonClose(expected: JsonElement, actual: JsonElement, what: String, skip: Set<String> = setOf("algorithm_version")) {
+        when (expected) {
+            is JsonNull -> if (actual != JsonNull) throw AssertionError("$what: expected null, got $actual")
+            is JsonObject -> {
+                if (actual !is JsonObject) throw AssertionError("$what: expected an object, got $actual")
+                val keys = expected.keys.filter { it !in skip }
+                val got = actual.keys.filter { it !in skip }
+                if (keys != got) throw AssertionError("$what: expected keys $keys, got $got")
+                for (k in keys) assertJsonClose(expected[k]!!, actual[k]!!, "$what.$k", skip)
+            }
+            is JsonArray -> {
+                if (actual !is JsonArray || actual.size != expected.size) {
+                    throw AssertionError("$what: expected an array of ${expected.size}, got $actual")
+                }
+                for (i in expected.indices) assertJsonClose(expected[i], actual[i], "$what[$i]", skip)
+            }
+            is JsonPrimitive -> {
+                if (actual !is JsonPrimitive || actual is JsonNull) throw AssertionError("$what: expected $expected, got $actual")
+                val e = expected.content
+                val a = actual.content
+                when {
+                    expected.isString || e == "true" || e == "false" ->
+                        if (actual.isString != expected.isString || a != e) throw AssertionError("$what: expected $expected, got $actual")
+                    actual.isString -> throw AssertionError("$what: expected $expected, got $actual")
+                    isIntegerText(e) || isIntegerText(a) ->
+                        if (!isIntegerText(e) || !isIntegerText(a) || e.toLong() != a.toLong()) {
+                            throw AssertionError("$what: expected $e, got $a")
+                        }
+                    else -> assertClose(e.toDouble(), a.toDouble(), what)
                 }
             }
         }

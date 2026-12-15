@@ -59,6 +59,18 @@ def _swing_mid_gap(n: int) -> Post:
     return post
 
 
+def _descent_gap(rep: int, n: int) -> Post:
+    """Remove `n` samples centred in the descent (top to next low) of rep `rep`: a gap too long to
+    bridge, so the orientation across it is held and the tilt after it is corrected. Not at a θ
+    extremum: over the held samples θ is constant up to rounding, and the top or low of an
+    extremum swallowed by the gap would be decided by that rounding."""
+    def post(run: Run, truth: Truth) -> tuple[Run, Truth]:
+        tr = truth.reps[rep]
+        lo = (tr.i_top_end + tr.i_end) // 2 - n // 2
+        return remove_samples(run, lo, lo + n), truth
+    return post
+
+
 def truncate(run: Run, truth: Truth, n: int) -> tuple[Run, Truth]:
     """`run` and `truth` without the samples from row `n` on (a recording that stops there)."""
     keep = run.sample_index < n
@@ -96,6 +108,16 @@ def _demo_markers(run: Run, truth: Truth) -> list[tuple[int, str]]:
 SNATCH_LR = [Rest(3), Snatch(8, "L"), Rest(6), Snatch(8, "R"), Hold(3), Rest(4)]
 TREMOR_HOLD = [Rest(3), Snatch(2, "R"), Hold(5), Rest(4)]
 HANDS = [Rest(3), Snatch(4, "R"), Rest(4), Snatch(4, "L"), Rest(4), Swing(3), Rest(3)]
+PIPELINE = [Rest(3), Snatch(8, "L"), Rest(6), Swing(10), Rest(6), Snatch(8, "R"), Rest(3)]
+SWING_SNATCH = [Rest(3), Swing(12), Rest(5), Snatch(10, "R"), Rest(3)]
+
+
+def _yaw_session(cal: float, mid: float, end: float) -> list:
+    """test_pipeline's parked-yaw session: the bell parked turned by these yaws (degrees) at the
+    calibration rest, between the sets and at the end."""
+    return [Rest(3, yaw_deg=cal), Swing(10), Rest(5, yaw_deg=mid), Snatch(8, "R"),
+            Rest(3, yaw_deg=end)]
+
 
 SCENARIOS: dict[str, Scenario] = {
     "swings": Scenario([Rest(3), Swing(10), Rest(4)], SimConfig(), _identity),
@@ -146,4 +168,28 @@ SCENARIOS: dict[str, Scenario] = {
                               SimConfig(heading_deg=37.0), _identity),
     "hands_pos": Scenario(HANDS, SimConfig(right_hand_twist_sign=1), _identity),
     "hands_neg": Scenario(HANDS, SimConfig(right_hand_twist_sign=-1), _identity),
+    # test_pipeline's / test_physics' simulator sessions (gaps, crops and edits are made by the
+    # Kotlin tests on the recorded run)
+    "pipeline_main": Scenario(PIPELINE, SimConfig(), _identity),
+    "swing_snatch": Scenario(SWING_SNATCH, SimConfig(), _identity),
+    "acc_scale_095": Scenario(SWING_SNATCH, SimConfig(acc_scale=0.95), _identity),
+    "acc_scale_105": Scenario(SWING_SNATCH, SimConfig(acc_scale=1.05), _identity),
+    "low_residual_015": Scenario(SWING_SNATCH, SimConfig(low_residual_speed=0.15), _identity),
+    "low_residual_030": Scenario(SWING_SNATCH, SimConfig(low_residual_speed=0.3), _identity),
+    "parked_yaw_180_0_0": Scenario(_yaw_session(180, 0, 0), SimConfig(), _identity),
+    "parked_yaw_85": Scenario(_yaw_session(85, 85, 85), SimConfig(), _identity),
+    "reconnect": Scenario([Rest(3), Swing(12), Rest(5), Swing(10), Rest(3)], SimConfig(),
+                          _identity),
+    "reconnect_short_rest": Scenario([Rest(3), Swing(12), Rest(1.5)], SimConfig(), _identity),
+    "lockout_012": Scenario([Rest(3), Snatch(8, "R", lockout_s=0.12), Rest(3)], SimConfig(),
+                            _identity),
+    "lockout_008": Scenario([Rest(3), Snatch(8, "R", lockout_s=0.08), Rest(3)], SimConfig(),
+                            _identity),
+    "lockout_005": Scenario([Rest(3), Snatch(8, "R", lockout_s=0.05), Rest(3)], SimConfig(),
+                            _identity),
+    # unbridged gaps whose tilt is corrected backwards (before the calibration window) and from
+    # the anchored segments (no static window follows the gap: its region runs to the end)
+    "gap_before_calibration": Scenario([Rest(0.5), Swing(10), Rest(3), Swing(3), Rest(3)],
+                                       SimConfig(), _descent_gap(6, 160)),
+    "gap_open_end": Scenario([Rest(3), Swing(12)], SimConfig(), _descent_gap(4, 160)),
 }

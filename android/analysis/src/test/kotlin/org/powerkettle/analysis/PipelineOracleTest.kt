@@ -1,0 +1,98 @@
+package org.powerkettle.analysis
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.jupiter.api.DynamicTest
+import org.junit.jupiter.api.TestFactory
+
+/**
+ * The batch pipeline against the oracle, per scenario: (a) `motionStages` after `calibrateRun`
+ * equals the `motion/` arrays and `motion/anchors.json` (q up to sign, the rest within the global
+ * tolerance, anchors and the suspect mask exactly), and `calibrateRun`'s warnings equal
+ * `calibration.json`'s; (b) `analyseRun(run).summary()` equals `result.json` (deep JSON
+ * comparison, key order included, `algorithm_version` skipped) and each rep's path equals
+ * `paths.json`; `no_still` throws [CalibrationError] with `result.json`'s message.
+ */
+class PipelineOracleTest {
+    private val withStages = Oracle.scenarios().filter { "error" !in Oracle.json(it, "calibration.json").jsonObject }
+
+    private fun mat(sc: String, path: String, cols: Int): NpyArray = Oracle.npy(sc, "motion/$path").also {
+        if (cols == 1) check(it.shape.size == 1) else check(it.shape.size == 2 && it.shape[1] == cols)
+    }
+
+    @TestFactory
+    fun motionStagesMatchPython(): List<DynamicTest> = withStages.map { sc ->
+        DynamicTest.dynamicTest(sc) {
+            val bell = BellProfile()
+            val (calib, imu, warnings) = calibrateRun(scaleRun(scenarioRun(sc)), bell, CalibrationConfig(), null)
+            assertEquals(
+                Oracle.json(sc, "calibration.json").jsonObject["warnings"]!!.jsonArray.map { it.jsonPrimitive.content },
+                warnings, "$sc calibrateRun warnings",
+            )
+            val m = motionStages(imu, calib, bell, AnalysisConfig())
+            Oracle.assertMatClose(mat(sc, "q.npy", 4), m.q, "$sc q", quaternion = true)
+            Oracle.assertMatClose(mat(sc, "bias.npy", 3), m.bias, "$sc bias")
+            Oracle.assertMatClose(mat(sc, "a_com.npy", 3), m.kin.aCom, "$sc a_com")
+            Oracle.assertMatClose(mat(sc, "omega_w.npy", 3), m.kin.omegaW, "$sc omega_w")
+            Oracle.assertMatClose(mat(sc, "alpha_w.npy", 3), m.kin.alphaW, "$sc alpha_w")
+            val fNorm = mat(sc, "f_norm.npy", 1)
+            assertEquals(fNorm.doubles.size, m.kin.fNorm.size, "$sc f_norm size")
+            for (i in m.kin.fNorm.indices) Oracle.assertClose(fNorm.doubles[i], m.kin.fNorm[i], "$sc f_norm[$i]")
+            Oracle.assertMatClose(mat(sc, "v.npy", 3), m.v, "$sc v")
+            Oracle.assertMatClose(mat(sc, "pos.npy", 3), m.pos, "$sc pos")
+            val p = mat(sc, "P.npy", 1)
+            assertEquals(p.doubles.size, m.P.size, "$sc P size")
+            for (i in m.P.indices) Oracle.assertClose(p.doubles[i], m.P[i], "$sc P[$i]")
+            val suspect = mat(sc, "suspect.npy", 1)
+            assertEquals(suspect.doubles.map { it != 0.0 }, m.suspect.toList(), "$sc suspect")
+            val anchors = Oracle.json(sc, "motion/anchors.json").jsonArray.map {
+                val a = it.jsonArray
+                Triple(a[0].jsonPrimitive.int, a[1].jsonPrimitive.int, a[2].jsonPrimitive.content)
+            }
+            assertEquals(anchors, m.anchors.map { Triple(it.i0, it.i1, it.kind.label) }, "$sc anchors")
+        }
+    }
+
+    @TestFactory
+    fun summaryAndPathsMatchPython(): List<DynamicTest> = Oracle.scenarios().map { sc ->
+        DynamicTest.dynamicTest(sc) {
+            val expected = Oracle.json(sc, "result.json")
+            val run = scenarioRun(sc)
+            if ("error" in expected.jsonObject) {
+                val e = assertFailsWith<CalibrationError>(sc) { analyseRun(run) }
+                assertEquals(expected.jsonObject["error"]!!.jsonPrimitive.content, e.message, "$sc error")
+                return@dynamicTest
+            }
+            val res = analyseRun(run)
+            Oracle.assertJsonClose(expected, res.summary(), "$sc result")
+            val paths = Oracle.json(sc, "paths.json").jsonArray
+            val reps = res.sets.flatMap { it.reps }
+            assertEquals(paths.size, reps.size, "$sc path count")
+            for ((k, want) in paths.withIndex()) {
+                val got = reps[k].path!!
+                val rows = want.jsonArray
+                assertEquals(rows.size, got.rows, "$sc path $k rows")
+                assertEquals(3, got.cols)
+                for ((i, row) in rows.withIndex()) {
+                    for ((j, v) in row.jsonArray.withIndex()) {
+                        val e = if (v == JsonNull) Double.NaN else v.jsonPrimitive.content.toDouble()
+                        Oracle.assertClose(e, got[i, j], "$sc path $k [$i, $j]")
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun theOracleHoldsAScenarioWithoutStillWindow() {
+        assertTrue(Oracle.scenarios().any { "error" in Oracle.json(it, "result.json").jsonObject })
+        assertTrue(withStages.size >= Oracle.scenarios().size - 1)
+    }
+}

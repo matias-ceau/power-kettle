@@ -13,10 +13,13 @@ class Chain(
     val rawAnchors: List<Anchor>, val anchors: List<Anchor>, val v: Mat, val pos: Mat, val p: DoubleArray,
 )
 
+/** The first run of a scenario's recording (`run.pkraw`). */
+fun scenarioRun(scenario: String): Run =
+    toRecording(readRawLog(File(File(Oracle.dir, scenario), "run.pkraw").readBytes())).runs[0]
+
 /** Scale, calibrate, orientation, kinematics, anchors, v / pos, `refineRests`, v / pos / power again. */
 fun runChain(scenario: String): Chain {
-    val rec = toRecording(readRawLog(File(File(Oracle.dir, scenario), "run.pkraw").readBytes()))
-    val imu = scaleRun(rec.runs[0])
+    val imu = scaleRun(scenarioRun(scenario))
     val bell = BellProfile()
     val calib = calibrate(imu, bell)
     val o = estimateOrientation(imu, calib)

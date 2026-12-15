@@ -1,7 +1,6 @@
 package org.powerkettle.analysis
 
 import java.io.File
-import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -23,14 +22,6 @@ class CalibrationOracleTest {
         val e = vec(expected)
         assertEquals(e.size, actual.size, "$what size")
         for (i in e.indices) Oracle.assertClose(e[i], actual[i], "$what[$i]")
-    }
-
-    /** `pipeline.pre_calibration_warning`. */
-    private fun preCalibrationWarning(calib: Calibration, fs: Double): List<String> {
-        val s = calib.still.first / fs
-        if (s <= 1.0) return emptyList()
-        return listOf(String.format(Locale.ROOT, "%.1f s of data before the calibration window " +
-            "(orientation integrated backwards from it)", s))
     }
 
     @Test
