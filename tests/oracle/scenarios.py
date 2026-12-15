@@ -111,6 +111,11 @@ HANDS = [Rest(3), Snatch(4, "R"), Rest(4), Snatch(4, "L"), Rest(4), Swing(3), Re
 PIPELINE = [Rest(3), Snatch(8, "L"), Rest(6), Swing(10), Rest(6), Snatch(8, "R"), Rest(3)]
 SWING_SNATCH = [Rest(3), Swing(12), Rest(5), Snatch(10, "R"), Rest(3)]
 CALIBRATION_LATE = [Rest(0.5), Swing(10), Rest(3), Swing(3), Rest(3)]  # still window after a set
+# test_live's sessions: LONG (10 minutes) and SHORT
+LIVE_BLOCK = [Snatch(10, "L"), Rest(25), Swing(15), Rest(25), Snatch(10, "R"), Hold(3), Rest(25)]
+LIVE_LONG = ([Rest(3)] + LIVE_BLOCK * 4
+             + [Swing(12, cadence_s=1.0), Rest(20), PartialRep(), Rest(10)])
+LIVE_SHORT = [Rest(3), Snatch(5, "L"), Rest(6), Swing(6), Rest(4)]
 
 
 def _yaw_session(cal: float, mid: float, end: float) -> list:
@@ -206,4 +211,13 @@ SCENARIOS: dict[str, Scenario] = {
     # the anchored segments (no static window follows the gap: its region runs to the end)
     "gap_before_calibration": Scenario(CALIBRATION_LATE, SimConfig(), _descent_gap(6, 160)),
     "gap_open_end": Scenario([Rest(3), Swing(12)], SimConfig(), _descent_gap(4, 160)),
+    # test_live's simulator sessions that no scenario above covers (gaps are cut by the Kotlin
+    # tests on the recorded run)
+    "live_long": Scenario(LIVE_LONG, SimConfig(), _identity),
+    "live_short": Scenario(LIVE_SHORT, SimConfig(), _identity),
+    "live_short_seed2": Scenario(LIVE_SHORT, SimConfig(seed=2), _identity),
+    "live_short_acc_bias": Scenario(LIVE_SHORT, SimConfig(acc_bias=(0.2, 0.3, 0.0)), _identity),
+    "live_swing15": Scenario([Rest(3), Swing(15), Rest(4)], SimConfig(), _identity),
+    "live_long_hold": Scenario([Rest(3), Snatch(3), Hold(60), Snatch(3), Rest(4)], SimConfig(),
+                               _identity),
 }
