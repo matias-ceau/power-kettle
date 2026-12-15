@@ -223,6 +223,8 @@ def write_scenario(out: Path, name: str) -> None:
     write_npy(d / "truth/quat_ws.npy", truth.quat_ws)
     write_npy(d / "truth/omega_w.npy", truth.omega_w)
     write_npy(d / "truth/acc.npy", truth.acc)  # COM acceleration, simulator world
+    write_npy(d / "truth/theta.npy", truth.theta)  # sagittal tilt of bell-up, simulator world
+    write_json(d / "truth/anchor_windows.json", [list(w) for w in truth.anchor_windows])
     write_json(d / "truth/forward_w.json", truth.forward_w)
     write_json(d / "truth/gyro_bias_s.json", truth.gyro_bias_s)
 

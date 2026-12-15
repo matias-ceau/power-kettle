@@ -39,12 +39,124 @@ fun hanning(n: Int): DoubleArray {
     return DoubleArray(n) { 0.5 - 0.5 * cos(2.0 * PI * it / (n - 1)) }
 }
 
+/** Direct DFTs up to this many (samples x bins) operations; beyond, the chirp-z transform. */
+private const val DIRECT_DFT_MAX_OPS = 1L shl 18
+
 /**
- * Sum of `|rfft(resid)[k]|^2` over the bins `k` whose frequency `k / (n / fs)` lies in
+ * The first and last bin `k` whose `np.fft.rfftfreq` frequency `k * (1 / (n * d))` lies in
+ * `[lo, hi]`, above 0 and below `fs / 2` (contiguous: the frequency grows with k); null if none.
+ */
+private fun bandBins(n: Int, fs: Double, lo: Double, hi: Double): IntArray? {
+    val d = 1.0 / fs
+    val inv = 1.0 / (n * d) // np.fft.rfftfreq: val = 1.0 / (n * d); freq = k * val
+    var k0 = -1
+    var k1 = -1
+    for (k in 0..n / 2) {
+        val f = k * inv
+        if (f >= lo && f <= hi && f > 0 && f < fs / 2) {
+            if (k0 < 0) k0 = k
+            k1 = k
+        }
+    }
+    return if (k0 < 0) null else intArrayOf(k0, k1)
+}
+
+/**
+ * Sum of `|rfft(resid)[k]|^2` over the bins `k` whose frequency `k * (1 / (n / fs))` lies in
  * `[lo, hi]`, above 0 and below `fs / 2` (the selection of `anchors.tremor_rms`). Only those bins
- * are computed, by a direct DFT. [resid] is the signal as given to `rfft` (already tapered).
+ * are computed: by a direct DFT for a short signal, else by the chirp-z transform (FFT-based, so a
+ * window as long as a whole session costs O(n log n), not O(n^2)). [resid] is the signal as given
+ * to `rfft` (already tapered).
  */
 fun bandPower(resid: DoubleArray, fs: Double, lo: Double, hi: Double): Double {
+    val n = resid.size
+    if (n == 0) return 0.0
+    val bins = bandBins(n, fs, lo, hi) ?: return 0.0
+    return if (n.toLong() * (bins[1] - bins[0] + 1) <= DIRECT_DFT_MAX_OPS) bandPowerDirect(resid, fs, lo, hi)
+    else bandPowerChirp(resid, fs, lo, hi)
+}
+
+/** [bandPower] by the chirp-z transform (Bluestein), whatever the length. */
+internal fun bandPowerChirp(resid: DoubleArray, fs: Double, lo: Double, hi: Double): Double {
+    val n = resid.size
+    if (n == 0) return 0.0
+    val bins = bandBins(n, fs, lo, hi) ?: return 0.0
+    val k0 = bins[0]
+    val b = bins[1] - k0 + 1
+    // X[k0 + k] = e^{-i pi k^2 / n} sum_j a[j] c[k - j] with a[j] = x[j] e^{-i pi (j^2 + 2 j k0) / n} and
+    // c[t] = e^{i pi t^2 / n}: a linear convolution, done circularly in m >= n + b - 1 points. The
+    // outer chirp has modulus 1, so |X|^2 = |convolution|^2. Exponents are reduced mod 2n (exact in
+    // Long) so the angles stay in [0, 2 pi).
+    var m = 1
+    while (m < n + b - 1) m = m shl 1
+    val twoN = 2L * n
+    val ar = DoubleArray(m)
+    val ai = DoubleArray(m)
+    for (j in 0 until n) {
+        val ang = PI * ((j.toLong() * j + 2L * j * k0) % twoN) / n
+        ar[j] = resid[j] * cos(ang)
+        ai[j] = -resid[j] * sin(ang)
+    }
+    val cr = DoubleArray(m)
+    val ci = DoubleArray(m)
+    for (t in -(n - 1) until b) {
+        val ang = PI * ((t.toLong() * t) % twoN) / n
+        val idx = if (t >= 0) t else m + t
+        cr[idx] = cos(ang)
+        ci[idx] = sin(ang)
+    }
+    val cosT = DoubleArray(m / 2) { cos(2.0 * PI * it / m) }
+    val sinT = DoubleArray(m / 2) { sin(2.0 * PI * it / m) }
+    fft(ar, ai, cosT, sinT, false)
+    fft(cr, ci, cosT, sinT, false)
+    for (k in 0 until m) {
+        val re = ar[k] * cr[k] - ai[k] * ci[k]
+        ai[k] = ar[k] * ci[k] + ai[k] * cr[k]
+        ar[k] = re
+    }
+    fft(ar, ai, cosT, sinT, true)
+    var total = 0.0
+    for (k in 0 until b) total += ar[k] * ar[k] + ai[k] * ai[k]
+    return total / (m.toDouble() * m) // the inverse FFT is unscaled
+}
+
+/** In-place radix-2 complex FFT of a power-of-two length (`e^{-2 pi i jk/m}`; [inverse]: `e^{+...}`, unscaled). */
+private fun fft(re: DoubleArray, im: DoubleArray, cosT: DoubleArray, sinT: DoubleArray, inverse: Boolean) {
+    val m = re.size
+    var j = 0
+    for (i in 1 until m) { // bit-reversal permutation
+        var bit = m shr 1
+        while (j and bit != 0) { j = j xor bit; bit = bit shr 1 }
+        j = j xor bit
+        if (i < j) {
+            var t = re[i]; re[i] = re[j]; re[j] = t
+            t = im[i]; im[i] = im[j]; im[j] = t
+        }
+    }
+    var len = 2
+    while (len <= m) {
+        val half = len shr 1
+        val step = m / len
+        for (s in 0 until m step len) {
+            for (k in 0 until half) {
+                val wr = cosT[k * step]
+                val wi = if (inverse) sinT[k * step] else -sinT[k * step]
+                val p = s + k
+                val q = p + half
+                val xr = re[q] * wr - im[q] * wi
+                val xi = re[q] * wi + im[q] * wr
+                re[q] = re[p] - xr
+                im[q] = im[p] - xi
+                re[p] += xr
+                im[p] += xi
+            }
+        }
+        len = len shl 1
+    }
+}
+
+/** [bandPower] by a direct DFT of the selected bins (O(n x bins)). */
+internal fun bandPowerDirect(resid: DoubleArray, fs: Double, lo: Double, hi: Double): Double {
     val n = resid.size
     if (n == 0) return 0.0
     val d = 1.0 / fs

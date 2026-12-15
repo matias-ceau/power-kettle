@@ -11,8 +11,8 @@ from typing import Callable, NamedTuple
 import numpy as np
 
 from powerkettle.rawlog import Run
-from powerkettle.simulate import (Hold, PartialRep, Rest, SimConfig, Snatch, Swing, TableLift,
-                                  Truth, crop)
+from powerkettle.simulate import (Hold, LieOnSide, PartialRep, Rest, SimConfig, Snatch, Swing,
+                                  TableLift, Truth, crop)
 
 Post = Callable[[Run, Truth], tuple[Run, Truth]]
 
@@ -94,6 +94,7 @@ def _demo_markers(run: Run, truth: Truth) -> list[tuple[int, str]]:
 
 
 SNATCH_LR = [Rest(3), Snatch(8, "L"), Rest(6), Snatch(8, "R"), Hold(3), Rest(4)]
+TREMOR_HOLD = [Rest(3), Snatch(2, "R"), Hold(5), Rest(4)]
 
 SCENARIOS: dict[str, Scenario] = {
     "swings": Scenario([Rest(3), Swing(10), Rest(4)], SimConfig(), _identity),
@@ -115,4 +116,20 @@ SCENARIOS: dict[str, Scenario] = {
                             SimConfig(clock_error=-0.01, acc_scale=1.03, mount_angle_deg=120,
                                       seed=5), _identity),
     "no_still": Scenario(SNATCH_LR, SimConfig(), _crop_mid_first_left_set),
+    # test_anchors' simulator sessions (anchor matching against truth/anchor_windows.json)
+    "anchors_main": Scenario([Rest(3), Snatch(10, "L"), Rest(8), Swing(15), Rest(8),
+                              Snatch(10, "R"), Rest(3)], SimConfig(), _identity),
+    "hold_after_snatch": Scenario([Rest(3), Snatch(5, "R"), Hold(5), Rest(4)], SimConfig(),
+                                  _identity),
+    "lie_on_side": Scenario([Rest(3), Swing(5), LieOnSide(10), Snatch(5, "R"), Rest(3)],
+                            SimConfig(), _identity),
+    "tremor_free_hold": Scenario([Rest(3), Snatch(3, "R"), Hold(3), Rest(3)],
+                                 SimConfig(tremor_amp=0.0), _identity),
+    "parked_yaw": Scenario([Rest(3), Snatch(6, "L"), Rest(5, yaw_deg=120.0), Swing(8), Rest(3)],
+                           SimConfig(), _identity),
+    # test_tremor_rms_floor_rest_vs_hold: the same session with the box mounted four ways
+    "tremor_mount_m30": Scenario(TREMOR_HOLD, SimConfig(mount_angle_deg=-30.0), _identity),
+    "tremor_mount_0": Scenario(TREMOR_HOLD, SimConfig(mount_angle_deg=0.0), _identity),
+    "tremor_mount_30": Scenario(TREMOR_HOLD, SimConfig(mount_angle_deg=30.0), _identity),
+    "tremor_mount_90": Scenario(TREMOR_HOLD, SimConfig(mount_angle_deg=90.0), _identity),
 }

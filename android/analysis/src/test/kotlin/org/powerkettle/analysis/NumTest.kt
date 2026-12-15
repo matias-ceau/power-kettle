@@ -75,6 +75,31 @@ class NumTest {
     }
 
     @Test
+    fun bandPowerChirpMatchesNumpyAndTheDirectDft() {
+        // the chirp-z path (used for long windows) on the numpy cases above
+        val y0 = DoubleArray(1000) { i ->
+            val k = i.toDouble()
+            sin(2 * PI * 50 * k / 400.0) + 0.5 * sin(2 * PI * 47.3 * k / 400.0) + 0.3 * sin(0.001 * k * k)
+        }
+        val p0 = bandPowerChirp(y0, 400.0, 40.0, 60.0)
+        assertTrue(abs(p0 - 304741.7073496498) <= 1e-9 * 304741.7073496498, "got $p0")
+        for (c in listOf(doubleArrayOf(737.0, 402.0, 4.0, 12.0, 23102.208630980578),
+            doubleArrayOf(2450.0, 400.0, 8.0, 12.0, 44311.589435265545))) {
+            val n = c[0].toInt()
+            val y = DoubleArray(n) { sin(0.37 * it) + kotlin.math.cos(0.011 * Math.pow(it.toDouble(), 1.5)) }
+            val p = bandPowerChirp(y, c[1], c[2], c[3])
+            assertTrue(abs(p - c[4]) <= 1e-9 * c[4], "n=$n: expected ${c[4]}, got $p")
+        }
+        // a long window (bandPower takes the chirp path) against the direct DFT
+        val n = 30011
+        val y = DoubleArray(n) { 0.02 * sin(2 * PI * 7.3 * it / 400.0) + 0.001 * sin(0.0007 * it.toDouble() * it) }
+        val direct = bandPowerDirect(y, 400.0, 4.0, 12.0)
+        val p = bandPower(y, 400.0, 4.0, 12.0)
+        assertTrue(abs(p - direct) <= 1e-9 * direct, "direct $direct, chirp $p")
+        assertEquals(0.0, bandPowerChirp(DoubleArray(16) { 1.0 }, 400.0, 0.0, 200.0), 1e-12)
+    }
+
+    @Test
     fun bandPowerExcludesDcAndNyquist() {
         // all power at DC and at Nyquist (alternating): neither bin is part of any band.
         val dc = DoubleArray(16) { 1.0 }
