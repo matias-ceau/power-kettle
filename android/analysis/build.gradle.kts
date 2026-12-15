@@ -41,7 +41,19 @@ val generateOracle by tasks.registering(Exec::class) {
 }
 
 tasks.test {
-    useJUnitPlatform()
+    useJUnitPlatform { excludeTags("slow") }
     dependsOn(generateOracle)
     systemProperty("oracle.dir", oracleDir.get().asFile.absolutePath)
+}
+
+// The 30-minute timing test (tagged `slow`, excluded from `test`): ./gradlew :analysis:slowTest
+val slowTest by tasks.registering(Test::class) {
+    group = "verification"
+    description = "Runs the tests tagged slow (30-minute JVM timings)."
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform { includeTags("slow") }
+    dependsOn(generateOracle)
+    systemProperty("oracle.dir", oracleDir.get().asFile.absolutePath)
+    testLogging { showStandardStreams = true }
 }
