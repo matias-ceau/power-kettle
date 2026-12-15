@@ -1,0 +1,297 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 1010" width="1180" height="1010" role="img" aria-labelledby="t d" font-family="Helvetica, Arial, sans-serif">
+<title id="t">Power Kettle box layout</title>
+<desc id="d">To-scale top view of the 50 by 50 by 15 mm box: battery with the TP4056 riding on it across the top half, toggle switch through the right wall, ESP32-C3 at the bottom left with its USB-C at the left wall, raised on spacers over the BMI160 which is glued to the steel floor, and a 7 by 7 hole perfboard power board at the bottom right carrying the diodes, transistor and resistors. A side view shows the heights. A hole map of the power board shows each part, the solder bridges and the one insulated jumper.</desc>
+<style>
+  .bg { fill: #fbfaf6; stroke: #333; stroke-width: 1; }
+  .wall { fill: #d9d4c7; stroke: #222; stroke-width: 1.5; }
+  .inside { fill: #f4f2ec; stroke: none; }
+  .floor { fill: #e9edf3; stroke: #222; stroke-width: 1.5; }
+  .top { fill: #e6f2e6; stroke: #222; stroke-width: 1.5; fill-opacity: 0.85; }
+  .bmi { fill: #e7dcf3; stroke: #4b2a7a; stroke-width: 1.5; }
+  .bat { fill: #fff1c2; stroke: #8a5a00; stroke-width: 1.5; }
+  .pb { fill: #dce8f7; stroke: #1f5fbf; stroke-width: 1.5; }
+  .sp { fill: #cfcfcf; stroke: #555; stroke-width: 1; }
+  .ant { fill: none; stroke: #a1261c; stroke-width: 1.5; stroke-dasharray: 4 3; }
+  .ttl { font-size: 17px; font-weight: bold; fill: #111; }
+  .lbl { font-size: 13px; fill: #111; }
+  .b { font-weight: bold; }
+  .sub { font-size: 12px; fill: #333; }
+  .note { font-size: 13px; fill: #111; }
+  .hole { fill: #fff; stroke: #b08a3a; stroke-width: 1.5; }
+  .copper { fill: #e8c27a; stroke: none; }
+</style>
+<rect class="bg" x="0.5" y="0.5" width="1179" height="1009" rx="6"/>
+<text class="ttl" x="40" y="40">1. Top view, to scale (lid off). Grid = 5 mm.</text>
+<text class="sub" x="40" y="58">Print at 100 %: the box outline is then 50 mm wide; measure it to check.</text>
+<rect class="wall" x="40" y="70" width="400.0" height="400.0" rx="24.0"/>
+<rect class="inside" x="52.0" y="82.0" width="376.0" height="376.0" rx="16.0"/>
+<line x1="92.0" y1="82.0" x2="92.0" y2="458.0" stroke="#ddd" stroke-width="0.7"/>
+<line x1="52.0" y1="122.0" x2="428.0" y2="122.0" stroke="#ddd" stroke-width="0.7"/>
+<line x1="132.0" y1="82.0" x2="132.0" y2="458.0" stroke="#ddd" stroke-width="0.7"/>
+<line x1="52.0" y1="162.0" x2="428.0" y2="162.0" stroke="#ddd" stroke-width="0.7"/>
+<line x1="172.0" y1="82.0" x2="172.0" y2="458.0" stroke="#ddd" stroke-width="0.7"/>
+<line x1="52.0" y1="202.0" x2="428.0" y2="202.0" stroke="#ddd" stroke-width="0.7"/>
+<line x1="212.0" y1="82.0" x2="212.0" y2="458.0" stroke="#ddd" stroke-width="0.7"/>
+<line x1="52.0" y1="242.0" x2="428.0" y2="242.0" stroke="#ddd" stroke-width="0.7"/>
+<line x1="252.0" y1="82.0" x2="252.0" y2="458.0" stroke="#ddd" stroke-width="0.7"/>
+<line x1="52.0" y1="282.0" x2="428.0" y2="282.0" stroke="#ddd" stroke-width="0.7"/>
+<line x1="292.0" y1="82.0" x2="292.0" y2="458.0" stroke="#ddd" stroke-width="0.7"/>
+<line x1="52.0" y1="322.0" x2="428.0" y2="322.0" stroke="#ddd" stroke-width="0.7"/>
+<line x1="332.0" y1="82.0" x2="332.0" y2="458.0" stroke="#ddd" stroke-width="0.7"/>
+<line x1="52.0" y1="362.0" x2="428.0" y2="362.0" stroke="#ddd" stroke-width="0.7"/>
+<line x1="372.0" y1="82.0" x2="372.0" y2="458.0" stroke="#ddd" stroke-width="0.7"/>
+<line x1="52.0" y1="402.0" x2="428.0" y2="402.0" stroke="#ddd" stroke-width="0.7"/>
+<line x1="412.0" y1="82.0" x2="412.0" y2="458.0" stroke="#ddd" stroke-width="0.7"/>
+<line x1="52.0" y1="442.0" x2="428.0" y2="442.0" stroke="#ddd" stroke-width="0.7"/>
+<rect class="bat" x="60.0" y="90.0" width="280.0" height="200.0" rx="2"/>
+<text class="sub" x="292.0" y="259.6" text-anchor="middle">LiPo 602535</text>
+<text class="sub" x="292.0" y="275.6" text-anchor="middle">(floor, 6 mm)</text>
+<rect class="bmi" x="84.0" y="326.0" width="128.0" height="104.0" rx="2"/>
+<rect class="sp" x="56.0" y="314.0" width="24.0" height="128.0" rx="2"/>
+<rect class="sp" x="216.0" y="314.0" width="16.0" height="128.0" rx="2"/>
+<rect class="pb" x="280.0" y="310.0" width="144.0" height="144.0" rx="2"/>
+<rect class="top" x="92.0" y="98.0" width="224.0" height="136.0" rx="2"/>
+<text class="lbl b" x="204.0" y="154.0" text-anchor="middle">TP4056</text>
+<text class="sub" x="204.0" y="173.2" text-anchor="middle">glued on top of the battery</text>
+<text class="sub" x="204.0" y="190.8" text-anchor="middle">IN+ end  ◄        ► B / OUT end</text>
+<rect x="61.6" y="142.0" width="28.8" height="48.0" fill="#555"/>
+<text class="sub" x="76.0" y="224.4" text-anchor="middle">USB</text>
+<text class="sub" x="76.0" y="237.2" text-anchor="middle">taped</text>
+<rect class="top" x="148.0" y="238.0" width="96.0" height="48.0" rx="2"/>
+<text class="sub" x="196.0" y="267.6" text-anchor="middle">LED gauge</text>
+<rect class="floor" x="348.0" y="126.8" width="80.0" height="102.4" rx="2"/>
+<text class="sub" x="388.0" y="171.6" text-anchor="middle">toggle</text>
+<text class="sub" x="388.0" y="185.2" text-anchor="middle">switch</text>
+<rect x="428.0" y="163.6" width="26.0" height="28.8" fill="#888" stroke="#222"/>
+<text class="sub" x="456.0" y="157.2" text-anchor="start">lever</text>
+<rect class="top" x="52.0" y="306.0" width="180.0" height="144.0" rx="2"/>
+<rect x="45.6" y="350.0" width="60.0" height="56.0" fill="#555" rx="3"/>
+<text class="lbl b" x="156.0" y="344.4" text-anchor="middle">ESP32-C3</text>
+<text class="sub" x="156.0" y="362.0" text-anchor="middle">on 2 spacers,</text>
+<text class="sub" x="156.0" y="376.4" text-anchor="middle">BMI160 glued</text>
+<text class="sub" x="156.0" y="390.8" text-anchor="middle">to the floor</text>
+<text class="sub" x="156.0" y="405.2" text-anchor="middle">underneath</text>
+<rect class="ant" x="192.0" y="310.0" width="76.0" height="136.0"/>
+<text class="sub" x="229.6" y="459.6" text-anchor="middle"></text>
+<text class="lbl b" x="352.0" y="378.0" text-anchor="middle">power</text>
+<text class="lbl b" x="352.0" y="394.0" text-anchor="middle">board</text>
+<text class="sub" x="352.0" y="410.0" text-anchor="middle">(map 3)</text>
+<text class="sub" x="42" y="488.0">◄ USB-C cutout in the left wall</text>
+<rect class="bat" x="40" y="503.0" width="18" height="13" rx="2"/>
+<text class="sub" x="66" y="514.0">on the floor (steel plate)</text>
+<rect class="bmi" x="40" y="523.0" width="18" height="13" rx="2"/>
+<text class="sub" x="66" y="534.0">BMI160, epoxied flat to the plate</text>
+<rect class="top" x="40" y="543.0" width="18" height="13" rx="2"/>
+<text class="sub" x="66" y="554.0">upper layer, LEDs show through the lid</text>
+<rect class="pb" x="40" y="563.0" width="18" height="13" rx="2"/>
+<text class="sub" x="66" y="574.0">perfboard power board</text>
+<rect class="sp" x="40" y="583.0" width="18" height="13" rx="2"/>
+<text class="sub" x="66" y="594.0">spacer (3 perfboard offcuts glued)</text>
+<rect class="ant" x="40" y="603.0" width="18" height="13"/>
+<text class="sub" x="66" y="614.0">C3 antenna end: keep metal and tall parts out</text>
+<text class="ttl" x="540" y="40">2. Heights (side view, 1.5 × the scale of the top view)</text>
+<rect class="wall" x="522.0" y="270.0" width="600.0" height="12.0"/>
+<rect class="wall" x="522.0" y="114.0" width="18.0" height="156.0"/>
+<rect class="wall" x="1104.0" y="114.0" width="18.0" height="156.0"/>
+<line x1="522.0" y1="114.0" x2="1122.0" y2="114.0" stroke="#1f5fbf" stroke-width="2" stroke-dasharray="6 4"/>
+<text class="sub" x="1100.0" y="108.0" text-anchor="end">clear lid (13 mm inside)</text>
+<rect class="floor" x="540.0" y="258.0" width="564.0" height="12.0" rx="1.5"/>
+<text class="sub" x="542" y="296.0">steel plate + magnets in the floor</text>
+<rect class="sp" x="546.0" y="204.0" width="36.0" height="54.0" rx="1.5"/>
+<rect class="sp" x="786.0" y="204.0" width="24.0" height="54.0" rx="1.5"/>
+<rect class="bmi" x="588.0" y="234.0" width="192.0" height="24.0" rx="1.5"/>
+<text class="sub" x="684.0" y="250.0" text-anchor="middle">BMI160</text>
+<rect class="top" x="540.0" y="192.0" width="270.0" height="12.0" rx="1.5"/>
+<rect class="floor" x="530.4" y="153.6" width="90.0" height="38.4" rx="1.5"/>
+<text class="sub" x="575.4" y="176.8" text-anchor="middle">USB-C</text>
+<rect class="floor" x="648.0" y="176.4" width="48.0" height="15.6" rx="1.5"/>
+<text class="sub" x="708.0" y="166.8" text-anchor="start">ESP32-C3 (top ≈ 9.7 mm)</text>
+<rect class="pb" x="882.0" y="238.8" width="216.0" height="19.2" rx="1.5"/>
+<rect class="floor" x="912.0" y="205.2" width="30.0" height="33.6" rx="1.5"/>
+<rect class="floor" x="954.0" y="205.2" width="30.0" height="33.6" rx="1.5"/>
+<rect class="floor" x="996.0" y="205.2" width="30.0" height="33.6" rx="1.5"/>
+<rect class="floor" x="1026.0" y="135.6" width="31.2" height="103.2" rx="1.5"/>
+<rect class="floor" x="1062.0" y="135.6" width="31.2" height="103.2" rx="1.5"/>
+<text class="sub" x="990.0" y="190.8" text-anchor="middle">power board</text>
+<text class="sub" x="1020.0" y="156.0" text-anchor="end">standing ≈ 11 mm</text>
+<text class="sub" x="1128.0" y="274.0">0 mm</text>
+<text class="sub" x="1128.0" y="214.0">5 mm</text>
+<text class="sub" x="1128.0" y="154.0">10 mm</text>
+<text class="sub" x="1128.0" y="118.0">13 mm</text>
+<text class="note" x="540" y="316.0">The top half is the same idea: battery 6 mm on the plate, TP4056</text>
+<text class="note" x="540" y="334.0">on double-sided tape on top of it (≈ 11.8 mm with its USB socket),</text>
+<text class="note" x="540" y="352.0">switch body through the right wall, centred about 8.5 mm up.</text>
+<text class="ttl" x="540" y="430">3. Power board: 7 × 7 holes, component side, row 0 toward the battery</text>
+<rect class="pb" x="559.6" y="509.6" width="244.8" height="244.8" rx="4"/>
+<text class="sub" x="580.0" y="504.5" text-anchor="middle">0</text>
+<text class="sub" x="614.0" y="504.5" text-anchor="middle">1</text>
+<text class="sub" x="648.0" y="504.5" text-anchor="middle">2</text>
+<text class="sub" x="682.0" y="504.5" text-anchor="middle">3</text>
+<text class="sub" x="716.0" y="504.5" text-anchor="middle">4</text>
+<text class="sub" x="750.0" y="504.5" text-anchor="middle">5</text>
+<text class="sub" x="784.0" y="504.5" text-anchor="middle">6</text>
+<text class="sub" x="552.8" y="534.0" text-anchor="end">0</text>
+<text class="sub" x="552.8" y="568.0" text-anchor="end">1</text>
+<text class="sub" x="552.8" y="602.0" text-anchor="end">2</text>
+<text class="sub" x="552.8" y="636.0" text-anchor="end">3</text>
+<text class="sub" x="552.8" y="670.0" text-anchor="end">4</text>
+<text class="sub" x="552.8" y="704.0" text-anchor="end">5</text>
+<text class="sub" x="552.8" y="738.0" text-anchor="end">6</text>
+<line x1="580.0" y1="530.0" x2="580.0" y2="564.0" stroke="#b08a3a" stroke-width="9" stroke-linecap="round"/>
+<line x1="580.0" y1="564.0" x2="580.0" y2="598.0" stroke="#b08a3a" stroke-width="9" stroke-linecap="round"/>
+<line x1="580.0" y1="598.0" x2="580.0" y2="632.0" stroke="#b08a3a" stroke-width="9" stroke-linecap="round"/>
+<line x1="614.0" y1="564.0" x2="614.0" y2="598.0" stroke="#b08a3a" stroke-width="9" stroke-linecap="round"/>
+<line x1="614.0" y1="598.0" x2="614.0" y2="632.0" stroke="#b08a3a" stroke-width="9" stroke-linecap="round"/>
+<line x1="648.0" y1="530.0" x2="648.0" y2="564.0" stroke="#b08a3a" stroke-width="9" stroke-linecap="round"/>
+<line x1="682.0" y1="530.0" x2="682.0" y2="564.0" stroke="#b08a3a" stroke-width="9" stroke-linecap="round"/>
+<line x1="682.0" y1="564.0" x2="682.0" y2="598.0" stroke="#b08a3a" stroke-width="9" stroke-linecap="round"/>
+<line x1="682.0" y1="598.0" x2="682.0" y2="632.0" stroke="#b08a3a" stroke-width="9" stroke-linecap="round"/>
+<line x1="784.0" y1="564.0" x2="784.0" y2="598.0" stroke="#b08a3a" stroke-width="9" stroke-linecap="round"/>
+<line x1="784.0" y1="598.0" x2="784.0" y2="632.0" stroke="#b08a3a" stroke-width="9" stroke-linecap="round"/>
+<line x1="784.0" y1="632.0" x2="784.0" y2="666.0" stroke="#b08a3a" stroke-width="9" stroke-linecap="round"/>
+<line x1="682.0" y1="666.0" x2="716.0" y2="666.0" stroke="#b08a3a" stroke-width="9" stroke-linecap="round"/>
+<line x1="716.0" y1="666.0" x2="716.0" y2="700.0" stroke="#b08a3a" stroke-width="9" stroke-linecap="round"/>
+<line x1="580.0" y1="700.0" x2="614.0" y2="700.0" stroke="#b08a3a" stroke-width="9" stroke-linecap="round"/>
+<line x1="614.0" y1="700.0" x2="614.0" y2="734.0" stroke="#b08a3a" stroke-width="9" stroke-linecap="round"/>
+<line x1="750.0" y1="666.0" x2="750.0" y2="700.0" stroke="#b08a3a" stroke-width="9" stroke-linecap="round"/>
+<line x1="716.0" y1="734.0" x2="750.0" y2="734.0" stroke="#b08a3a" stroke-width="9" stroke-linecap="round"/>
+<line x1="750.0" y1="734.0" x2="784.0" y2="734.0" stroke="#b08a3a" stroke-width="9" stroke-linecap="round"/>
+<circle class="hole" cx="580.0" cy="530.0" r="6"/>
+<circle class="hole" cx="580.0" cy="564.0" r="6"/>
+<circle class="hole" cx="580.0" cy="598.0" r="6"/>
+<circle class="hole" cx="580.0" cy="632.0" r="6"/>
+<circle class="hole" cx="580.0" cy="666.0" r="6"/>
+<circle class="hole" cx="580.0" cy="700.0" r="6"/>
+<circle class="hole" cx="580.0" cy="734.0" r="6"/>
+<circle class="hole" cx="614.0" cy="530.0" r="6"/>
+<circle class="hole" cx="614.0" cy="564.0" r="6"/>
+<circle class="hole" cx="614.0" cy="598.0" r="6"/>
+<circle class="hole" cx="614.0" cy="632.0" r="6"/>
+<circle class="hole" cx="614.0" cy="666.0" r="6"/>
+<circle class="hole" cx="614.0" cy="700.0" r="6"/>
+<circle class="hole" cx="614.0" cy="734.0" r="6"/>
+<circle class="hole" cx="648.0" cy="530.0" r="6"/>
+<circle class="hole" cx="648.0" cy="564.0" r="6"/>
+<circle class="hole" cx="648.0" cy="598.0" r="6"/>
+<circle class="hole" cx="648.0" cy="632.0" r="6"/>
+<circle class="hole" cx="648.0" cy="666.0" r="6"/>
+<circle class="hole" cx="648.0" cy="700.0" r="6"/>
+<circle class="hole" cx="648.0" cy="734.0" r="6"/>
+<circle class="hole" cx="682.0" cy="530.0" r="6"/>
+<circle class="hole" cx="682.0" cy="564.0" r="6"/>
+<circle class="hole" cx="682.0" cy="598.0" r="6"/>
+<circle class="hole" cx="682.0" cy="632.0" r="6"/>
+<circle class="hole" cx="682.0" cy="666.0" r="6"/>
+<circle class="hole" cx="682.0" cy="700.0" r="6"/>
+<circle class="hole" cx="682.0" cy="734.0" r="6"/>
+<circle class="hole" cx="716.0" cy="530.0" r="6"/>
+<circle class="hole" cx="716.0" cy="564.0" r="6"/>
+<circle class="hole" cx="716.0" cy="598.0" r="6"/>
+<circle class="hole" cx="716.0" cy="632.0" r="6"/>
+<circle class="hole" cx="716.0" cy="666.0" r="6"/>
+<circle class="hole" cx="716.0" cy="700.0" r="6"/>
+<circle class="hole" cx="716.0" cy="734.0" r="6"/>
+<circle class="hole" cx="750.0" cy="530.0" r="6"/>
+<circle class="hole" cx="750.0" cy="564.0" r="6"/>
+<circle class="hole" cx="750.0" cy="598.0" r="6"/>
+<circle class="hole" cx="750.0" cy="632.0" r="6"/>
+<circle class="hole" cx="750.0" cy="666.0" r="6"/>
+<circle class="hole" cx="750.0" cy="700.0" r="6"/>
+<circle class="hole" cx="750.0" cy="734.0" r="6"/>
+<circle class="hole" cx="784.0" cy="530.0" r="6"/>
+<circle class="hole" cx="784.0" cy="564.0" r="6"/>
+<circle class="hole" cx="784.0" cy="598.0" r="6"/>
+<circle class="hole" cx="784.0" cy="632.0" r="6"/>
+<circle class="hole" cx="784.0" cy="666.0" r="6"/>
+<circle class="hole" cx="784.0" cy="700.0" r="6"/>
+<circle class="hole" cx="784.0" cy="734.0" r="6"/>
+<path d="M580.0,564.0 C620.0,634.0 724.0,740.0 784.0,700.0" fill="none" stroke="#222" stroke-width="2.5" stroke-dasharray="7 4"/>
+<line x1="682.0" y1="564.0" x2="784.0" y2="564.0" stroke="#777" stroke-width="2"/>
+<rect x="700.7" y="556.0" width="64.6" height="16" rx="7" fill="#d7b48a" stroke="#222"/>
+<text class="sub" x="733.0" y="568.0" text-anchor="middle">22 Ω</text>
+<line x1="682.0" y1="598.0" x2="784.0" y2="598.0" stroke="#777" stroke-width="2"/>
+<rect x="700.7" y="590.0" width="64.6" height="16" rx="7" fill="#d7b48a" stroke="#222"/>
+<text class="sub" x="733.0" y="602.0" text-anchor="middle">22 Ω</text>
+<line x1="682.0" y1="632.0" x2="784.0" y2="632.0" stroke="#777" stroke-width="2"/>
+<rect x="700.7" y="624.0" width="64.6" height="16" rx="7" fill="#d7b48a" stroke="#222"/>
+<text class="sub" x="733.0" y="636.0" text-anchor="middle">22 Ω</text>
+<path d="M704.0,672.0 L796.0,672.0 L796.0,664.0 A46.0,14 0 0 0 704.0,664.0 Z" fill="#333" stroke="#111"/>
+<text class="sub" x="716.0" y="667.0" text-anchor="middle" style="fill:#fff;font-weight:bold">E</text>
+<text class="sub" x="750.0" y="667.0" text-anchor="middle" style="fill:#fff;font-weight:bold">B</text>
+<text class="sub" x="784.0" y="667.0" text-anchor="middle" style="fill:#fff;font-weight:bold">C</text>
+<line x1="614.0" y1="700.0" x2="716.0" y2="700.0" stroke="#777" stroke-width="2"/>
+<rect x="632.7" y="692.0" width="64.6" height="16" rx="7" fill="#333" stroke="#222"/>
+<rect x="690.3" y="692.0" width="5" height="16" fill="#ddd"/>
+<text class="sub" x="661.0" y="704.0" text-anchor="middle" fill="#fff" style="fill:#fff">D1</text>
+<line x1="614.0" y1="734.0" x2="716.0" y2="734.0" stroke="#777" stroke-width="2"/>
+<rect x="632.7" y="726.0" width="64.6" height="16" rx="7" fill="#333" stroke="#222"/>
+<rect x="690.3" y="726.0" width="5" height="16" fill="#ddd"/>
+<text class="sub" x="661.0" y="738.0" text-anchor="middle" fill="#fff" style="fill:#fff">D2</text>
+<line x1="750.0" y1="700.0" x2="750.0" y2="734.0" stroke="#777" stroke-width="2.5"/>
+<circle cx="750.0" cy="700.0" r="10" fill="#d7b48a" stroke="#222"/>
+<circle cx="750.0" cy="734.0" r="4" fill="#777"/>
+<line x1="784.0" y1="734.0" x2="784.0" y2="700.0" stroke="#777" stroke-width="2.5"/>
+<circle cx="784.0" cy="734.0" r="10" fill="#d7b48a" stroke="#222"/>
+<circle cx="784.0" cy="700.0" r="4" fill="#777"/>
+<line x1="648.0" y1="564.0" x2="614.0" y2="564.0" stroke="#777" stroke-width="2.5"/>
+<circle cx="648.0" cy="564.0" r="10" fill="#d7b48a" stroke="#222"/>
+<circle cx="614.0" cy="564.0" r="4" fill="#777"/>
+<line x1="614.0" y1="598.0" x2="580.0" y2="598.0" stroke="#777" stroke-width="2.5"/>
+<circle cx="614.0" cy="598.0" r="10" fill="#d7b48a" stroke="#222"/>
+<circle cx="580.0" cy="598.0" r="4" fill="#777"/>
+<text class="sub" x="631.0" y="550.0" text-anchor="middle">100k</text>
+<text class="sub" x="648.0" y="602.0" text-anchor="middle">100k</text>
+<text class="sub" x="734.0" y="721.0" text-anchor="end">220</text>
+<text class="sub" x="800.0" y="738.0">2.2k</text>
+<circle cx="580.0" cy="530.0" r="7" fill="#222" stroke="#111"/>
+<circle cx="648.0" cy="530.0" r="7" fill="#b3261e" stroke="#111"/>
+<circle cx="682.0" cy="530.0" r="7" fill="#7b3fa0" stroke="#111"/>
+<circle cx="580.0" cy="632.0" r="7" fill="#222" stroke="#111"/>
+<circle cx="614.0" cy="632.0" r="7" fill="#1f5fbf" stroke="#111"/>
+<circle cx="682.0" cy="666.0" r="7" fill="#d9480f" stroke="#111"/>
+<circle cx="580.0" cy="700.0" r="7" fill="#b3261e" stroke="#111"/>
+<line x1="580.0" y1="523.0" x2="580.0" y2="489.8" stroke="#222" stroke-width="2.5"/>
+<text class="sub b" x="580.0" y="485.8" text-anchor="middle" style="fill:#222">to OUT−</text>
+<line x1="648.0" y1="523.0" x2="648.0" y2="489.8" stroke="#b3261e" stroke-width="2.5"/>
+<text class="sub b" x="648.0" y="485.8" text-anchor="middle" style="fill:#b3261e">to OUT+</text>
+<line x1="682.0" y1="523.0" x2="682.0" y2="475.8" stroke="#7b3fa0" stroke-width="2.5"/>
+<text class="sub b" x="682.0" y="471.8" text-anchor="middle" style="fill:#7b3fa0">to IN+</text>
+<path d="M573.0,632.0 L541.5,632.0" fill="none" stroke="#222" stroke-width="2.5"/>
+<text class="sub b" x="537.5" y="636.0" text-anchor="end" style="fill:#222">to C3 GND</text>
+<path d="M607.0,632.0 L541.5,615.0" fill="none" stroke="#1f5fbf" stroke-width="2.5"/>
+<text class="sub b" x="537.5" y="619.0" text-anchor="end" style="fill:#1f5fbf">to C3 GPIO4</text>
+<path d="M675.0,666.0 L541.5,666.0" fill="none" stroke="#d9480f" stroke-width="2.5"/>
+<text class="sub b" x="537.5" y="670.0" text-anchor="end" style="fill:#d9480f">to C3 5V</text>
+<path d="M573.0,700.0 L541.5,700.0" fill="none" stroke="#b3261e" stroke-width="2.5"/>
+<text class="sub b" x="537.5" y="704.0" text-anchor="end" style="fill:#b3261e">from switch</text>
+<g transform="translate(834.0,526)"><line x1="0" y1="-4" x2="22" y2="-4" stroke="#b08a3a" stroke-width="9" stroke-linecap="round"/></g>
+<text class="sub" x="868.0" y="526">solder bridge (copper side)</text>
+<g transform="translate(834.0,552)"><line x1="0" y1="-4" x2="22" y2="-4" stroke="#222" stroke-width="2.5" stroke-dasharray="7 4"/></g>
+<text class="sub" x="868.0" y="552">insulated jumper, copper side (GND)</text>
+<g transform="translate(834.0,578)"><rect x="2" y="-12" width="20" height="14" rx="6" fill="#d7b48a" stroke="#222"/></g>
+<text class="sub" x="868.0" y="578">resistor lying flat</text>
+<g transform="translate(834.0,604)"><rect x="2" y="-12" width="20" height="14" rx="6" fill="#333"/><rect x="16" y="-12" width="4" height="14" fill="#ddd"/></g>
+<text class="sub" x="868.0" y="604">diode, stripe on the right</text>
+<g transform="translate(834.0,630)"><circle cx="10" cy="-5" r="8" fill="#d7b48a" stroke="#222"/><circle cx="24" cy="-5" r="3" fill="#777"/></g>
+<text class="sub" x="868.0" y="630">resistor standing (body / bent lead)</text>
+<g transform="translate(834.0,656)"><circle cx="11" cy="-5" r="6" fill="#d9480f" stroke="#111"/></g>
+<text class="sub" x="868.0" y="656">wire pad</text>
+<text class="note" x="834.0" y="692">S8550: flat face toward row 6.</text>
+<text class="note" x="834.0" y="710">Check before power:</text>
+<text class="note" x="834.0" y="728">• (4,5) D1 stripe and (4,6) D2 stripe</text>
+<text class="note" x="834.0" y="746">  are neighbours: NOT joined.</text>
+<text class="note" x="834.0" y="764">• (2,1) and (3,1): NOT joined.</text>
+<text class="note" x="834.0" y="782">• 3 × 22 Ω side by side get warm</text>
+<text class="note" x="834.0" y="800">  while charging: far end of the</text>
+<text class="note" x="834.0" y="818">  board from the battery.</text>
+<text class="ttl" x="40" y="790">Why this arrangement</text>
+<text class="note" x="40" y="810">• The battery is the biggest part, so it takes the whole top half; the TP4056 rides on it so both its LEDs show.</text>
+<text class="note" x="40" y="830">• The BMI160 must be glued flat to the steel plate. The C3 does not, so it sits over the sensor on two spacers: the six</text>
+<text class="note" x="40" y="850">  sensor wires are then 1 to 2 cm long and the C3's LED is right under the lid. Its USB-C lines up with a cutout in the left wall.</text>
+<text class="note" x="40" y="870">• The C3's antenna end (away from the USB) points at the gap before the power board: no metal or tall parts within 5 mm.</text>
+<text class="note" x="40" y="890">• The toggle switch is the bulkiest part inside (about 13 × 8 × 15 mm with its pins). Mount it on the wall that faces away</text>
+<text class="note" x="40" y="910">  from your forearm and thighs; its pins reach over the end of the battery, so tape them.</text>
+<text class="note" x="40" y="930">• Everything small goes on one 7 × 7-hole perfboard piece, cut from the big board with a knife (score both sides, snap).</text>
+<text class="note" x="40" y="950">  Glue it down on Kapton; put a dab of hot glue on the standing resistors and the transistor: the bell shakes hard.</text>
+<text class="note" x="40" y="970">• Measured for the 50 × 50 × 15 mm box in the guide. If your box is bigger, keep the same neighbours and spread out.</text>
+</svg>

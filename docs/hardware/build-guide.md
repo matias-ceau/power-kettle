@@ -518,6 +518,13 @@ first:
 
 ### Build the box
 
+Where each part goes, to scale, with a hole map for a small perfboard that
+carries the diodes, the transistor and the resistors:
+[layout.svg](layout.svg) (redrawn and checked against the wiring table by
+`python docs/hardware/make_layout.py`).
+
+![Box layout](layout.svg)
+
 A flat 50 × 50 mm box with a clear lid, 15 mm high. A thin **steel plate**
 lies inside on the floor; the magnets sit in holes cut through the floor, so
 they touch the plate on the inside and poke out underneath.
