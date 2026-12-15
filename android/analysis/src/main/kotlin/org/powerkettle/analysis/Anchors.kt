@@ -25,8 +25,11 @@ import kotlin.math.sqrt
  * is reversed hard from moving back to moving forward, so the mean COM acceleration along the
  * forward at the θ maxima (prominence ≥ prominenceDeg, outside hand-held windows) is large and
  * positive under the right sign and ≈ 0 under the wrong one; the sign whose value exceeds the
- * other's by SIGN_MIN_ACC wins. The eigenvector's own sign never reaches the result: the decided
- * sign (signRef) is the same for either sign of the axis, and an undecided one follows the hint.
+ * other's by SIGN_MIN_ACC wins. The eigenvector's own sign (arbitrary, and not always numpy's)
+ * never reaches the result: a sign decided from the cues (signRef) is the same for either sign of
+ * the axis (negating the axis swaps the two cues), and an undecided one follows the hint. Where no
+ * θ maximum qualifies under either sign, the sign is undecided here, unlike the Python (see
+ * `peakSign`).
  *
  * The rest-based forward (`restForward`) is the fallback, for a stretch with fewer than
  * MOTION_MIN_SAMPLES samples rotating faster than MOTION_OMEGA_MIN, and for the sign when the
@@ -93,12 +96,13 @@ fun tremorRms(acc: Mat, fs: Double, band: Pair<Double, Double>): Double {
     for (v in w) w2 += v * v
     val y = DoubleArray(n)
     val resid = DoubleArray(n)
+    val plan = BandPowerPlan(n, fs, band.first, band.second) // one plan for the three axes
     var total = 0.0
     for (c in 0 until acc.cols) {
         for (i in 0 until n) y[i] = acc.data[i * acc.cols + c]
         val (slope, icpt) = polyfitLine(x, y)
         for (i in 0 until n) resid[i] = (y[i] - (x[i] * slope + icpt)) * w[i]
-        total += bandPower(resid, fs, band.first, band.second)
+        total += plan.power(resid)
     }
     return sqrt(2.0 * total / (n.toDouble() * n) / (w2 / n))
 }
@@ -212,6 +216,14 @@ private fun isPeak(th: DoubleArray, i: Int) = th[i] > th[i - 1] && th[i] >= th[i
  * +1 / −1 for the sign of the forward under which θ = [th] (computed with the + sign) is right,
  * from the mean COM acceleration [aFwd] along that forward at the θ maxima; 0 when undecided.
  * [held] is read at `heldFrom + i`.
+ *
+ * Deliberate divergence from Python's `_peak_sign`: when no θ maximum qualifies under either sign
+ * (both cues −inf, e.g. the bell turned on the floor: fast rotation, θ excursion < prominenceDeg),
+ * this returns 0 (undecided), where Python's `-inf >= -inf + SIGN_MIN_ACC` returns +1. That +1
+ * would make signRef the raw eigenvector, whose sign is arbitrary (LAPACK's in Python, [eigh2]'s
+ * here, which differ), and live analysis would carry it into later windows. Undecided, the forward
+ * follows the rest hint and a later window may still decide. A finite cue against −inf, and two
+ * finite cues, decide exactly as in Python.
  */
 private fun peakSign(th: DoubleArray, aFwd: DoubleArray, held: BooleanArray, heldFrom: Int, minProm: Double): Int {
     val cue = DoubleArray(2)
@@ -226,7 +238,8 @@ private fun peakSign(th: DoubleArray, aFwd: DoubleArray, held: BooleanArray, hel
         }
         cue[k] = if (count > 0) sum / count else Double.NEGATIVE_INFINITY
     }
-    if (cue[0] >= cue[1] + SIGN_MIN_ACC) return 1 // both -inf: +1, as in the Python
+    if (cue[0] == Double.NEGATIVE_INFINITY && cue[1] == Double.NEGATIVE_INFINITY) return 0 // see the KDoc
+    if (cue[0] >= cue[1] + SIGN_MIN_ACC) return 1
     if (cue[1] >= cue[0] + SIGN_MIN_ACC) return -1
     return 0
 }

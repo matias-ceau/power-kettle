@@ -68,57 +68,109 @@ private fun bandBins(n: Int, fs: Double, lo: Double, hi: Double): IntArray? {
  * window as long as a whole session costs O(n log n), not O(n^2)). [resid] is the signal as given
  * to `rfft` (already tapered).
  */
-fun bandPower(resid: DoubleArray, fs: Double, lo: Double, hi: Double): Double {
-    val n = resid.size
-    if (n == 0) return 0.0
-    val bins = bandBins(n, fs, lo, hi) ?: return 0.0
-    return if (n.toLong() * (bins[1] - bins[0] + 1) <= DIRECT_DFT_MAX_OPS) bandPowerDirect(resid, fs, lo, hi)
-    else bandPowerChirp(resid, fs, lo, hi)
-}
+fun bandPower(resid: DoubleArray, fs: Double, lo: Double, hi: Double): Double =
+    BandPowerPlan(resid.size, fs, lo, hi).power(resid)
 
 /** [bandPower] by the chirp-z transform (Bluestein), whatever the length. */
-internal fun bandPowerChirp(resid: DoubleArray, fs: Double, lo: Double, hi: Double): Double {
-    val n = resid.size
-    if (n == 0) return 0.0
-    val bins = bandBins(n, fs, lo, hi) ?: return 0.0
-    val k0 = bins[0]
-    val b = bins[1] - k0 + 1
-    // X[k0 + k] = e^{-i pi k^2 / n} sum_j a[j] c[k - j] with a[j] = x[j] e^{-i pi (j^2 + 2 j k0) / n} and
-    // c[t] = e^{i pi t^2 / n}: a linear convolution, done circularly in m >= n + b - 1 points. The
-    // outer chirp has modulus 1, so |X|^2 = |convolution|^2. Exponents are reduced mod 2n (exact in
-    // Long) so the angles stay in [0, 2 pi).
-    var m = 1
-    while (m < n + b - 1) m = m shl 1
-    val twoN = 2L * n
-    val ar = DoubleArray(m)
-    val ai = DoubleArray(m)
-    for (j in 0 until n) {
-        val ang = PI * ((j.toLong() * j + 2L * j * k0) % twoN) / n
-        ar[j] = resid[j] * cos(ang)
-        ai[j] = -resid[j] * sin(ang)
+internal fun bandPowerChirp(resid: DoubleArray, fs: Double, lo: Double, hi: Double): Double =
+    BandPowerPlan(resid.size, fs, lo, hi, forceChirp = true).power(resid)
+
+/** [bandPower] by a direct DFT of the selected bins (O(n x bins)). */
+internal fun bandPowerDirect(resid: DoubleArray, fs: Double, lo: Double, hi: Double): Double =
+    BandPowerPlan(resid.size, fs, lo, hi, forceDirect = true).power(resid)
+
+/**
+ * [bandPower] for any number of signals of length [n] at the same `fs` and band: the bins, and for
+ * the chirp-z path the kernel's FFT, the twiddle tables and the work buffers, are made once
+ * (`anchors.tremorRms` applies one plan to its three axes). Not thread-safe (shared buffers).
+ *
+ * Chirp-z: X[k0 + k] = e^{-i pi k^2 / n} sum_j a[j] c[k - j] with a[j] = x[j] e^{-i pi (j^2 + 2 j k0) / n}
+ * and c[t] = e^{i pi t^2 / n}: a linear convolution, done circularly in m >= n + b - 1 points. The
+ * outer chirp has modulus 1, so |X|^2 = |convolution|^2. Exponents are reduced mod 2n (exact in
+ * Long) so the angles stay in [0, 2 pi).
+ */
+internal class BandPowerPlan(
+    private val n: Int, fs: Double, lo: Double, hi: Double, forceChirp: Boolean = false, forceDirect: Boolean = false,
+) {
+    private val k0: Int
+    private val b: Int // number of bins; 0: none
+    private val chirp: Boolean
+    private var m = 1
+    private var cr = DoubleArray(0)
+    private var ci = DoubleArray(0)
+    private var cosT = DoubleArray(0)
+    private var sinT = DoubleArray(0)
+    private var ar = DoubleArray(0)
+    private var ai = DoubleArray(0)
+
+    init {
+        val bins = if (n == 0) null else bandBins(n, fs, lo, hi)
+        k0 = bins?.get(0) ?: 0
+        b = if (bins == null) 0 else bins[1] - bins[0] + 1
+        chirp = b > 0 && !forceDirect && (forceChirp || n.toLong() * b > DIRECT_DFT_MAX_OPS)
+        if (chirp) {
+            while (m < n + b - 1) m = m shl 1
+            val twoN = 2L * n
+            cr = DoubleArray(m)
+            ci = DoubleArray(m)
+            for (t in -(n - 1) until b) {
+                val ang = PI * ((t.toLong() * t) % twoN) / n
+                val idx = if (t >= 0) t else m + t
+                cr[idx] = cos(ang)
+                ci[idx] = sin(ang)
+            }
+            cosT = DoubleArray(m / 2) { cos(2.0 * PI * it / m) }
+            sinT = DoubleArray(m / 2) { sin(2.0 * PI * it / m) }
+            fft(cr, ci, cosT, sinT, false)
+            ar = DoubleArray(m)
+            ai = DoubleArray(m)
+        }
     }
-    val cr = DoubleArray(m)
-    val ci = DoubleArray(m)
-    for (t in -(n - 1) until b) {
-        val ang = PI * ((t.toLong() * t) % twoN) / n
-        val idx = if (t >= 0) t else m + t
-        cr[idx] = cos(ang)
-        ci[idx] = sin(ang)
+
+    fun power(resid: DoubleArray): Double {
+        require(resid.size == n) { "plan for $n samples given ${resid.size}" }
+        if (b == 0) return 0.0
+        return if (chirp) chirpPower(resid) else directPower(resid)
     }
-    val cosT = DoubleArray(m / 2) { cos(2.0 * PI * it / m) }
-    val sinT = DoubleArray(m / 2) { sin(2.0 * PI * it / m) }
-    fft(ar, ai, cosT, sinT, false)
-    fft(cr, ci, cosT, sinT, false)
-    for (k in 0 until m) {
-        val re = ar[k] * cr[k] - ai[k] * ci[k]
-        ai[k] = ar[k] * ci[k] + ai[k] * cr[k]
-        ar[k] = re
+
+    private fun directPower(resid: DoubleArray): Double {
+        var total = 0.0
+        for (k in k0 until k0 + b) {
+            var re = 0.0
+            var im = 0.0
+            for (i in 0 until n) {
+                // k*i mod n keeps the angle in [0, 2 pi), so sin/cos stay accurate for long windows
+                val ang = 2.0 * PI * ((k.toLong() * i) % n) / n
+                re += resid[i] * cos(ang)
+                im -= resid[i] * sin(ang)
+            }
+            total += re * re + im * im
+        }
+        return total
     }
-    fft(ar, ai, cosT, sinT, true)
-    var total = 0.0
-    for (k in 0 until b) total += ar[k] * ar[k] + ai[k] * ai[k]
-    return total / (m.toDouble() * m) // the inverse FFT is unscaled
+
+    private fun chirpPower(resid: DoubleArray): Double {
+        val twoN = 2L * n
+        for (j in 0 until n) {
+            val ang = PI * ((j.toLong() * j + 2L * j * k0) % twoN) / n
+            ar[j] = resid[j] * cos(ang)
+            ai[j] = -resid[j] * sin(ang)
+        }
+        java.util.Arrays.fill(ar, n, m, 0.0)
+        java.util.Arrays.fill(ai, n, m, 0.0)
+        fft(ar, ai, cosT, sinT, false)
+        for (k in 0 until m) {
+            val re = ar[k] * cr[k] - ai[k] * ci[k]
+            ai[k] = ar[k] * ci[k] + ai[k] * cr[k]
+            ar[k] = re
+        }
+        fft(ar, ai, cosT, sinT, true)
+        var total = 0.0
+        for (k in 0 until b) total += ar[k] * ar[k] + ai[k] * ai[k]
+        return total / (m.toDouble() * m) // the inverse FFT is unscaled
+    }
 }
+
 
 /** In-place radix-2 complex FFT of a power-of-two length (`e^{-2 pi i jk/m}`; [inverse]: `e^{+...}`, unscaled). */
 private fun fft(re: DoubleArray, im: DoubleArray, cosT: DoubleArray, sinT: DoubleArray, inverse: Boolean) {
@@ -153,29 +205,6 @@ private fun fft(re: DoubleArray, im: DoubleArray, cosT: DoubleArray, sinT: Doubl
         }
         len = len shl 1
     }
-}
-
-/** [bandPower] by a direct DFT of the selected bins (O(n x bins)). */
-internal fun bandPowerDirect(resid: DoubleArray, fs: Double, lo: Double, hi: Double): Double {
-    val n = resid.size
-    if (n == 0) return 0.0
-    val d = 1.0 / fs
-    val inv = 1.0 / (n * d) // np.fft.rfftfreq: val = 1.0 / (n * d); freq = k * val
-    var total = 0.0
-    for (k in 0..n / 2) {
-        val f = k * inv
-        if (!(f >= lo && f <= hi && f > 0 && f < fs / 2)) continue
-        var re = 0.0
-        var im = 0.0
-        for (i in 0 until n) {
-            // k*i mod n keeps the angle in [0, 2 pi), so sin/cos stay accurate for long windows
-            val ang = 2.0 * PI * ((k.toLong() * i) % n) / n
-            re += resid[i] * cos(ang)
-            im -= resid[i] * sin(ang)
-        }
-        total += re * re + im * im
-    }
-    return total
 }
 
 /**

@@ -16,8 +16,11 @@ import kotlinx.serialization.json.jsonPrimitive
  * `calibrate(scaleRun(run), bell)` as `make_oracle.py` does: the anchors equal
  * `stages/raw_anchors.json` exactly; the stretches equal `stages/stretches.json` (bounds exactly,
  * hint and forward within the global tolerance). The forwards are compared exactly, sign
- * included: the motion axis' eigenvector sign never reaches the forward (a sign decided by the
- * motion is the same for either eigenvector sign, an undecided one follows the hint).
+ * included: a sign decided from finite cues is the same for either eigenvector sign, and an
+ * undecided one follows the hint. The one case where Python's forward depends on LAPACK's
+ * eigenvector sign (no qualifying θ maximum under either sign: Python takes +1, Kotlin leaves the
+ * sign undecided, see `peakSign`) occurs in no scenario; `AnchorsTest.noQualifyingPeakLeavesTheSignUndecided`
+ * pins it.
  */
 class AnchorsOracleTest {
     private fun vec(e: kotlinx.serialization.json.JsonElement) = e.jsonArray.map { it.jsonPrimitive.double }.toDoubleArray()

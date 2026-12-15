@@ -473,6 +473,47 @@ class AnchorsTest {
         }
     }
 
+    /**
+     * The bell turned on the floor: tilted 10° and yawed ±40° (|ω| up to 4.4 rad/s), so the stretch
+     * is moving but θ never moves by the 30° prominence under either sign: no cue, the sign stays
+     * undecided (Python's `_peak_sign` returns +1 there, making the forward follow LAPACK's
+     * arbitrary eigenvector sign; Kotlin deliberately differs, see `peakSign`). The forward is the
+     * principal axis aligned with the hint, the same for either eigenvector sign.
+     */
+    @Test
+    fun noQualifyingPeakLeavesTheSignUndecided() {
+        val n = 1600
+        val fs = 400.0
+        val amp = Math.toRadians(40.0)
+        val tilt = Math.toRadians(10.0)
+        val q = Mat(n, 4)
+        val omega = Mat(n, 3)
+        for (i in 0 until n) {
+            val ph = 2 * PI * i / fs
+            val psi = amp * sin(ph)
+            q.setRow(i, Quat.mul(doubleArrayOf(cos(psi / 2), 0.0, 0.0, sin(psi / 2)),
+                doubleArrayOf(cos(tilt / 2), 0.0, sin(tilt / 2), 0.0)))
+            omega[i, 2] = amp * 2 * PI * cos(ph)
+        }
+        val kin = Kinematics(Mat(n, 3), omega, Mat(n, 3), DoubleArray(n) { G })
+        val calib = syntheticCalib()
+        val valid = BooleanArray(n) { true }
+        val held = BooleanArray(n)
+        val minProm = Math.toRadians(30.0)
+        for (hint in listOf(doubleArrayOf(1.0, 0.2, 0.0), doubleArrayOf(-1.0, 0.2, 0.0))) {
+            val (f, m) = motionForward(q, calib, kin, valid, held, hint, minProm)
+            val (g, mg) = motionForward(q, calib, kin, valid, held, hint, minProm, null) { negated(principalAxis(it)) }
+            assertTrue(m.moving >= MOTION_MIN_SAMPLES, "moving ${m.moving}")
+            assertNull(m.signRef)
+            assertNull(mg.signRef)
+            val axis = principalAxis(m.uu)
+            val aligned = if (axis[0] * hint[0] + axis[1] * hint[1] >= 0.0) axis else negated(axis)
+            assertContentEquals(aligned, f)
+            assertContentEquals(f, g)
+            assertVec(doubleArrayOf(hint[0], 0.0, 0.0), f, 1e-12) // the yaw sweep's axis is x
+        }
+    }
+
     @Test
     fun motionSumsAddThePriorAndKeepItsSign() {
         val calib = syntheticCalib()
