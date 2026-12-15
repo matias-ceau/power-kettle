@@ -7,6 +7,8 @@ import android.content.Context
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
@@ -14,40 +16,53 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import kotlin.concurrent.thread
+import org.powerkettle.analysis.Run
 import org.powerkettle.analysis.readRawLog
 import org.powerkettle.analysis.toRecording
 import org.powerkettle.analysis.bench.Benchmark
 
-/** One screen: run the analysis stages on a 30-minute tiled session and show the timings. */
+/**
+ * The bench's state, outside the activity: a recreated activity (rotation is handled in place,
+ * see the manifest, but other configuration changes still recreate it) shows the running state or
+ * the last result, and a second run cannot start while one is going.
+ */
+private object BenchState {
+    @Volatile var running = false
+    @Volatile var text = "Tap a run button."
+    var activity: BenchActivity? = null // the one on screen (UI thread only)
+}
+
+/** One screen: time the batch analysis (30-minute tile, with or without gaps) and the live analyser on the phone. */
 class BenchActivity : Activity() {
     private lateinit var output: TextView
-    private lateinit var runButton: Button
+    private lateinit var buttons: List<Button>
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val pad = (16 * resources.displayMetrics.density).toInt()
-        runButton = Button(this).apply {
-            text = "Run batch (30 min)"
-            setOnClickListener { runBatch() }
+        fun button(label: String, action: () -> Unit) = Button(this).apply {
+            text = label
+            setOnClickListener { action() }
         }
-        val copyButton = Button(this).apply {
-            text = "Copy results"
-            setOnClickListener {
-                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("PowerKettle bench", output.text))
-                Toast.makeText(this@BenchActivity, "Copied", Toast.LENGTH_SHORT).show()
-            }
+        val copyButton = button("Copy results") {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("PowerKettle bench", output.text))
+            Toast.makeText(this@BenchActivity, "Copied", Toast.LENGTH_SHORT).show()
         }
+        buttons = listOf(
+            button("Run batch (30 min)") { start("batch") { clip -> batch(clip, gaps = false) } },
+            button("Run batch (30 min, gaps)") { start("batch with gaps") { clip -> batch(clip, gaps = true) } },
+            button("Run live (30 min)") { start("live") { clip -> live(clip) } },
+            copyButton,
+        )
         output = TextView(this).apply {
             typeface = Typeface.MONOSPACE
             setTextIsSelectable(true)
-            text = "Tap \"Run batch\"."
         }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
-            addView(runButton)
-            addView(copyButton)
+            for (b in buttons) addView(b)
             addView(
                 ScrollView(this@BenchActivity).apply { addView(output) },
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
@@ -60,31 +75,55 @@ class BenchActivity : Activity() {
             }
         }
         setContentView(root)
+        BenchState.activity = this
+        render()
     }
 
-    private fun runBatch() {
-        runButton.isEnabled = false
-        output.text = "Running..."
+    override fun onDestroy() {
+        if (BenchState.activity === this) BenchState.activity = null
+        super.onDestroy()
+    }
+
+    /** Shows the state: the text, and every button (copy included) disabled while a run is going. */
+    private fun render() {
+        output.text = BenchState.text
+        for (b in buttons) b.isEnabled = !BenchState.running
+    }
+
+    /** Runs [work] on the clip in a background thread, unless a run is already going. */
+    private fun start(name: String, work: (Run) -> String) {
+        if (BenchState.running) return
+        BenchState.running = true
+        BenchState.text = "Running $name..."
+        render()
         thread(name = "bench") {
             val text = try {
                 val bytes = assets.open("clip.pkraw").use { it.readBytes() }
-                val clip = toRecording(readRawLog(bytes)).runs[0]
-                val run = Benchmark.tile(clip, 30.0)
-                val timings = Benchmark.batch(run)
-                Benchmark.report(timings, header(run.n))
+                work(toRecording(readRawLog(bytes)).runs[0])
             } catch (e: OutOfMemoryError) {
-                "OUT OF MEMORY: ${e.message}\n" + header(0)
+                "OUT OF MEMORY ($name): ${e.message}\n" + header(null)
             } catch (e: Throwable) {
-                "FAILED: $e\n" + header(0)
+                "FAILED ($name): $e\n" + header(null)
             }
-            runOnUiThread {
-                output.text = text
-                runButton.isEnabled = true
-            }
+            BenchState.text = text
+            BenchState.running = false
+            Handler(Looper.getMainLooper()).post { BenchState.activity?.render() }
         }
     }
 
-    private fun header(samples: Int): String =
+    private fun batch(clip: Run, gaps: Boolean): String {
+        val run = if (gaps) Benchmark.tileWithGaps(clip, 30.0, Benchmark.descentRow(clip)) else Benchmark.tile(clip, 30.0)
+        val what = if (gaps) "batch, ${run.gaps.size} gaps of 0.4 s (mid-descent)" else "batch"
+        return Benchmark.report(Benchmark.batch(run), header(run.n) + "\n" + what)
+    }
+
+    private fun live(clip: Run): String {
+        val run = Benchmark.tile(clip, 30.0)
+        return Benchmark.report(Benchmark.live(run), header(run.n) + "\nlive, per feed")
+    }
+
+    private fun header(samples: Int?): String =
         "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n" +
-            "max heap ${Runtime.getRuntime().maxMemory() / (1024 * 1024)} MB, $samples samples (30 min)"
+            "max heap ${Runtime.getRuntime().maxMemory() / (1024 * 1024)} MB, " +
+            (if (samples == null) "not tiled" else "$samples samples (30 min)")
 }

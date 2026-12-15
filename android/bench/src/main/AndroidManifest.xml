@@ -7,8 +7,10 @@
         android:label="PowerKettle bench"
         android:largeHeap="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <!-- configChanges: rotating the phone mid-run keeps the activity (and the run's result). -->
         <activity
             android:name=".BenchActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
