@@ -159,8 +159,7 @@ fun repMetrics(
     if (!allValid) flags.add("gap")
     if (anySaturated) flags.add("saturated")
     if (anySuspect) flags.add("orientation")
-    val z = DoubleArray(pos.rows) { pos[it, 2] }
-    val apex = npMax(z, iLow, iTopEnd + 1) - z[iLow]
+    val apex = npMaxCol(pos, 2, iLow, iTopEnd + 1) - pos[iLow, 2]
     val speed = DoubleArray(iTop + 1 - iLow) {
         val i = iLow + it
         sqrt(v[i, 0] * v[i, 0] + v[i, 1] * v[i, 1] + v[i, 2] * v[i, 2])

@@ -88,7 +88,7 @@ class PathsTest {
         val s = session
         val rep = s.sets[0].reps[0]
         assertEquals("snatch", rep.kind)
-        val path = repPath(s.c.pos, repSeg(rep), setForward(s, 0), 400.0)
+        val path = repPath(s.c.pos, repSeg(rep), setForward(s, 0), fs = 400.0)
         assertEquals((rep.iLow..rep.iEnd step 8).count(), path.rows)
         assertEquals(3, path.cols)
         assertVec(DoubleArray(3), path.row(0))
@@ -109,7 +109,7 @@ class PathsTest {
         val s = session
         val rep = s.sets[1].reps[0]
         assertEquals("swing", rep.kind)
-        val path = repPath(s.c.pos, repSeg(rep), setForward(s, 1), 400.0)
+        val path = repPath(s.c.pos, repSeg(rep), setForward(s, 1), fs = 400.0)
         val tr = truthRel(s, rep)
         val maxX = col(path, 0).max()
         approx(0.90, maxX, 0.05, "swing reach")
@@ -125,7 +125,7 @@ class PathsTest {
         val pos = Mat(n, 3)
         for (i in 0 until n) { pos[i, 0] = sin(t[i]) + 5.0; pos[i, 1] = 5.0; pos[i, 2] = t[i] + 5.0 } // origin offset is removed
         val fw = doubleArrayOf(0.0, 1.0, 0.0) // athlete forward = world +y, so left = world -x
-        val path = repPath(pos, seg(0, 100, 100, 399), fw, 400.0, 50.0)
+        val path = repPath(pos, seg(0, 100, 100, 399), fw, fs = 400.0, decimateToHz = 50.0)
         assertEquals(50, path.rows)
         assertVec(DoubleArray(3), path.row(0))
         for (k in 0 until 50) {
@@ -139,7 +139,7 @@ class PathsTest {
     fun pathKeepsNanRows() {
         val pos = Mat(100, 3)
         for (i in 40 until 60) for (j in 0 until 3) pos[i, j] = Double.NaN
-        val path = repPath(pos, seg(0, 50, 50, 99), doubleArrayOf(1.0, 0.0, 0.0), 400.0, 100.0)
+        val path = repPath(pos, seg(0, 50, 50, 99), doubleArrayOf(1.0, 0.0, 0.0), fs = 400.0, decimateToHz = 100.0)
         assertEquals(25, path.rows)
         for (k in 10 until 15) for (j in 0 until 3) assertTrue(path[k, j].isNaN())
         for (k in (0 until 10) + (15 until 25)) for (j in 0 until 3) assertTrue(path[k, j].isFinite())
@@ -149,7 +149,7 @@ class PathsTest {
     fun pathWithNanOriginIsAllNan() {
         val pos = Mat(50, 3)
         for (j in 0 until 3) pos[0, j] = Double.NaN
-        val path = repPath(pos, seg(0, 20, 20, 49), doubleArrayOf(1.0, 0.0, 0.0), 400.0)
+        val path = repPath(pos, seg(0, 20, 20, 49), doubleArrayOf(1.0, 0.0, 0.0), fs = 400.0)
         assertTrue(path.data.all { it.isNaN() })
     }
 
@@ -159,7 +159,7 @@ class PathsTest {
             athleteForward(Mat(10, 3), 0..9, doubleArrayOf(0.0, 0.0, 1.0))
         }
         assertFailsWith<IllegalArgumentException> {
-            repPath(Mat(10, 3), seg(0, 5, 5, 9), doubleArrayOf(0.0, 0.0, 1.0), 400.0)
+            repPath(Mat(10, 3), seg(0, 5, 5, 9), doubleArrayOf(0.0, 0.0, 1.0), fs = 400.0)
         }
     }
 

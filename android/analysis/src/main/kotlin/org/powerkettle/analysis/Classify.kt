@@ -36,6 +36,17 @@ internal fun npMax(x: DoubleArray, from: Int, until: Int): Double {
     return m
 }
 
+/** `np.max` over column [col] of [m], rows [from, until), read in place: NaN if any element is NaN. */
+internal fun npMaxCol(m: Mat, col: Int, from: Int, until: Int): Double {
+    var best = Double.NEGATIVE_INFINITY
+    for (j in from until until) {
+        val v = m[j, col]
+        if (v.isNaN()) return Double.NaN
+        if (v > best) best = v
+    }
+    return best
+}
+
 /**
  * Signed rotation (rad) about world z accumulated over consecutive world <- body quaternions:
  * the sum of the z-component of the rotation vector of q[k+1] * conj(q[k]) (= the integral of
@@ -70,12 +81,11 @@ private fun tiltDeg(up: Mat, i: Int): Double =
  */
 fun repFeatures(seg: RepSegment, quats: Mat, calib: Calibration, pos: Mat, t: DoubleArray): Map<String, Double> {
     val (iLow, iTop, iTopEnd) = Triple(seg.iLow, seg.iTop, seg.iTopEnd)
-    val z = DoubleArray(pos.rows) { pos[it, 2] }
     val up = Quat.rotate(quats.slice(iTop, iTopEnd + 1), calib.upS)
     var tilt = 0.0
     for (i in 0 until up.rows) tilt += tiltDeg(up, i)
     return linkedMapOf(
-        "apex_m" to npMax(z, iLow, iTopEnd + 1) - z[iLow],
+        "apex_m" to npMaxCol(pos, 2, iLow, iTopEnd + 1) - pos[iLow, 2],
         "top_tilt_deg" to tilt / up.rows,
         "twist_deg" to Math.toDegrees(worldZRotation(quats.slice(iLow, iTop + 1))),
         "top_static_s" to t[iTopEnd] - t[iTop],
