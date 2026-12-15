@@ -110,6 +110,7 @@ TREMOR_HOLD = [Rest(3), Snatch(2, "R"), Hold(5), Rest(4)]
 HANDS = [Rest(3), Snatch(4, "R"), Rest(4), Snatch(4, "L"), Rest(4), Swing(3), Rest(3)]
 PIPELINE = [Rest(3), Snatch(8, "L"), Rest(6), Swing(10), Rest(6), Snatch(8, "R"), Rest(3)]
 SWING_SNATCH = [Rest(3), Swing(12), Rest(5), Snatch(10, "R"), Rest(3)]
+CALIBRATION_LATE = [Rest(0.5), Swing(10), Rest(3), Swing(3), Rest(3)]  # still window after a set
 
 
 def _yaw_session(cal: float, mid: float, end: float) -> list:
@@ -173,11 +174,19 @@ SCENARIOS: dict[str, Scenario] = {
     "pipeline_main": Scenario(PIPELINE, SimConfig(), _identity),
     "swing_snatch": Scenario(SWING_SNATCH, SimConfig(), _identity),
     "acc_scale_095": Scenario(SWING_SNATCH, SimConfig(acc_scale=0.95), _identity),
+    "acc_scale_097": Scenario(SWING_SNATCH, SimConfig(acc_scale=0.97), _identity),
+    "acc_scale_103": Scenario(SWING_SNATCH, SimConfig(acc_scale=1.03), _identity),
     "acc_scale_105": Scenario(SWING_SNATCH, SimConfig(acc_scale=1.05), _identity),
     "low_residual_015": Scenario(SWING_SNATCH, SimConfig(low_residual_speed=0.15), _identity),
     "low_residual_030": Scenario(SWING_SNATCH, SimConfig(low_residual_speed=0.3), _identity),
+    "parked_yaw_45_45_45": Scenario(_yaw_session(45, 45, 45), SimConfig(), _identity),
+    "parked_yaw_70_70_70": Scenario(_yaw_session(70, 70, 70), SimConfig(), _identity),
+    "parked_yaw_85_85_85": Scenario(_yaw_session(85, 85, 85), SimConfig(), _identity),
+    "parked_yaw_120_120_120": Scenario(_yaw_session(120, 120, 120), SimConfig(), _identity),
     "parked_yaw_180_0_0": Scenario(_yaw_session(180, 0, 0), SimConfig(), _identity),
-    "parked_yaw_85": Scenario(_yaw_session(85, 85, 85), SimConfig(), _identity),
+    "parked_yaw_0_120_0": Scenario(_yaw_session(0, 120, 0), SimConfig(), _identity),
+    "physics": Scenario([Rest(3), Snatch(8, "L"), Hold(3), Rest(6), Swing(10), Rest(4)],
+                        SimConfig(), _identity),
     "reconnect": Scenario([Rest(3), Swing(12), Rest(5), Swing(10), Rest(3)], SimConfig(),
                           _identity),
     "reconnect_short_rest": Scenario([Rest(3), Swing(12), Rest(1.5)], SimConfig(), _identity),
@@ -187,9 +196,14 @@ SCENARIOS: dict[str, Scenario] = {
                             _identity),
     "lockout_005": Scenario([Rest(3), Snatch(8, "R", lockout_s=0.05), Rest(3)], SimConfig(),
                             _identity),
+    # test_pipeline's calibration sessions (the Kotlin test cuts calibration_late's gap)
+    "calibration_after_set": Scenario([Rest(0.5), Swing(6), Rest(3), Swing(6), Rest(3)],
+                                      SimConfig(), _identity),
+    "short_swings": Scenario([Rest(3), Swing(2), Rest(3)], SimConfig(), _identity),
+    "no_still_seed3": Scenario([Rest(0.5), Swing(5), Rest(1.0)], SimConfig(seed=3), _identity),
+    "calibration_late": Scenario(CALIBRATION_LATE, SimConfig(), _identity),
     # unbridged gaps whose tilt is corrected backwards (before the calibration window) and from
     # the anchored segments (no static window follows the gap: its region runs to the end)
-    "gap_before_calibration": Scenario([Rest(0.5), Swing(10), Rest(3), Swing(3), Rest(3)],
-                                       SimConfig(), _descent_gap(6, 160)),
+    "gap_before_calibration": Scenario(CALIBRATION_LATE, SimConfig(), _descent_gap(6, 160)),
     "gap_open_end": Scenario([Rest(3), Swing(12)], SimConfig(), _descent_gap(4, 160)),
 }

@@ -5,11 +5,7 @@ import org.powerkettle.analysis.AnalysisConfig
 import org.powerkettle.analysis.BellProfile
 import org.powerkettle.analysis.Run
 import org.powerkettle.analysis.SessionResult
-import org.powerkettle.analysis.WARN_NOMINAL_RATE
-import org.powerkettle.analysis.calibrateRun
-import org.powerkettle.analysis.motionStages
-import org.powerkettle.analysis.scaleRun
-import org.powerkettle.analysis.sessionResult
+import org.powerkettle.analysis.analyseRunTimed
 
 /** Wall-clock time of one analysis stage, milliseconds. */
 data class StageTiming(val stage: String, val ms: Double)
@@ -43,7 +39,8 @@ object Benchmark {
 
     /**
      * Times the stages of `analyseRun` on [run] (scaleRun, calibrateRun, motionStages, then
-     * buildSets with labels, paths and metrics), then their total.
+     * buildSets with labels, paths and metrics; the pipeline's own `analyseRunTimed`), then their
+     * total.
      */
     fun batch(run: Run, bell: BellProfile = BellProfile(), cfg: AnalysisConfig = AnalysisConfig()): List<StageTiming> =
         batchWithResult(run, bell, cfg).first
@@ -58,11 +55,7 @@ object Benchmark {
             out.add(StageTiming(stage, (now - t) / 1e6))
             t = System.nanoTime()
         }
-        val raw = scaleRun(run).also { lap("scaleRun") }
-        val (calib, imu, warnings) = calibrateRun(raw, bell, cfg.calibration, null).also { lap("calibrateRun") }
-        if (!run.rateEstimated) warnings.add(WARN_NOMINAL_RATE)
-        val m = motionStages(imu, calib, bell, cfg).also { lap("motionStages") }
-        val res = sessionResult(imu, calib, m, warnings, cfg, null).also { lap("buildSets+paths+metrics") }
+        val res = analyseRunTimed(run, bell, cfg, null, null, ::lap)
         out.add(StageTiming("total", (System.nanoTime() - start) / 1e6))
         return out to res
     }

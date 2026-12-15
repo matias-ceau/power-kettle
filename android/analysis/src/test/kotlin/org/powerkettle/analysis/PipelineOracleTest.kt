@@ -93,6 +93,5 @@ class PipelineOracleTest {
     @Test
     fun theOracleHoldsAScenarioWithoutStillWindow() {
         assertTrue(Oracle.scenarios().any { "error" in Oracle.json(it, "result.json").jsonObject })
-        assertTrue(withStages.size >= Oracle.scenarios().size - 1)
     }
 }

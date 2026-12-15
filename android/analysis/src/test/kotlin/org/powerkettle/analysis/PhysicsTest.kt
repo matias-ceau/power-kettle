@@ -13,23 +13,23 @@ import org.junit.jupiter.params.provider.ValueSource
 
 /**
  * Port of `tests/test_physics.py`: physics sanity checks of the production chain and the
- * characterisation of the zero-velocity assumption at the backswing low. The Python session
- * (8 left snatches, a 3 s hold, swings) runs on the oracle scenario `snatch_lr` (8 left and 8
- * right snatches, then a 3 s hold); the residual-speed sessions on `low_residual_015` / `_030`.
+ * characterisation of the zero-velocity assumption at the backswing low. The Python sessions are
+ * oracle scenarios with the same moves: MOVES is `physics`, the residual-speed sessions
+ * `low_residual_015` / `_030`.
  */
 class PhysicsTest {
     companion object {
-        private const val SCENARIO = "snatch_lr"
+        private const val SCENARIO = "physics"
         private val BELL = BellProfile()
 
-        private class Session(val run: Run, val m: Motion, val reps: List<Rep>, val sets: List<SetResult>)
+        private class Session(val run: Run, val m: Motion, val reps: List<Rep>)
 
         private val session: Session by lazy {
             val run = scenarioRun(SCENARIO)
             val (calib, imu, _) = calibrateRun(scaleRun(run), BELL, CalibrationConfig(), null)
             val m = motionStages(imu, calib, BELL, AnalysisConfig())
             val res = analyseRun(run, BELL)
-            Session(run, m, res.sets.flatMap { it.reps }, res.sets)
+            Session(run, m, res.sets.flatMap { it.reps })
         }
     }
 
@@ -67,7 +67,7 @@ class PhysicsTest {
     /** Concentric work = m g dz + kinetic energy at the top >= m g apex, within the integration error. */
     @Test
     fun concentricWorkAtLeastLiftingWork() {
-        assertTrue(session.reps.isNotEmpty())
+        assertEquals(listOf("snatch", "swing"), session.reps.map { it.kind }.distinct())
         for ((i, r) in session.reps.withIndex()) {
             assertTrue(r.workConJ >= 0.98 * BELL.massKg * G * r.apexM, "rep $i: ${r.workConJ} vs ${r.apexM} m")
         }
@@ -76,13 +76,10 @@ class PhysicsTest {
     /** The snatches of a set reach the same lockout height. */
     @Test
     fun lockoutHeightsConsistent() {
-        assertEquals(2, session.sets.size)
-        for (s in session.sets) {
-            val apex = s.reps.filter { it.kind == "snatch" }.map { it.apexM }
-            assertEquals(8, apex.size)
-            val mean = apex.average()
-            assertTrue(sqrt(apex.sumOf { (it - mean) * (it - mean) } / apex.size) < 0.05)
-        }
+        val apex = session.reps.filter { it.kind == "snatch" }.map { it.apexM }
+        assertEquals(8, apex.size)
+        val mean = apex.average()
+        assertTrue(sqrt(apex.sumOf { (it - mean) * (it - mean) } / apex.size) < 0.05)
     }
 
     /**

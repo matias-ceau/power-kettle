@@ -42,6 +42,6 @@ class IntegrateOracleTest {
             compared++
         }
         assertTrue("tremor_free_hold" in scenarios && "float_residual" in scenarios)
-        assertEquals(scenarios.size - 1, compared, "every scenario but no_still has stages")
+        assertEquals(scenarios.size - 2, compared, "every scenario but no_still and no_still_seed3 has stages")
     }
 }

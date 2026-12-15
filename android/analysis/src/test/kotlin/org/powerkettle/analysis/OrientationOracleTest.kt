@@ -26,6 +26,6 @@ class OrientationOracleTest {
             compared++
         }
         assertTrue("gap_bridged" in scenarios && "gap_pull" in scenarios)
-        assertEquals(scenarios.size - 1, compared, "every scenario but no_still has stages")
+        assertEquals(scenarios.size - 2, compared, "every scenario but no_still and no_still_seed3 has stages")
     }
 }

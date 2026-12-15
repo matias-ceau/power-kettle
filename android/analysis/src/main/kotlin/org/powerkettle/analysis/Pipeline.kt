@@ -315,12 +315,23 @@ private fun applyLabels(reps: List<Rep>, labels: Map<Long, RepLabel>, firstIndex
 fun analyseRun(
     run: Run, bell: BellProfile = BellProfile(), cfg: AnalysisConfig = AnalysisConfig(),
     labels: Map<Long, RepLabel>? = null, priorCalib: Calibration? = null,
+): SessionResult = analyseRunTimed(run, bell, cfg, labels, priorCalib) {}
+
+/**
+ * [analyseRun], calling [lap] with each stage's name as it finishes: "scaleRun", "calibrateRun",
+ * "motionStages", "buildSets+paths+metrics" (the speed check times these).
+ */
+internal fun analyseRunTimed(
+    run: Run, bell: BellProfile, cfg: AnalysisConfig, labels: Map<Long, RepLabel>?, priorCalib: Calibration?,
+    lap: (String) -> Unit,
 ): SessionResult {
     require(run.n > 0) { "cannot analyse an empty run" }
-    val (calib, imu, warnings) = calibrateRun(scaleRun(run), bell, cfg.calibration, priorCalib)
+    val raw = scaleRun(run).also { lap("scaleRun") }
+    val (calib, imu, warnings) = calibrateRun(raw, bell, cfg.calibration, priorCalib)
     if (!run.rateEstimated) warnings.add(WARN_NOMINAL_RATE)
-    val m = motionStages(imu, calib, bell, cfg)
-    return sessionResult(imu, calib, m, warnings, cfg, labels)
+    lap("calibrateRun")
+    val m = motionStages(imu, calib, bell, cfg).also { lap("motionStages") }
+    return sessionResult(imu, calib, m, warnings, cfg, labels).also { lap("buildSets+paths+metrics") }
 }
 
 /** The rest of [analyseRun] after [motionStages]: sets, labels, paths and metrics. */

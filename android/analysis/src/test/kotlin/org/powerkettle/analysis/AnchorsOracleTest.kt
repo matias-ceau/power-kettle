@@ -61,6 +61,6 @@ class AnchorsOracleTest {
             compared++
         }
         assertTrue("anchors_main" in scenarios && "parked_yaw" in scenarios)
-        assertEquals(scenarios.size - 1, compared, "every scenario but no_still has stages")
+        assertEquals(scenarios.size - 2, compared, "every scenario but no_still and no_still_seed3 has stages")
     }
 }

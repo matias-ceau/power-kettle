@@ -23,14 +23,13 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 
 /**
- * Port of `tests/test_pipeline.py`. The simulator sessions are oracle scenarios (their truth in
- * the fixtures): `pipeline_main` is the module's SESSION, `swing_snatch` its GAP_SESSION (=
- * SCALE_SESSION), `acc_scale_095` / `acc_scale_105` (and `clock_scale`, 1.03) the accelerometer
- * scale errors, `parked_yaw*` the parked-turned bell, `reconnect` / `reconnect_short_rest` the
- * reconnect sessions, `lockout_*` the short lockouts, `gap_before_calibration` the gap before
- * the calibration window; `start_moving` stands for the session that starts moving, `no_still`
- * for the run without a still window. The other gaps, crops and sample edits are made here on the
- * recorded run ([withGap], [crop], as the Python helpers). The CLI tests (`test_cli_*`) are
+ * Port of `tests/test_pipeline.py`. Each simulator session is an oracle scenario with the same
+ * moves and configuration (its truth in the fixtures): `pipeline_main` is the module's SESSION,
+ * `swing_snatch` its GAP_SESSION (= SCALE_SESSION), `acc_scale_*` the accelerometer scale errors,
+ * `parked_yaw_*` the parked-turned bell, `calibration_after_set` / `short_swings` /
+ * `calibration_late` / `no_still_seed3` the calibration sessions, `reconnect` /
+ * `reconnect_short_rest` the reconnect sessions, `lockout_*` the short lockouts. Gaps, crops and
+ * sample edits are made here on the recorded run ([withGap], [crop], as the Python helpers). The CLI tests (`test_cli_*`) are
  * ported with the command line (`:cli`).
  */
 class PipelineTest {
@@ -322,7 +321,7 @@ class PipelineTest {
 
     @Test
     fun priorCalibrationCarriedOver() {
-        val run = scenarioRun("no_still")
+        val run = scenarioRun("no_still_seed3")
         assertFailsWith<CalibrationError> { analyseRun(run) }
         val res = analyseRun(run, priorCalib = clean.calib)
         assertContains(res.warnings, "calibration carried over from previous run")
@@ -366,12 +365,12 @@ class PipelineTest {
 
     // ------------------------------------------------------------------ I4: acc scale
     /**
-     * An accelerometer reading `scale` x specific force (0.95, 1.03 with `clock_scale`, 1.05):
-     * calibration measures |g| at rest and the pipeline divides it out (the warning stays), so
-     * reps, kinds and power match truth.
+     * An accelerometer reading `scale` x specific force (0.95, 0.97, 1.03, 1.05): calibration
+     * measures |g| at rest and the pipeline divides it out (the warning stays), so reps, kinds and
+     * power match truth.
      */
     @ParameterizedTest
-    @ValueSource(strings = ["acc_scale_095", "clock_scale", "acc_scale_105"])
+    @ValueSource(strings = ["acc_scale_095", "acc_scale_097", "acc_scale_103", "acc_scale_105"])
     fun accelerometerScaleErrorCorrected(scenario: String) {
         val truth = truthReps(scenario)
         val res = analyseRun(scenarioRun(scenario))
@@ -386,20 +385,24 @@ class PipelineTest {
     /**
      * The bell parked (and calibrated) turned about its own up axis: the rest-based forward is off
      * by the yaw, the θ plane comes from the motion, so every rep is found and classified.
+     * Scenario `parked_yaw_<calibration>_<between the sets>_<end>` (yaws in degrees).
      */
     @ParameterizedTest
-    @ValueSource(strings = ["parked_yaw", "parked_yaw_180_0_0", "parked_yaw_85"])
+    @ValueSource(strings = [
+        "parked_yaw_45_45_45", "parked_yaw_70_70_70", "parked_yaw_85_85_85", "parked_yaw_120_120_120",
+        "parked_yaw_180_0_0", "parked_yaw_0_120_0",
+    ])
     fun bellParkedTurned(scenario: String) {
         val truth = truthReps(scenario)
         val res = analyseRun(scenarioRun(scenario))
         assertEquals(truth.map { it.kind to it.hand }, repsOf(res).map { it.kind to it.hand })
-        assertEquals(truthSets(scenario).size, res.sets.size)
+        assertEquals(18, truth.size)
         assertEquals(2, res.sets.size)
         for (kind in listOf("swing", "snatch")) {
             approx(mean(truth.filter { it.kind == kind }.map { it.powerW }), res.metrics.byKind.getValue(kind).avg, rel = 0.02, what = kind)
         }
         for (r in repsOf(res)) approx(r.apexM, nanMaxCol(r.path!!, 2), rel = 0.0, tol = 0.02) // paths: forward from the motion, apex in z
-        val swing = repsOf(res).first { it.kind == "swing" }.path!!
+        val swing = repsOf(res)[0].path!!
         assertTrue(swing[nanArgMaxCol(swing, 2), 0] > 0.6) // the swing top is in front
     }
 
@@ -411,16 +414,16 @@ class PipelineTest {
      */
     @Test
     fun repsBeforeTheCalibrationWindow() {
-        val run = scenarioRun("start_moving")
-        val truth = truthReps("start_moving")
+        val run = scenarioRun("calibration_after_set")
+        val truth = truthReps("calibration_after_set")
         val res = analyseRun(run)
         assertEquals(truth.map { it.kind }, repsOf(res).map { it.kind })
-        assertEquals(List(truth.size) { "swing" }, truth.map { it.kind })
+        assertEquals(List(12) { "swing" }, truth.map { it.kind })
         val s0 = res.calib.still.first / run.rateHz
         assertTrue(s0 > 8.0, "$s0")
-        assertContains(res.warnings.joinToString(" "), String.format(java.util.Locale.ROOT, "%.1f s of data before the calibration window", s0))
+        assertContains(res.warnings, preCalibrationWarning(res.calib, run.rateHz).single())
         for ((_, st) in res.metrics.byKind) approx(mean(truth.map { it.powerW }), st.avg, rel = 0.02)
-        val plain = analyseRun(scenarioRun("swings"))
+        val plain = analyseRun(scenarioRun("short_swings"))
         assertFalse(plain.warnings.any { "before the calibration" in it })
     }
 
@@ -551,16 +554,14 @@ class PipelineTest {
 
     /**
      * The same before the calibration window (integrated backwards through the gap): the reps
-     * before the gap are corrected. The scenario holds the gap (160 samples in the descent of rep
-     * 6; Python's 200 samples mid-pull would hide the top in the gap, see `scenarios._descent_gap`).
+     * before the gap are corrected.
      */
     @Test
     fun unbridgedGapBeforeCalibrationWindowCorrected() {
-        val truth = truthReps("gap_before_calibration")
+        val truth = truthReps("calibration_late")
         val tr = truth[6]
-        val i0 = (tr.iTopEnd + tr.iEnd) / 2 - 80 // the gap's first sample
-        assertEquals((i0 - 1).toLong() to (i0 + 160).toLong(), scenarioRun("gap_before_calibration").gaps.single())
-        val res = analyseRun(scenarioRun("gap_before_calibration"))
+        val i0 = (tr.iLow + tr.iTop) / 2
+        val res = analyseRun(withGap(scenarioRun("calibration_late"), i0, 200))
         assertTrue(res.calib.still.first > i0)
         val before = repsOf(res).filter { it.iEnd < i0 }
         assertEquals(List(6) { "swing" }, before.map { it.kind })
