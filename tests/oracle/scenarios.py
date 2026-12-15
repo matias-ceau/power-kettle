@@ -1,0 +1,102 @@
+"""The oracle's scenario list: deterministic simulated sessions, each ``(moves, SimConfig, post)``.
+
+``post(run, truth) -> (run, truth)`` edits the simulated run (removes samples, crops). An optional
+fourth field ``markers(run, truth)`` replaces the default marker plan of ``make_oracle``.
+"""
+from __future__ import annotations
+
+import dataclasses
+from typing import Callable, NamedTuple
+
+import numpy as np
+
+from powerkettle.rawlog import Run
+from powerkettle.simulate import (Hold, PartialRep, Rest, SimConfig, Snatch, Swing, TableLift,
+                                  Truth, crop)
+
+Post = Callable[[Run, Truth], tuple[Run, Truth]]
+
+
+class Scenario(NamedTuple):
+    moves: list
+    config: SimConfig
+    post: Post
+    markers: Callable[[Run, Truth], list[tuple[int, str]]] | None = None
+
+
+def _identity(run: Run, truth: Truth) -> tuple[Run, Truth]:
+    return run, truth
+
+
+def remove_samples(run: Run, lo: int, hi: int) -> Run:
+    """`run` without rows [lo, hi) (sensor indices keep their values, so the removed stretch is a
+    gap in ``first_index``, as lost packets would be)."""
+    keep = np.r_[0:lo, hi:len(run.sample_index)]
+    gap = (int(run.sample_index[lo - 1]), int(run.sample_index[hi]))
+    return dataclasses.replace(run, sample_index=run.sample_index[keep], raw=run.raw[keep],
+                               gaps=sorted(run.gaps + [gap]))
+
+
+def _fourth_left_pull(seconds: float) -> Post:
+    """Remove `seconds` of samples centred in the middle of the pull of the fourth left-hand
+    snatch rep."""
+    def post(run: Run, truth: Truth) -> tuple[Run, Truth]:
+        reps = [r for r in truth.reps if r.kind == "snatch" and r.hand == "L"]
+        rep = reps[3]
+        n = round(seconds * SimConfig().fs)
+        lo = (rep.i_low + rep.i_top) // 2 - n // 2
+        return remove_samples(run, lo, lo + n), truth
+    return post
+
+
+def truncate(run: Run, truth: Truth, n: int) -> tuple[Run, Truth]:
+    """`run` and `truth` without the samples from row `n` on (a recording that stops there)."""
+    keep = run.sample_index < n
+    pt = run.packet_times[run.packet_times[:, 1] < n]
+    run2 = dataclasses.replace(run, sample_index=run.sample_index[keep], raw=run.raw[keep],
+                               gaps=[g for g in run.gaps if g[1] < n], packet_times=pt)
+    truth2 = dataclasses.replace(
+        truth, reps=[r for r in truth.reps if r.i_end < n],
+        sets=[(a, min(b, n - 1)) for a, b in truth.sets if a < n])
+    return run2, truth2
+
+
+def _crop_mid_first_left_set(run: Run, truth: Truth) -> tuple[Run, Truth]:
+    """A recording that starts in the middle of the first left-hand set (a reconnect with no rest
+    before it) and stops 1 s after that set ends: it holds no still window, so calibration
+    fails. (Cropping alone would keep the 6 s rest after the set, a valid calibration window.)"""
+    lefts = [r for r in truth.reps if r.kind == "snatch" and r.hand == "L"]
+    first = lefts[0]
+    a, b = next(s for s in truth.sets if s[0] <= first.i_low <= s[1])
+    in_set = [r for r in lefts if a <= r.i_low <= b]
+    mid = (in_set[0].i_low + in_set[-1].i_low) // 2
+    run, truth = crop(run, truth, mid / truth.fs_true)
+    return truncate(run, truth, truth.sets[0][1] + round(truth.fs_true) + 1)
+
+
+def _demo_markers(run: Run, truth: Truth) -> list[tuple[int, str]]:
+    """The validate notebook's marker plan (a table lift tap, then one per set)."""
+    first_move = next(i1 for _, i1, kind in truth.anchor_windows if kind == "rest")
+    marks = [(0, "rest"), (first_move - 400, "table lift 74cm")]
+    for (i_start, _), text in zip(truth.sets, ["swing 2H", "snatch L", "snatch R"]):
+        marks.append((i_start - 400, text))
+    return marks
+
+
+SNATCH_LR = [Rest(3), Snatch(8, "L"), Rest(6), Snatch(8, "R"), Hold(3), Rest(4)]
+
+SCENARIOS: dict[str, Scenario] = {
+    "swings": Scenario([Rest(3), Swing(10), Rest(4)], SimConfig(), _identity),
+    "snatch_lr": Scenario(SNATCH_LR, SimConfig(), _identity),
+    "mixed_demo": Scenario([Rest(6), TableLift(0.74), Rest(6), Swing(10), Rest(10),
+                            Snatch(8, "L"), Rest(10), Snatch(8, "R"), Hold(5), Rest(6)],
+                           SimConfig(), _identity, _demo_markers),
+    "partial": Scenario([Rest(3), Swing(6), Rest(4), PartialRep(), Rest(4)], SimConfig(),
+                        _identity),
+    "gap_bridged": Scenario(SNATCH_LR, SimConfig(), _fourth_left_pull(0.1)),
+    "gap_pull": Scenario(SNATCH_LR, SimConfig(), _fourth_left_pull(0.4)),
+    "clock_scale": Scenario([Rest(3), Swing(6), Rest(4), Snatch(6, "R"), Rest(4)],
+                            SimConfig(clock_error=-0.01, acc_scale=1.03, mount_angle_deg=120,
+                                      seed=5), _identity),
+    "no_still": Scenario(SNATCH_LR, SimConfig(), _crop_mid_first_left_set),
+}
