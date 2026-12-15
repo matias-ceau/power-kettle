@@ -511,7 +511,7 @@ class PipelineTest {
         val cfg = AnalysisConfig()
         val (calib, imu, warnings) = calibrateRun(scaleRun(withGap(gapSim, i0, 200)), bell, cfg.calibration, null)
         val m = motionStagesWith(imu, calib, bell, cfg, null, null, false, gapTiltMaxIter = 0)
-        val reps = repsOf(sessionResult(imu, calib, m, warnings, cfg, null))
+        val reps = repsOf(sessionResult(imu, calib, m, warnings, cfg, null, BellProfile()))
         val flagged = reps.indices.filter { "orientation" in reps[it].flags }
         assertEquals((4 until 12).toList(), flagged)
         assertTrue(flagged.all { "low_conf" in reps[it].flags })

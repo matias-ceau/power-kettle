@@ -118,6 +118,14 @@ def test_snatch_put_down_ends_at_the_floor_rest():
     assert truth.sets[0][1] >= last.i_end - 1
 
 
+def test_swing_put_down_ends_at_the_floor_rest():
+    _, truth = simulate([Rest(3), Swing(8, put_down=True), Rest(5)], cfg=quiet())
+    assert [r.kind for r in truth.reps] == ["swing"] * 8
+    assert truth.reps[-1].i_end == windows(truth, "rest")[-1][0]
+    lows = [i for i, k in truth.anchors if k == "low"]
+    assert lows == sorted({r.i_low for r in truth.reps} | {r.i_end for r in truth.reps[:-1]})
+
+
 def test_sensor_frame_conventions():
     cfg = SimConfig()
     r_sb = sensor_from_bell(cfg.mount_angle_deg)

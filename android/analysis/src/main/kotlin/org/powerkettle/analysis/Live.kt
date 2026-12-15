@@ -53,6 +53,47 @@ const val LOCKOUT_CONFIRM_S = 0.15 // a lockout still going on confirms a top on
 private const val INITIAL_CAPACITY = 4096
 private const val MAX_ROWS = Int.MAX_VALUE / 6 // rows the buffers can hold (6 int16 per row)
 
+/**
+ * The rule that confirms the top of a rep after the low at row [low], given the first [n] rows of
+ * data (shared by [LiveAnalyser], which applies it to the data received, and the batch's
+ * `withPutDownTops`, which replays it sample by sample): the first hand-held static window of
+ * [held] after the low (ended, or lasting LOCKOUT_CONFIRM_S) that [height] puts at least
+ * `floorMaxHeightM` above the low (a lockout), else the θ minimum since the low (a swing top) once
+ * θ has risen `prominenceDeg` above it and the bell falls faster than DESCENT_MIN_MS (vertical
+ * velocity integrated from the low); with [swingMinHeightM] the swing top must also be that high
+ * above the low (live sets none). [height]: the top's height over the low with the top as a
+ * zero-velocity anchor; [tilt]: θ of rows [low, n). Null if nothing is confirmed (yet).
+ */
+internal fun confirmTop(
+    low: Int, n: Int, held: List<IntRange>, fs: Double, acfg: AnchorConfig, aCom: Mat, t: DoubleArray,
+    height: (Anchor) -> Double, tilt: () -> DoubleArray, swingMinHeightM: Double? = null,
+): Anchor? {
+    val grown = ceil(LOCKOUT_CONFIRM_S * fs - 1e-9).toInt()
+    for (w in held) {
+        val a = w.first
+        val b = min(w.last + 1, n) // data to row n only
+        if (a <= low || a >= n || (b == n && b - a < grown)) continue // still growing and short: wait
+        val top = Anchor(a, b - 1, AnchorKind.TOP_LOCKOUT)
+        if (height(top) >= acfg.floorMaxHeightM) return top // false for NaN
+    }
+    val th = tilt()
+    if (th.isEmpty()) return null
+    var im = 0 // np.argmin: the first minimum, or the first NaN
+    for (j in th.indices) {
+        if (th[j].isNaN()) { im = j; break }
+        if (th[j] < th[im]) im = j
+    }
+    if (!(npMax(th, im, th.size) - th[im] >= Math.toRadians(acfg.prominenceDeg))) return null
+    val parts = DoubleArray(n - 1 - low) { // from v = 0 at the low
+        val i = low + it
+        0.5 * (aCom[i + 1, 2] + aCom[i, 2]) * (t[i + 1] - t[i])
+    }
+    if (!(pairwiseSum(parts) < -DESCENT_MIN_MS)) return null // false for NaN (a gap): wait for the next low
+    val top = Anchor(low + im, low + im, AnchorKind.TOP_SWING)
+    if (swingMinHeightM != null && !(height(top) >= swingMinHeightM)) return null // false for NaN
+    return top
+}
+
 /** An event of [LiveAnalyser.feed]; [toJson] is Python's event dict (same keys, in the same order). */
 sealed interface LiveEvent {
     fun toJson(): JsonObject
@@ -537,32 +578,12 @@ private class Window(
      */
     fun liveTop(low: Int, cfg: AnalysisConfig): Pair<Anchor, Integrated>? {
         val acfg = cfg.anchors
-        val held = staticWindows(imu, acfg).second
         val n = imu.t.size
-        val grown = ceil(LOCKOUT_CONFIRM_S * imu.fs - 1e-9).toInt()
-        for (w in held) {
-            val a = w.first
-            val b = w.last + 1
-            if (a <= low || (b == n && b - a < grown)) continue // still growing and short: wait
-            val top = Anchor(a, b - 1, AnchorKind.TOP_LOCKOUT)
-            val arrays = withTop(low, top)
-            if (arrays.pos[(a + b - 1) / 2, 2] - arrays.pos[low, 2] >= acfg.floorMaxHeightM) return top to arrays // false for NaN
-        }
-        val th = sagittalTilt(m.q.slice(low, m.q.rows), calib, forwardAt(low))
-        var im = 0 // np.argmin: the first minimum, or the first NaN
-        for (j in th.indices) {
-            if (th[j].isNaN()) { im = j; break }
-            if (th[j] < th[im]) im = j
-        }
-        if (!(npMax(th, im, th.size) - th[im] >= Math.toRadians(acfg.prominenceDeg))) return null
-        val t = imu.t
-        val az = m.kin.aCom
-        val parts = DoubleArray(n - 1 - low) { // from v = 0 at the low
-            val i = low + it
-            0.5 * (az[i + 1, 2] + az[i, 2]) * (t[i + 1] - t[i])
-        }
-        if (!(pairwiseSum(parts) < -DESCENT_MIN_MS)) return null // false for NaN (a gap): wait for the next low
-        val top = Anchor(low + im, low + im, AnchorKind.TOP_SWING)
+        val top = confirmTop(
+            low, n, staticWindows(imu, acfg).second, imu.fs, acfg, m.kin.aCom, imu.t,
+            height = { top -> withTop(low, top).let { it.pos[(top.i0 + top.i1) / 2, 2] - it.pos[low, 2] } },
+            tilt = { sagittalTilt(m.q.slice(low, n), calib, forwardAt(low)) },
+        ) ?: return null
         return top to withTop(low, top)
     }
 }

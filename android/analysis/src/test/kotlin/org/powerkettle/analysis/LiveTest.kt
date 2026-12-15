@@ -527,7 +527,7 @@ class LiveTest {
         val cfg = AnalysisConfig()
         val (calib, imu, warnings) = calibrateRun(scaleRun(run), bell, cfg.calibration, null)
         val m = motionStagesWith(imu, calib, bell, cfg, null, null, false, gapTiltMaxIter = 0)
-        val ref = batchReps(sessionResult(imu, calib, m, warnings, cfg, null))
+        val ref = batchReps(sessionResult(imu, calib, m, warnings, cfg, null, BellProfile()))
         val reps = ofType<RepEvent>(events).map { it.second }
         assertEquals((4 until 12).toList(), ref.indices.filter { "orientation" in ref[it].flags })
         assertEquals(ref.map { it.kind }, reps.map { it.kind })

@@ -224,6 +224,7 @@ SCENARIOS: dict[str, Scenario] = {
     # Task 15: the last rep is put down from the top (no closing backswing)
     "put_down": Scenario([Rest(3), Snatch(6, "R", put_down=True), Rest(5)], SimConfig(),
                          _identity),
+    "put_down_swing": Scenario([Rest(3), Swing(8, put_down=True), Rest(5)], SimConfig(), _identity),
     "live_long_hold": Scenario([Rest(3), Snatch(3), Hold(60), Snatch(3), Rest(4)], SimConfig(),
                                _identity),
 }

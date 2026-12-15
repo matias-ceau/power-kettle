@@ -72,49 +72,41 @@ class PutDownTops(val anchors: List<Anchor>, val v: Mat, val pos: Mat, val p: Do
 /**
  * The anchors of [m] with a top added for every bell put down from the top (algorithm 2): the last
  * low of a set followed directly by its floor rest, with a top in between that the anchors do not
- * hold (they place a top only between two lows). Found as the live analyser does after a low
- * (`liveTop`): a hand-held static window between the low and the rest at least
- * `cfg.floorMaxHeightM` above the low (position integrated with the window as a zero-velocity
- * anchor), else the θ minimum since the low when θ rises `cfg.prominenceDeg` above it before the
- * rest (no falling-speed test: the rest ends the window) and it lies at least [minApexM] (the
- * smallest swing apex) above the low: a lower "top" is the bell moved about on the way to the floor. Velocity, position and power are
- * integrated again with the tops, which changes them only between the low and the rest; [m]'s
- * arrays are returned unchanged (and `anchors` is [m]'s) when no top is found.
+ * hold (they place a top only between two lows). The top is confirmed by the rule live applies
+ * ([confirmTop]), replayed on the data sample by sample from the low: the first sample at which a
+ * lockout or a swing top (θ prominence and fall speed) is confirmed counts, the top being the one
+ * found in the data up to that sample. Velocity, position and power are integrated again with the
+ * tops, which changes them only between the low and the rest; [m]'s arrays are returned unchanged
+ * (and `anchors` is [m]'s) when no top is found. A put-down at the very end of a run, with no
+ * floor rest recorded after it, is not found (live sends it): a rep needs the rest to end it.
+ * [massKg]: the bell's mass, for the power.
  */
-fun withPutDownTops(imu: ImuData, calib: Calibration, m: Motion, massKg: Double, cfg: AnchorConfig = AnchorConfig(), minApexM: Double = ClassifierConfig().swingMinApexM): PutDownTops {
+fun withPutDownTops(imu: ImuData, calib: Calibration, m: Motion, massKg: Double, cfg: AnchorConfig = AnchorConfig()): PutDownTops {
     val sorted = m.anchors.sorted()
-    var held: List<IntRange>? = null
     val tops = ArrayList<Anchor>()
-    fun heightAbove(lo: Anchor, cand: Anchor): Double { // the top's height over the low, integrated with the top as an anchor
-        val anchors = (sorted + cand).sorted()
-        val pos = segmentPosition(segmentVelocity(m.kin.aCom, imu.t, anchors), imu.t, anchors)
-        return pos[(cand.i0 + cand.i1) / 2, 2] - pos[lo.i0, 2]
-    }
+    var held: List<IntRange>? = null
     for (k in 0 until sorted.size - 1) {
         val lo = sorted[k]
         val rest = sorted[k + 1]
         if (lo.kind != AnchorKind.LOW || rest.kind != AnchorKind.REST) continue
-        val windows = held ?: staticWindows(imu, cfg).second.also { held = it }
-        var top: Anchor? = null
-        for (w in windows) {
-            if (w.first <= lo.i0 || w.last >= rest.i0) continue
-            val cand = Anchor(w.first, w.last, AnchorKind.TOP_LOCKOUT)
-            if (heightAbove(lo, cand) >= cfg.floorMaxHeightM) { top = cand; break } // false for NaN
-        }
-        if (top == null && rest.i0 - lo.i0 >= 3) {
-            val st = m.stretches.firstOrNull { lo.i0 >= it.s0 && lo.i0 < it.s1 }
-            if (st != null) {
-                val th = sagittalTilt(m.q.slice(lo.i0, rest.i0), calib, st.forward)
-                var im = 0 // np.argmin: the first minimum, or the first NaN
-                for (j in th.indices) {
-                    if (th[j].isNaN()) { im = j; break }
-                    if (th[j] < th[im]) im = j
-                }
-                if (npMax(th, im, th.size) - th[im] >= Math.toRadians(cfg.prominenceDeg)) { // false for NaN
-                    val cand = Anchor(lo.i0 + im, lo.i0 + im, AnchorKind.TOP_SWING)
-                    if (heightAbove(lo, cand) >= minApexM) top = cand // lower: moved about on the way to the floor
-                }
-            }
+        val windows = (held ?: staticWindows(imu, cfg).second.also { held = it }).filter { it.first > lo.i0 && it.first < rest.i0 }
+        val st = m.stretches.firstOrNull { lo.i0 >= it.s0 && lo.i0 < it.s1 }
+        val th = if (st != null && rest.i0 - lo.i0 > MIN_TOP_SPAN) sagittalTilt(m.q.slice(lo.i0, rest.i0), calib, st.forward) else null
+        if (windows.isEmpty() && (th == null || !risesBy(th, Math.toRadians(cfg.prominenceDeg)))) continue // no top can be confirmed
+        val failed = HashMap<Int, Int>() // window start -> clipped end of its last failed height test
+        val stride = Math.rint(RETRY_HEIGHT_S * imu.fs).toInt()
+        val top = (lo.i0 + 2..rest.i0).firstNotNullOfOrNull { n ->
+            confirmTop(
+                lo.i0, n, windows, imu.fs, cfg, m.kin.aCom, imu.t,
+                height = { cand ->
+                    val last = failed[cand.i0]
+                    if (cand.kind != AnchorKind.TOP_LOCKOUT) heightOver(imu, m, lo, rest, cand)
+                    else if (last != null && cand.i1 - last < stride) Double.NaN // retried only every RETRY_HEIGHT_S
+                    else heightOver(imu, m, lo, rest, cand).also { if (!(it >= cfg.floorMaxHeightM)) failed[cand.i0] = cand.i1 }
+                },
+                tilt = { th?.copyOf(n - lo.i0) ?: DoubleArray(0) },
+                swingMinHeightM = SWING_TOP_MIN_HEIGHT_M,
+            )
         }
         if (top != null) tops.add(top)
     }
@@ -122,6 +114,43 @@ fun withPutDownTops(imu: ImuData, calib: Calibration, m: Motion, massKg: Double,
     val anchors = (sorted + tops).sorted()
     val v = segmentVelocity(m.kin.aCom, imu.t, anchors)
     return PutDownTops(anchors, v, segmentPosition(v, imu.t, anchors), power(m.kin.aCom, v, massKg))
+}
+
+/**
+ * Batch only: a swing top lower than this above its low is the bell moved about on the way to the
+ * floor, not a lift. Without it `gap_pull` (anchors garbled by the known unbridged-gap heading bug)
+ * gains a spurious rep; live cannot take it (its own garbled confirmations there are negative too).
+ */
+private const val SWING_TOP_MIN_HEIGHT_M = 0.1
+private const val MIN_TOP_SPAN = 3 // rows between a low and its rest for θ to hold a minimum and a rise
+private const val RETRY_HEIGHT_S = 0.05 // a lockout window that failed the height test is retried this much later
+
+/** True if θ rises by [min] above its running minimum somewhere (the prominence test of [confirmTop], at any length). */
+private fun risesBy(th: DoubleArray, min: Double): Boolean {
+    var lowest = Double.POSITIVE_INFINITY
+    for (x in th) {
+        if (x.isNaN()) return true // argmin lands on NaN: let confirmTop decide
+        if (x < lowest) lowest = x
+        if (x - lowest >= min) return true
+    }
+    return false
+}
+
+/**
+ * Height of the top [cand] over the low [lo] (z at its middle row), integrated over rows from the
+ * low to the start of [rest] only, with the low, the top and the rest as zero-velocity anchors.
+ */
+private fun heightOver(imu: ImuData, m: Motion, lo: Anchor, rest: Anchor, cand: Anchor): Double {
+    val s = lo.i0
+    val edge = Math.rint(REST_EDGE_S * imu.fs).toInt()
+    val e = minOf(rest.i1, rest.i0 + 2 * edge + 2) // enough of the rest for its core to start where it does
+    val a = listOf(
+        Anchor(0, 0, AnchorKind.LOW), Anchor(cand.i0 - s, cand.i1 - s, cand.kind), Anchor(rest.i0 - s, e - s, AnchorKind.REST),
+    )
+    val t = imu.t.copyOfRange(s, e + 1)
+    val v = segmentVelocity(m.kin.aCom.slice(s, e + 1), t, a)
+    val pos = segmentPosition(v, t, a)
+    return pos[(cand.i0 + cand.i1) / 2 - s, 2]
 }
 
 /** (rest before or null, run of non-rest anchors, rest after or null) per set. */

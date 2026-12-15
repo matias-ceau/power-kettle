@@ -337,9 +337,9 @@ internal fun analyseRunTimed(
 /** The rest of [analyseRun] after [motionStages]: sets, labels, paths and metrics. */
 internal fun sessionResult(
     imu: ImuData, calib: Calibration, m: Motion, warnings: List<String>, cfg: AnalysisConfig, labels: Map<Long, RepLabel>?,
-    bell: BellProfile = BellProfile(),
+    bell: BellProfile,
 ): SessionResult {
-    val pd = withPutDownTops(imu, calib, m, bell.massKg, cfg.anchors, cfg.classifier.swingMinApexM) // algorithm 2: a final rep put down from the top counts
+    val pd = withPutDownTops(imu, calib, m, bell.massKg, cfg.anchors) // algorithm 2: a final rep put down from the top counts
     val sets = buildSets(pd.anchors, imu, m.q, calib, pd.v, pd.pos, pd.p, cfg.classifier, m.suspect)
     if (!labels.isNullOrEmpty()) applyLabels(sets.flatMap { it.reps }, labels, imu.firstIndex, imu.fs)
 
