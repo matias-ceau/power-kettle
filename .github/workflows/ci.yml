@@ -44,6 +44,10 @@ jobs:
           python-version: "3.12"
       - run: pip install numpy pytest  # the oracle imports tests/test_live.py, which imports pytest
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          # Write the dependency cache on every branch, not only main: without it each run
+          # downloads the Kotlin/Android plugins again and Maven Central answers 429.
+          cache-read-only: false
       - run: ./gradlew :analysis:test
         working-directory: android
 
@@ -60,6 +64,10 @@ jobs:
           python-version: "3.12"
       - run: pip install numpy pytest  # the oracle imports tests/test_live.py, which imports pytest
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          # Write the dependency cache on every branch, not only main: without it each run
+          # downloads the Kotlin/Android plugins again and Maven Central answers 429.
+          cache-read-only: false
       - run: ./gradlew :bench:assembleDebug  # ANDROID_HOME is set on GitHub's Ubuntu runners
         working-directory: android
       - uses: actions/upload-artifact@v4
