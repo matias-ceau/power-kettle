@@ -80,4 +80,34 @@ object Oracle {
             throw AssertionError("$what: expected $expected, got $actual")
         }
     }
+
+    private fun close(expected: Double, actual: Double): Boolean {
+        if (expected.isNaN() || actual.isNaN()) return expected.isNaN() && actual.isNaN()
+        return expected == actual || abs(actual - expected) <= 1e-9 + 1e-6 * abs(expected)
+    }
+
+    /**
+     * Compares an `(N, k)` oracle array with a [Mat] element by element (the global tolerance, NaN
+     * equals NaN). With [quaternion], each row matches when it equals the expected row or its
+     * negative (q and -q are the same rotation).
+     */
+    fun assertMatClose(expected: NpyArray, actual: Mat, what: String, quaternion: Boolean = false) {
+        if (expected.shape.size != 2 || expected.shape[0] != actual.rows || expected.shape[1] != actual.cols) {
+            throw AssertionError("$what: expected shape ${expected.shape.toList()}, got ${actual.rows}x${actual.cols}")
+        }
+        val k = actual.cols
+        for (i in 0 until actual.rows) {
+            var plain = true
+            var negated = quaternion
+            for (j in 0 until k) {
+                val e = expected.doubles[i * k + j]
+                val a = actual.data[i * k + j]
+                if (plain && !close(e, a)) plain = false
+                if (negated && !close(e, -a)) negated = false
+                if (!plain && !negated) {
+                    throw AssertionError("$what: row $i col $j: expected $e, got $a")
+                }
+            }
+        }
+    }
 }
