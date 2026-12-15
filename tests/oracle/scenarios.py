@@ -95,6 +95,7 @@ def _demo_markers(run: Run, truth: Truth) -> list[tuple[int, str]]:
 
 SNATCH_LR = [Rest(3), Snatch(8, "L"), Rest(6), Snatch(8, "R"), Hold(3), Rest(4)]
 TREMOR_HOLD = [Rest(3), Snatch(2, "R"), Hold(5), Rest(4)]
+HANDS = [Rest(3), Snatch(4, "R"), Rest(4), Snatch(4, "L"), Rest(4), Swing(3), Rest(3)]
 
 SCENARIOS: dict[str, Scenario] = {
     "swings": Scenario([Rest(3), Swing(10), Rest(4)], SimConfig(), _identity),
@@ -136,4 +137,13 @@ SCENARIOS: dict[str, Scenario] = {
     "float_residual": Scenario([Rest(3), Swing(15), Rest(3)], SimConfig(float_residual_speed=0.15),
                                _identity),
     "table_lift": Scenario([Rest(3), TableLift(0.74), Rest(3)], SimConfig(), _identity),
+    # test_reps' / test_paths' / test_classify's simulator sessions
+    "reps_main": Scenario([Rest(3), Snatch(8, "L"), Rest(6), Swing(12), Rest(6), Snatch(8, "R"),
+                           Rest(6), PartialRep(), Rest(3)], SimConfig(), _identity),
+    "empty_set": Scenario([Rest(3), Swing(0), Rest(4), Snatch(3, "R"), Rest(3)], SimConfig(),
+                          _identity),
+    "paths_heading": Scenario([Rest(3), Snatch(8, "L"), Rest(6), Swing(12), Rest(6)],
+                              SimConfig(heading_deg=37.0), _identity),
+    "hands_pos": Scenario(HANDS, SimConfig(right_hand_twist_sign=1), _identity),
+    "hands_neg": Scenario(HANDS, SimConfig(right_hand_twist_sign=-1), _identity),
 }

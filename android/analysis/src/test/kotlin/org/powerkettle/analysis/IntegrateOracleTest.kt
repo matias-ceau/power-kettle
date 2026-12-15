@@ -1,6 +1,5 @@
 package org.powerkettle.analysis
 
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -8,30 +7,6 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-
-/** The stages of the Python chain (`make_oracle.write_stages`) computed by the Kotlin port. */
-class Chain(
-    val imu: ImuData, val q: Mat, val bias: Mat, val kin: Kinematics,
-    val rawAnchors: List<Anchor>, val anchors: List<Anchor>, val v: Mat, val pos: Mat, val p: DoubleArray,
-)
-
-/** Scale, calibrate, orientation, kinematics, anchors, v / pos, `refineRests`, v / pos / power again. */
-fun runChain(scenario: String): Chain {
-    val rec = toRecording(readRawLog(File(File(Oracle.dir, scenario), "run.pkraw").readBytes()))
-    val imu = scaleRun(rec.runs[0])
-    val bell = BellProfile()
-    val calib = calibrate(imu, bell)
-    val o = estimateOrientation(imu, calib)
-    val kin = comAcceleration(imu, o.q, calib, o.bias)
-    val cfg = AnchorConfig()
-    val (raw, _) = detectAnchorsAndForwards(imu, o.q, kin, calib, cfg)
-    val v0 = segmentVelocity(kin.aCom, imu.t, raw)
-    val pos0 = segmentPosition(v0, imu.t, raw)
-    val anchors = refineRests(raw, pos0, cfg)
-    val v = segmentVelocity(kin.aCom, imu.t, anchors)
-    val pos = segmentPosition(v, imu.t, anchors)
-    return Chain(imu, o.q, o.bias, kin, raw, anchors, v, pos, power(kin.aCom, v, bell.massKg))
-}
 
 /**
  * The whole chain of `stages/` run in Kotlin from each scenario's recording (Tasks 4-10) against
