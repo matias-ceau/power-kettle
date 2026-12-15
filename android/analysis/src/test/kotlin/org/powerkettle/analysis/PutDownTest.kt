@@ -10,10 +10,10 @@ import kotlinx.serialization.json.jsonObject
 
 /**
  * Scenarios whose batch result (and the live `finish()`, the batch of the live analyser) changed
- * with algorithm 2 and is therefore checked against `truth.json` instead of the Python oracle:
+ * with algorithm 2 or 3 and is therefore checked against `truth.json` instead of the Python oracle:
  * `put_down` and `put_down_swing`, whose last rep is put down from the top (the oracle, algorithm
  * 1, does not count it; their stage checks and live events still compare with Python), and the
- * scenarios of [CHANGED_BY_SPLIT] (a stretch split at an unbridged gap).
+ * scenarios of [CHANGED_BY_SPLIT] (a stretch split at an unbridged gap, algorithm 3).
  */
 val RESULT_CHECKED_AGAINST_TRUTH: Set<String> = setOf("put_down", "put_down_swing") + CHANGED_BY_SPLIT.keys
 
@@ -55,7 +55,7 @@ class PutDownTest {
         val reps = batch.sets.flatMap { it.reps }
         assertEquals(n, truth.size)
         assertRepsMatchTruth(sc, batch)
-        assertEquals("2", batch.algorithmVersion)
+        assertEquals(ALGORITHM_VERSION, batch.algorithmVersion)
         assertEquals(1, batch.sets.size)
 
         val last = reps.last()

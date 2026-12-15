@@ -11,7 +11,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * The scenarios with a stretch split at an unbridged gap (Task 16, algorithm 2; the Python oracle
+ * The scenarios with a stretch split at an unbridged gap (Task 16, algorithm 3; the Python oracle
  * keeps one θ plane per stretch). The oracle tests check that exactly these scenarios split.
  */
 val SPLIT_AT_GAP: Set<String> = setOf("gap_before_calibration", "gap_open_end", "gap_pull")

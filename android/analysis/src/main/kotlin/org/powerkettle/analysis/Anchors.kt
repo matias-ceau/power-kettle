@@ -43,7 +43,7 @@ import kotlin.math.sqrt
  * with a low; a top anchor is only placed between two consecutive lows with no rest between them,
  * so a rest is always next to a low or another rest, never a top. Known limits: see `anchors.py`.
  *
- * Unbridged gaps (algorithm 2, not in the Python): the rotation during a gap that orientation
+ * Unbridged gaps (algorithm 3, not in the Python): the rotation during a gap that orientation
  * cannot bridge ([gapRegions]) is lost, so the heading on the far side of it (seen from the
  * calibration window) is off by an unknown yaw, up to ~90° for a gap mid snatch pull. A stretch
  * holding such a gap is therefore split there into pieces, each with its own motion sums, axis
