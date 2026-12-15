@@ -88,8 +88,12 @@ data class AnalysisConfig(
     val powerFloorW: Double? = null,
 )
 
-/** A label correction of one rep: either field may be absent (null). */
-data class RepLabel(val kind: String? = null, val hand: String? = null)
+/**
+ * A label correction of one rep: [kind] and [hand] may be absent (null). [phoneMs], the phone
+ * clock time of the label, picks the run of a multi-run session ([analyseSession]); a run's sample
+ * indices restart at 0 after a box restart, so the key alone does not say which run it is in.
+ */
+data class RepLabel(val kind: String? = null, val hand: String? = null, val phoneMs: Double? = null)
 
 /**
  * Result of [analyseRun]. Beyond the session-level fields, [setMetrics] holds one [SetMetrics]

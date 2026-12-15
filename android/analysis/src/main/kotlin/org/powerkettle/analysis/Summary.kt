@@ -50,27 +50,36 @@ private fun repFields(r: Rep): List<Pair<String, Any?>> = listOf(
     "features" to r.features,
 )
 
+/** The scalar fields of a set and its metrics (the set entries of the summary). */
+internal fun setFields(s: SetResult, metrics: SetMetrics?): LinkedHashMap<String, Any?> = linkedMapOf(
+    "i_start" to s.iStart, "i_end" to s.iEnd, "t_start" to s.tStart, "t_end" to s.tEnd,
+    "rest_before_s" to s.restBeforeS, "n_reps" to s.reps.size, "metrics" to metrics,
+)
+
+/** A rep entry of the summary: [index], its [set], the time of its low [tLow] and its scalar fields. */
+internal fun repEntry(index: Int, set: Int, tLow: Double, r: Rep): LinkedHashMap<String, Any?> {
+    val d = linkedMapOf<String, Any?>("index" to index, "set" to set, "t_low" to tLow)
+    d.putAll(repFields(r))
+    return d
+}
+
+/** The calibration entry of the summary. */
+internal fun calibrationFields(c: Calibration): LinkedHashMap<String, Any?> =
+    linkedMapOf("g_measured" to c.gMeasured, "gyro_bias" to c.gyroBias, "up_s" to c.upS, "out_s" to c.outS)
+
 /** `SessionResult.summary()`: session metrics, per-set metrics and per-rep scalar fields. */
 internal fun summaryOf(res: SessionResult): JsonObject {
     val reps = ArrayList<Map<String, Any?>>()
     val sets = ArrayList<Map<String, Any?>>()
     for ((k, s) in res.sets.withIndex()) {
-        sets.add(linkedMapOf(
-            "i_start" to s.iStart, "i_end" to s.iEnd, "t_start" to s.tStart, "t_end" to s.tEnd,
-            "rest_before_s" to s.restBeforeS, "n_reps" to s.reps.size, "metrics" to res.setMetrics.getOrNull(k),
-        ))
-        for (r in s.reps) {
-            val d = linkedMapOf<String, Any?>("index" to reps.size, "set" to k, "t_low" to res.t[r.iLow])
-            d.putAll(repFields(r))
-            reps.add(d)
-        }
+        sets.add(setFields(s, res.setMetrics.getOrNull(k)))
+        for (r in s.reps) reps.add(repEntry(reps.size, k, res.t[r.iLow], r))
     }
-    val c = res.calib
     return jsonable(linkedMapOf(
         "algorithm_version" to res.algorithmVersion,
         "duration_s" to res.durationS,
         "warnings" to res.warnings.toList(),
-        "calibration" to linkedMapOf("g_measured" to c.gMeasured, "gyro_bias" to c.gyroBias, "up_s" to c.upS, "out_s" to c.outS),
+        "calibration" to calibrationFields(res.calib),
         "metrics" to res.metrics,
         "sets" to sets,
         "reps" to reps,
