@@ -69,6 +69,24 @@ class RawLogTest {
         assertEquals(log, readRawLog(writeRawLog(log.meta, log.records)))
     }
 
+    /** Appending (spec 6.2): the header, then each record as it arrives, gives writeRawLog's bytes. */
+    @Test
+    fun headerThenRecordsIsTheWholeFile() {
+        val meta = buildJsonObject { put("app", "test"); put("bell", "32 kg Ø") }
+        val records = listOf(
+            RawRecord(1, 0.5, pkt(0, 0, 19)), RawRecord(2, 1.0, statusBytes(sampleIndex = 19)),
+            RawRecord(3, 2.0, "snatch L".toByteArray()), RawRecord(4, 3.0, "{\"e\":\"x\"}".toByteArray()),
+            RawRecord(9, 4.0, ByteArray(0)),
+        )
+        var appended = encodeRawLogHeader(meta)
+        for (r in records) appended += encodeRawRecord(r)
+        assertContentEquals(writeRawLog(meta, records), appended)
+        assertEquals(RawLog(meta, records), readRawLog(appended))
+        assertContentEquals(writeRawLog(meta, emptyList()), encodeRawLogHeader(meta))
+        assertFailsWith<IllegalArgumentException> { encodeRawRecord(RawRecord(1, 0.0, ByteArray(0x10000))) }
+        assertFailsWith<IllegalArgumentException> { encodeRawRecord(RawRecord(256, 0.0, ByteArray(0))) }
+    }
+
     @Test
     fun writtenLayout() {
         val bytes = writeRawLog(buildJsonObject { put("a", 1) }, listOf(RawRecord(3, 2.0, "hi".toByteArray())))

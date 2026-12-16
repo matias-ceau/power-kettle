@@ -167,21 +167,36 @@ private fun dumpString(s: String, out: StringBuilder) {
     out.append('"')
 }
 
-fun writeRawLog(meta: JsonObject, records: List<RawRecord>): ByteArray {
+/**
+ * The start of a `.pkraw` file: MAGIC, the meta length (u32) and the meta JSON. A recording
+ * appends to its file as data arrives (spec §6.2): write this once, then [encodeRawRecord] per
+ * record; header and records concatenated are [writeRawLog]'s bytes.
+ */
+fun encodeRawLogHeader(meta: JsonObject): ByteArray {
     val metaBytes = StringBuilder().also { dumpJson(meta, it) }.toString().toByteArray(Charsets.UTF_8)
+    val out = ByteArray(MAGIC.size + META_LEN_BYTES + metaBytes.size)
+    MAGIC.copyInto(out, 0)
+    ByteBuffer.wrap(out, MAGIC.size, META_LEN_BYTES).order(ByteOrder.LITTLE_ENDIAN).putInt(metaBytes.size)
+    metaBytes.copyInto(out, MAGIC.size + META_LEN_BYTES)
+    return out
+}
+
+/** One record as appended to a `.pkraw` file: type (u8), phone_ms (f64), payload length (u16), payload. */
+fun encodeRawRecord(r: RawRecord): ByteArray {
+    require(r.payload.size <= MAX_PAYLOAD) { "record payload too long: ${r.payload.size} bytes" }
+    require(r.type in 0..255) { "record type out of range: ${r.type}" }
+    val out = ByteArray(REC_HEADER_BYTES + r.payload.size)
+    ByteBuffer.wrap(out, 0, REC_HEADER_BYTES).order(ByteOrder.LITTLE_ENDIAN)
+        .put(r.type.toByte()).putDouble(r.phoneMs).putShort(r.payload.size.toShort())
+    r.payload.copyInto(out, REC_HEADER_BYTES)
+    return out
+}
+
+/** A whole `.pkraw` file: [encodeRawLogHeader], then [encodeRawRecord] per record. */
+fun writeRawLog(meta: JsonObject, records: List<RawRecord>): ByteArray {
     val out = ByteArrayOutputStream()
-    out.write(MAGIC)
-    out.write(ByteBuffer.allocate(META_LEN_BYTES).order(ByteOrder.LITTLE_ENDIAN).putInt(metaBytes.size).array())
-    out.write(metaBytes)
-    for (r in records) {
-        require(r.payload.size <= MAX_PAYLOAD) { "record payload too long: ${r.payload.size} bytes" }
-        require(r.type in 0..255) { "record type out of range: ${r.type}" }
-        out.write(
-            ByteBuffer.allocate(REC_HEADER_BYTES).order(ByteOrder.LITTLE_ENDIAN)
-                .put(r.type.toByte()).putDouble(r.phoneMs).putShort(r.payload.size.toShort()).array(),
-        )
-        out.write(r.payload)
-    }
+    out.write(encodeRawLogHeader(meta))
+    for (r in records) out.write(encodeRawRecord(r))
     return out.toByteArray()
 }
 

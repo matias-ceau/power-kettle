@@ -23,6 +23,8 @@ const testProtocolPy = repoFile("tests/test_protocol.py");
 const bleJs = repoFile("app/js/ble.js");
 const protocolKt = repoFile("android/analysis/src/main/kotlin/org/powerkettle/analysis/Protocol.kt");
 const protocolTestKt = repoFile("android/analysis/src/test/kotlin/org/powerkettle/analysis/ProtocolTest.kt");
+const rawlogJs = repoFile("app/js/rawlog.js");
+const rawlogKt = repoFile("android/analysis/src/main/kotlin/org/powerkettle/analysis/RawLog.kt");
 
 /** The capture groups of `pattern` in `source`. A source that was reworded fails with a hint. */
 function find(source, pattern, what) {
@@ -106,6 +108,19 @@ test("command opcodes are the same in proto.h and protocol.js", () => {
 test("record type numbers are the same in rawlog.js and rawlog.py", () => {
   const ids = find(rawlogPy, /^REC_IMU, REC_STATUS, REC_MARKER, REC_EVENT = (\d+), (\d+), (\d+), (\d+)$/m, "REC_*");
   assert.deepEqual(ids.map(Number), [TYPE.IMU, TYPE.STATUS, TYPE.MARKER, TYPE.EVENT]);
+});
+
+test("the Kotlin .pkraw port has the same magic and record type numbers", () => {
+  const [js] = find(rawlogJs, /^const MAGIC = new TextEncoder\(\)\.encode\("([^"]*)"\);/m, "rawlog.js MAGIC");
+  const [py] = find(rawlogPy, /^MAGIC = b"([^"]*)"/m, "rawlog.py MAGIC");
+  const [kt] = find(rawlogKt, /^val MAGIC: ByteArray = "([^"]*)"\.toByteArray\(Charsets\.US_ASCII\)/m, "RawLog.kt MAGIC");
+  assert.equal(py, js);
+  assert.equal(kt, js);
+  const ktRec = (name) => Number(find(rawlogKt, new RegExp(`^const val ${name} = (\\d+)$`, "m"), name)[0]);
+  assert.deepEqual(
+    ["REC_IMU", "REC_STATUS", "REC_MARKER", "REC_EVENT"].map(ktRec),
+    [TYPE.IMU, TYPE.STATUS, TYPE.MARKER, TYPE.EVENT],
+  );
 });
 
 test("the Kotlin protocol port has the same UUIDs, constants and golden packets", () => {
