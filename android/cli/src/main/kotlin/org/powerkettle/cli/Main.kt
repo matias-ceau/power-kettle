@@ -200,6 +200,15 @@ private fun readFile(path: String): ByteArray = File(path).readBytes()
  */
 private fun readLog(path: String): RawLog = readRawLog(readFile(path), allowTruncatedTail = true)
 
+/**
+ * (the recording at [path], [truncationWarning] of its log). The log's records are not kept: a
+ * 30-minute file's are ~10 MB, and the analysis needs the heap.
+ */
+private fun readRecording(path: String): Pair<Recording, String?> {
+    val log = readLog(path)
+    return toRecording(log) to truncationWarning(log)
+}
+
 /** The warning line for a log whose last record was cut short, null if it is complete. */
 internal fun truncationWarning(log: RawLog): String? =
     if (log.truncatedTailBytes == 0) null
@@ -219,12 +228,11 @@ private fun markerBefore(markers: List<Pair<Long, String>>, sampleIndex: Long): 
     markers.filter { it.first <= sampleIndex }.maxByOrNull { it.first }?.second
 
 private fun analyse(path: String, bellPath: String?, jsonPath: String?, out: PrintStream): Int {
-    val log = readLog(path)
-    val rec = toRecording(log)
+    val (rec, truncated) = readRecording(path)
     val bell = if (bellPath != null) readBell(bellPath) else BellProfile()
     val result = analyseSession(rec, bell)
     out.println("file: $path")
-    truncationWarning(log)?.let { out.println(it) }
+    truncated?.let { out.println(it) }
     out.println("bell: ${pyG(bell.massKg)} kg")
     out.println(report(rec, result).joinToString("\n"))
     if (jsonPath != null) {
