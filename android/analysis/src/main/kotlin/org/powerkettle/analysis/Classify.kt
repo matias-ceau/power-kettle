@@ -25,28 +25,6 @@ data class ClassifierConfig(
 /** kind is snatch | swing | other; hand is L | R | ? (snatch) or - (swing, other). */
 data class Classification(val kind: String, val hand: String, val confidence: Double)
 
-/** `np.max` over x[from, until): NaN if any element is NaN. */
-internal fun npMax(x: DoubleArray, from: Int, until: Int): Double {
-    var m = Double.NEGATIVE_INFINITY
-    for (j in from until until) {
-        val v = x[j]
-        if (v.isNaN()) return Double.NaN
-        if (v > m) m = v
-    }
-    return m
-}
-
-/** `np.max` over column [col] of [m], rows [from, until), read in place: NaN if any element is NaN. */
-internal fun npMaxCol(m: Mat, col: Int, from: Int, until: Int): Double {
-    var best = Double.NEGATIVE_INFINITY
-    for (j in from until until) {
-        val v = m[j, col]
-        if (v.isNaN()) return Double.NaN
-        if (v > best) best = v
-    }
-    return best
-}
-
 /**
  * Signed rotation (rad) about world z accumulated over consecutive world <- body quaternions:
  * the sum of the z-component of the rotation vector of q[k+1] * conj(q[k]) (= the integral of

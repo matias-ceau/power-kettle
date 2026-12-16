@@ -1,7 +1,5 @@
 package org.powerkettle.analysis
 
-import java.math.BigDecimal
-import java.math.RoundingMode
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -43,9 +41,6 @@ const val GAP_TILT_MAX_ITER = 3 // tilt corrections after a gap, each on the anc
 const val GAP_TILT_STEP_DEG = 0.2 // a correction smaller than this ends the iteration
 const val GAP_TILT_RESIDUAL_DEG = 2.0 // tilt error still estimated after the corrections: failed
 
-/** Python's `f"{v:.1f}"`: the exact binary value rounded half to even (Java's `%.1f` rounds half up). */
-private fun pyFixed1(v: Double): String = BigDecimal(v).setScale(1, RoundingMode.HALF_EVEN).toPlainString()
-
 /**
  * [warning] when the orientation reference (`calib.still.first`) lies more than
  * PRE_CALIBRATION_WARN_S into the run (the samples before it are integrated backwards).
@@ -53,7 +48,7 @@ private fun pyFixed1(v: Double): String = BigDecimal(v).setScale(1, RoundingMode
 fun preCalibrationWarning(calib: Calibration, fs: Double): List<String> {
     val s = calib.still.first / fs
     if (s <= PRE_CALIBRATION_WARN_S) return emptyList()
-    return listOf("${pyFixed1(s)} s of data before the calibration window (orientation integrated backwards from it)")
+    return listOf("${pyFixed(s, 1)} s of data before the calibration window (orientation integrated backwards from it)")
 }
 
 /**

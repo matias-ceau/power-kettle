@@ -3,8 +3,6 @@ package org.powerkettle.cli
 import java.io.File
 import java.io.IOException
 import java.io.PrintStream
-import java.math.BigDecimal
-import java.math.RoundingMode
 import kotlin.system.exitProcess
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -16,6 +14,8 @@ import org.powerkettle.analysis.Run
 import org.powerkettle.analysis.SessionAnalysis
 import org.powerkettle.analysis.analyseSession
 import org.powerkettle.analysis.mapMarkers
+import org.powerkettle.analysis.pyFixed
+import org.powerkettle.analysis.pyG
 import org.powerkettle.analysis.readRawLog
 import org.powerkettle.analysis.toRecording
 
@@ -87,17 +87,8 @@ fun run(args: List<String>, out: PrintStream, err: PrintStream): Int {
     }
 }
 
-/** Python's `format(x, ".<digits>f")`: the exact binary value, rounded half to even. */
-internal fun fixed(x: Double, digits: Int): String {
-    if (x.isNaN()) return "nan"
-    if (x.isInfinite()) return if (x > 0) "inf" else "-inf"
-    val s = BigDecimal(x).setScale(digits, RoundingMode.HALF_EVEN).toPlainString()
-    val negative = x < 0 || (x == 0.0 && 1.0 / x < 0)
-    return if (negative && !s.startsWith("-")) "-$s" else s
-}
-
-/** `fixed`, "-" for null / NaN / infinite (Python's `_f`). */
-private fun f(x: Double?, digits: Int): String = if (x == null || !x.isFinite()) "-" else fixed(x, digits)
+/** [pyFixed], "-" for null / NaN / infinite (Python's `_f`). */
+private fun f(x: Double?, digits: Int): String = if (x == null || !x.isFinite()) "-" else pyFixed(x, digits)
 
 /**
  * (accelerometer noise in mg, gyro noise in deg/s, |acc| in g) over the quietest 1 s window of
@@ -151,28 +142,28 @@ internal fun info(path: String): String {
     val durationS = if (times.isEmpty()) 0.0 else (times.max() - times.min()) / 1000.0 // wall-clock span of the log
     val lines = ArrayList<String>()
     lines += "file: $path"
-    lines += "duration: ${fixed(durationS, 3)} s"
+    lines += "duration: ${pyFixed(durationS, 3)} s"
     lines += "runs: ${rec.runs.size}"
     lines += "samples: ${rec.runs.sumOf { it.n }}"
     for ((i, r) in rec.runs.withIndex()) {
         val dropped = r.gaps.sumOf { it.second - it.first - 1 }
         val rateNote = if (r.rateEstimated) "" else " (nominal: no status data)"
-        lines += "  run $i: ${r.n} samples, rate ${fixed(r.rateHz, 2)} Hz$rateNote, " +
+        lines += "  run $i: ${r.n} samples, rate ${pyFixed(r.rateHz, 2)} Hz$rateNote, " +
             "${r.accRangeG} g / ${r.gyroRangeDps} dps, gaps ${r.gaps.size} ($dropped samples dropped)"
         stillNoise(r)?.let { (acc, gyro, g) ->
-            lines += "    quietest 1 s: acc noise ${fixed(acc, 1)} mg, gyro noise ${fixed(gyro, 2)} °/s, |acc| ${fixed(g, 3)} g"
+            lines += "    quietest 1 s: acc noise ${pyFixed(acc, 1)} mg, gyro noise ${pyFixed(gyro, 2)} °/s, |acc| ${pyFixed(g, 3)} g"
         }
     }
     val totalGaps = rec.runs.sumOf { it.gaps.size }
     val totalDropped = rec.runs.sumOf { r -> r.gaps.sumOf { it.second - it.first - 1 } }
     lines += "gaps: $totalGaps ($totalDropped samples dropped)"
     lines += "markers: ${rec.markers.size}"
-    for ((ms, text) in rec.markers) lines += "  ${fixed(ms, 1)} ms  $text"
+    for ((ms, text) in rec.markers) lines += "  ${pyFixed(ms, 1)} ms  $text"
     val timeline = timeline(rec)
     if (timeline.isNotEmpty()) {
         lines += "timeline (seconds from the first record):"
         val first = times.min()
-        for ((ms, text) in timeline) lines += "  ${fixed((ms - first) / 1000.0, 1).padStart(8)}  $text"
+        for ((ms, text) in timeline) lines += "  ${pyFixed((ms - first) / 1000.0, 1).padStart(8)}  $text"
     }
     return lines.joinToString("\n")
 }
@@ -218,7 +209,7 @@ private fun analyse(path: String, bellPath: String?, jsonPath: String?, out: Pri
     val bell = if (bellPath != null) readBell(bellPath) else BellProfile()
     val result = analyseSession(rec, bell)
     out.println("file: $path")
-    out.println("bell: ${g(bell.massKg)} kg")
+    out.println("bell: ${pyG(bell.massKg)} kg")
     out.println(report(rec, result).joinToString("\n"))
     if (jsonPath != null) {
         File(jsonPath).writeText(result.summary().toString(), Charsets.UTF_8)
@@ -226,11 +217,6 @@ private fun analyse(path: String, bellPath: String?, jsonPath: String?, out: Pri
     }
     return if (result.runs.any { it.result != null }) 0 else 1
 }
-
-/** Python's `{x:g}` for the bell mass. */
-private fun g(x: Double): String =
-    if (x == Math.rint(x) && Math.abs(x) < 1e6) x.toLong().toString()
-    else BigDecimal(x).round(java.math.MathContext(6)).stripTrailingZeros().toPlainString()
 
 /** Python's `_report` for a session: a header per run, then its sets (numbered across the runs) and reps. */
 private fun report(rec: Recording, a: SessionAnalysis): List<String> {
@@ -245,8 +231,8 @@ private fun report(rec: Recording, a: SessionAnalysis): List<String> {
         val run = rec.runs[ra.index]
         val markers = mapMarkers(run, rec.markers)
         val first = run.sampleIndex[0]
-        lines += "run ${ra.index}: ${fixed(res.durationS, 1)} s at ${fixed(run.rateHz, 2)} Hz, " +
-            "${res.sets.sumOf { it.reps.size }} reps in ${res.sets.size} sets, |g| ${fixed(res.calib.gMeasured, 3)} m/s²"
+        lines += "run ${ra.index}: ${pyFixed(res.durationS, 1)} s at ${pyFixed(run.rateHz, 2)} Hz, " +
+            "${res.sets.sumOf { it.reps.size }} reps in ${res.sets.size} sets, |g| ${pyFixed(res.calib.gMeasured, 3)} m/s²"
         res.warnings.mapTo(lines) { "  warning: $it" }
         for (ss in a.sets.filter { it.run == ra.index }) {
             val s = ss.set
@@ -256,15 +242,15 @@ private fun report(rec: Recording, a: SessionAnalysis): List<String> {
                 "$kind avg ${f(st.avg, 0)} W best ${f(st.best, 0)} W drop-off ${f(st.dropoff?.let { 100 * it }, 1)} %"
             }
             val marker = markerBefore(markers, first + s.iStart)
-            lines += "set ${ss.number}: ${fixed(s.tStart, 1)}-${fixed(s.tEnd, 1)} s, rest before " +
-                "${fixed(s.restBeforeS, 1)} s, ${s.reps.size} reps ($counts)" +
+            lines += "set ${ss.number}: ${pyFixed(s.tStart, 1)}-${pyFixed(s.tEnd, 1)} s, rest before " +
+                "${pyFixed(s.restBeforeS, 1)} s, ${s.reps.size} reps ($counts)" +
                 (if (power.isNotEmpty()) ", $power" else "") +
-                ", pace ${f(sm.paceRpm, 1)} /min, work ${fixed(sm.workJ / 1000, 2)} kJ" +
+                ", pace ${f(sm.paceRpm, 1)} /min, work ${pyFixed(sm.workJ / 1000, 2)} kJ" +
                 (if (marker != null) ", marker \"$marker\"" else "")
             lines += "  ${"#".padStart(3)} ${"time_s".padStart(7)} ${"kind".padEnd(6)} ${"hand".padEnd(4)} " +
                 "${"power_W".padStart(7)} ${"peak_W".padStart(7)} ${"peak_v".padStart(6)} ${"apex_m".padStart(6)} flags"
             for (r in s.reps) {
-                lines += "  ${repIndex.toString().padStart(3)} ${fixed(res.t[r.iLow], 2).padStart(7)} " +
+                lines += "  ${repIndex.toString().padStart(3)} ${pyFixed(res.t[r.iLow], 2).padStart(7)} " +
                     "${r.kind.padEnd(6)} ${r.hand.padEnd(4)} ${f(r.powerW, 0).padStart(7)} " +
                     "${f(r.peakPowerW, 0).padStart(7)} ${f(r.peakVelocityMs, 2).padStart(6)} " +
                     "${f(r.apexM, 2).padStart(6)} ${r.flags.sorted().joinToString(",").ifEmpty { "-" }}"
@@ -276,7 +262,7 @@ private fun report(rec: Recording, a: SessionAnalysis): List<String> {
     for ((kind, st) in m.byKind.toSortedMap()) {
         lines += "session $kind: ${st.n} reps, avg ${f(st.avg, 0)} W, best ${f(st.best, 0)} W, top-3 ${f(st.top3, 0)} W"
     }
-    lines += "session: work ${fixed(m.workJ / 1000, 2)} kJ, density ${f(m.densityW, 0)} W, " +
-        "active ${fixed(m.activeS, 0)} s, rest ${fixed(m.restS, 0)} s"
+    lines += "session: work ${pyFixed(m.workJ / 1000, 2)} kJ, density ${f(m.densityW, 0)} W, " +
+        "active ${pyFixed(m.activeS, 0)} s, rest ${pyFixed(m.restS, 0)} s"
     return lines
 }

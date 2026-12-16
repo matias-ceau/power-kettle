@@ -1,7 +1,5 @@
 package org.powerkettle.analysis
 
-import java.math.BigDecimal
-import java.math.MathContext
 import kotlin.math.PI
 import kotlin.math.sqrt
 
@@ -16,11 +14,6 @@ private val FIELD_NAMES = listOf(
     "handle_clearance_cm", "handle_tube_circumference_cm", "handle_length_cm", "handle_bar_cm",
     "device_thickness_cm",
 )
-
-/** Python's `format(v, "g")` (six significant digits, no trailing zeros) for the plain-notation range. */
-private fun fmtG(v: Double): String =
-    if (v.isNaN() || v.isInfinite()) v.toString()
-    else BigDecimal(v).round(MathContext(6)).stripTrailingZeros().toPlainString()
 
 data class BellProfile(
     val massKg: Double = 32.0,
@@ -47,8 +40,8 @@ data class BellProfile(
         for ((diam, label) in listOf(bottomFlatDiamCm to "bottom flat", sideFlatDiamCm to "side flat")) {
             if (diam >= ball) {
                 throw IllegalArgumentException(
-                    "bell profile: $label Ø ${fmtG(diam)} cm must be smaller than the ball Ø " +
-                        "${"%.1f".format(java.util.Locale.ROOT, ball)} cm (circumference ${fmtG(circumferenceCm)} cm)")
+                    "bell profile: $label Ø ${pyG(diam)} cm must be smaller than the ball Ø " +
+                        "${pyFixed(ball, 1)} cm (circumference ${pyG(circumferenceCm)} cm)")
             }
         }
     }

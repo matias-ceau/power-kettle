@@ -370,3 +370,66 @@ fun nanmean(x: Mat, from: Int, until: Int): DoubleArray {
     }
     return out
 }
+
+/** |v| of the 3-vector at [o] of [d] (`np.linalg.norm` of a 3-vector, summed in order x, y, z). */
+internal fun norm3(d: DoubleArray, o: Int = 0): Double = sqrt(d[o] * d[o] + d[o + 1] * d[o + 1] + d[o + 2] * d[o + 2])
+
+/** Dot product of two 3-vectors (summed in order x, y, z). */
+internal fun dot3(a: DoubleArray, b: DoubleArray): Double = a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+/** `np.max` over x[from, until): NaN if any element is NaN. */
+internal fun npMax(x: DoubleArray, from: Int, until: Int): Double {
+    var m = Double.NEGATIVE_INFINITY
+    for (j in from until until) {
+        val v = x[j]
+        if (v.isNaN()) return Double.NaN
+        if (v > m) m = v
+    }
+    return m
+}
+
+/** `np.min` over x[from, until): NaN if any element is NaN. */
+internal fun npMin(x: DoubleArray, from: Int, until: Int): Double {
+    var m = Double.POSITIVE_INFINITY
+    for (j in from until until) {
+        val v = x[j]
+        if (v.isNaN()) return Double.NaN
+        if (v < m) m = v
+    }
+    return m
+}
+
+/** `np.max` over column [col] of [m], rows [from, until), read in place: NaN if any element is NaN. */
+internal fun npMaxCol(m: Mat, col: Int, from: Int, until: Int): Double {
+    var best = Double.NEGATIVE_INFINITY
+    for (j in from until until) {
+        val v = m[j, col]
+        if (v.isNaN()) return Double.NaN
+        if (v > best) best = v
+    }
+    return best
+}
+
+/** `np.sum` of a contiguous float64 array: numpy's pairwise summation, bit for bit. */
+internal fun pairwiseSum(a: DoubleArray, from: Int = 0, until: Int = a.size): Double {
+    val n = until - from
+    if (n < 8) {
+        var res = -0.0
+        for (i in from until until) res += a[i]
+        return res
+    }
+    if (n <= 128) {
+        val r = DoubleArray(8) { a[from + it] }
+        var i = 8
+        while (i < n - n % 8) {
+            for (j in 0 until 8) r[j] += a[from + i + j]
+            i += 8
+        }
+        var res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]))
+        while (i < n) res += a[from + i++]
+        return res
+    }
+    var n2 = n / 2
+    n2 -= n2 % 8
+    return pairwiseSum(a, from, from + n2) + pairwiseSum(a, from + n2, until)
+}

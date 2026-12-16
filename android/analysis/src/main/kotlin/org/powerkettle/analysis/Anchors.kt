@@ -173,8 +173,6 @@ fun restForward(
         "rest ${rest.i0}..${rest.i1}: bell-up ${Math.round(windowTiltDeg(quats, calib, rest.i0, rest.i1))}° from " +
             "vertical (not standing upright), forward undefined")
 
-private fun dot2(a: DoubleArray, b: DoubleArray) = a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-
 private fun neg(v: DoubleArray) = DoubleArray(v.size) { -v[it] }
 
 /**
@@ -192,7 +190,7 @@ private fun forwardChain(
     val chain = ArrayList<DoubleArray>(rests.size)
     for (r in rests) {
         var f = windowForward(quats, calib, r.first, r.last, uprightMaxDeg)
-        f = if (f == null) prev else if (dot2(f, prev) < 0.0) neg(f) else f
+        f = if (f == null) prev else if (dot3(f, prev) < 0.0) neg(f) else f
         chain.add(f)
         prev = f
     }
@@ -202,17 +200,6 @@ private fun forwardChain(
 private fun horizontal(v: DoubleArray): DoubleArray {
     val nrm = sqrt(v[0] * v[0] + v[1] * v[1])
     return doubleArrayOf(v[0] / nrm, v[1] / nrm, 0.0)
-}
-
-/** `np.min` over th[from, until): NaN if any element is NaN. */
-private fun npMin(th: DoubleArray, from: Int, until: Int): Double {
-    var m = Double.POSITIVE_INFINITY
-    for (j in from until until) {
-        val v = th[j]
-        if (v.isNaN()) return Double.NaN
-        if (v < m) m = v
-    }
-    return m
 }
 
 /** Topographic prominence of the peak th[i] (edges bound the search, as scipy's peak_prominences); NaN as in the Python. */
@@ -319,7 +306,7 @@ private fun motionForwardRange(
         if (sgn != 0) m = StretchMotion(m.uu, m.moving, DoubleArray(3) { sgn * f[it] })
     }
     val ref = m.signRef ?: h
-    return (if (dot2(f, ref) >= 0.0) f else neg(f)) to m
+    return (if (dot3(f, ref) >= 0.0) f else neg(f)) to m
 }
 
 /**

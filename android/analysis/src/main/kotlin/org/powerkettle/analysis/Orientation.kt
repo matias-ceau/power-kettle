@@ -45,7 +45,6 @@ internal fun runs(mask: BooleanArray): Pair<IntArray, IntArray> {
     return starts to stops
 }
 
-private fun norm3(d: DoubleArray, o: Int) = sqrt(d[o] * d[o] + d[o + 1] * d[o + 1] + d[o + 2] * d[o + 2])
 
 private fun isFinite3(d: DoubleArray, o: Int) = d[o].isFinite() && d[o + 1].isFinite() && d[o + 2].isFinite()
 

@@ -1,6 +1,5 @@
 package org.powerkettle.analysis
 
-import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -80,8 +79,6 @@ private fun rowNorms(m: Mat): DoubleArray = DoubleArray(m.rows) { i ->
     sqrt(s)
 }
 
-private fun norm3(v: DoubleArray): Double = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
-
 private fun finiteRow(m: Mat, i: Int): Boolean = m[i, 0].isFinite() && m[i, 1].isFinite() && m[i, 2].isFinite()
 
 /**
@@ -120,16 +117,10 @@ fun findStillWindow(imu: ImuData, cfg: CalibrationConfig = CalibrationConfig()):
         }
     }
     throw CalibrationError(
-        "no still window of ${fmt1(cfg.stillSeconds)} s found (|gyro| < ${pyFloat(cfg.gyroStillMax)} rad/s, " +
-            "|acc| steady within ${fmt0(100 * cfg.accStillTol)} %): start the recording with the bell " +
+        "no still window of ${pyFixed(cfg.stillSeconds, 1)} s found (|gyro| < ${pyStr(cfg.gyroStillMax)} rad/s, " +
+            "|acc| steady within ${pyFixed(100 * cfg.accStillTol, 0)} %): start the recording with the bell " +
             "standing still on the floor")
 }
-
-private fun fmt0(v: Double) = String.format(Locale.ROOT, "%.0f", v)
-private fun fmt1(v: Double) = String.format(Locale.ROOT, "%.1f", v)
-
-/** Python's `str(float)` for the plain-notation values the messages use (`0.05`, `2.0`). */
-private fun pyFloat(v: Double): String = v.toString()
 
 /**
  * [calib] (from its own still window) with the mounting of [prior] (a previous run of the session:
@@ -211,7 +202,7 @@ fun calibrate(
     val off = abs(gMeasured - G) / G
     if (off > G_ERROR_MAX) {
         throw CalibrationError(
-            "bell is still but |f| is ${fmt1(100 * off)} % off g - check accelerometer range/scale")
+            "bell is still but |f| is ${pyFixed(100 * off, 1)} % off g - check accelerometer range/scale")
     }
     val upS = DoubleArray(3) { fMean[it] / gMeasured } // at floor rest specific force points along bell-up
 
@@ -236,7 +227,7 @@ fun calibrate(
     val leverArmS = DoubleArray(3) { outS[it] * lb[0] + lateral[it] * lb[1] + upS[it] * lb[2] }
 
     val warnings = ArrayList<String>()
-    if (off > cfg.gTolerance) warnings.add("accelerometer magnitude off by ${fmt1(100 * off)} %")
+    if (off > cfg.gTolerance) warnings.add("accelerometer magnitude off by ${pyFixed(100 * off, 1)} %")
 
     return Calibration(gyroBias, upS, outS, leverArmS, initialOrientation(upS, outS), win, gMeasured, warnings)
 }

@@ -1,7 +1,5 @@
 package org.powerkettle.analysis
 
-import java.math.BigDecimal
-import java.math.RoundingMode
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -158,35 +156,8 @@ data class Warning(val message: String) : LiveEvent {
     override fun toJson() = eventJson("type" to "warning", "message" to message)
 }
 
-/** Python's `f"{v:.2f}"` (the exact binary value rounded half to even). */
-private fun pyFixed2(v: Double): String = BigDecimal(v).setScale(2, RoundingMode.HALF_EVEN).toPlainString()
-
 /** `np.round(x, 3)`: rint(x * 1000) / 1000. */
 private fun round3(x: Double): Double = Math.rint(x * 1000.0) / 1000.0
-
-/** `np.sum` of a contiguous float64 array: numpy's pairwise summation, bit for bit. */
-internal fun pairwiseSum(a: DoubleArray, from: Int = 0, until: Int = a.size): Double {
-    val n = until - from
-    if (n < 8) {
-        var res = -0.0
-        for (i in from until until) res += a[i]
-        return res
-    }
-    if (n <= 128) {
-        val r = DoubleArray(8) { a[from + it] }
-        var i = 8
-        while (i < n - n % 8) {
-            for (j in 0 until 8) r[j] += a[from + i + j]
-            i += 8
-        }
-        var res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]))
-        while (i < n) res += a[from + i++]
-        return res
-    }
-    var n2 = n / 2
-    n2 -= n2 % 8
-    return pairwiseSum(a, from, from + n2) + pairwiseSum(a, from + n2, until)
-}
 
 /** State at a checkpoint (the window's first sample). */
 private class Carry(
@@ -283,7 +254,7 @@ class LiveAnalyser(
         val len = data.size / 6
         if (row0 > n) {
             gaps.add((f0 + n - 1) to index)
-            events.add(Warning("data gap: ${row0 - n} samples missing at t = ${pyFixed2(n / rateHz)} s"))
+            events.add(Warning("data gap: ${row0 - n} samples missing at t = ${pyFixed(n / rateHz, 2)} s"))
         }
         val r0 = row0.toInt()
         val rows = r0 + len
