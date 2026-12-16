@@ -326,8 +326,13 @@ def _fill_events(truth: Truth, sc: Script, n: int) -> None:
 
     lows: set[int] = set()
     for ev in sc.reps:
-        i_low, i_end = idx(ev.t_low), idx(ev.t_end)
-        lows.update((i_low, i_end))
+        i_low = idx(ev.t_low)
+        if ev.put_down:  # no closing low: the end is the first sample of the floor rest
+            i_end = min(n - 1, math.ceil(ev.t_end * fs - 1e-9))
+            lows.add(i_low)
+        else:
+            i_end = idx(ev.t_end)
+            lows.update((i_low, i_end))
         if ev.kind == "snatch":
             i_top, i_top_end = window(ev.t_top, ev.t_top_end)
             wins.append((i_top, i_top_end, "top_lockout"))

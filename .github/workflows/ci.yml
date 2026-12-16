@@ -31,6 +31,53 @@ jobs:
       - run: npm test
         working-directory: app
 
+  kotlin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy pytest  # the oracle imports tests/test_live.py, which imports pytest
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          # Write the dependency cache on every branch, not only main: without it each run
+          # downloads the Kotlin/Android plugins again and Maven Central answers 429.
+          cache-read-only: false
+      - run: ./gradlew :analysis:test :cli:test
+        working-directory: android
+      # the 30-minute timings (batch, batch with gaps, live) in a 512 MB heap
+      - run: ./gradlew :analysis:slowTest
+        working-directory: android
+
+  bench-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy pytest  # the oracle imports tests/test_live.py, which imports pytest
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          # Write the dependency cache on every branch, not only main: without it each run
+          # downloads the Kotlin/Android plugins again and Maven Central answers 429.
+          cache-read-only: false
+      - run: ./gradlew :bench:assembleDebug  # ANDROID_HOME is set on GitHub's Ubuntu runners
+        working-directory: android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: powerkettle-bench-apk
+          path: android/bench/build/outputs/apk/debug/bench-debug.apk
+
   firmware:
     runs-on: ubuntu-latest
     steps:

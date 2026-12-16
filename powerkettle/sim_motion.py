@@ -40,6 +40,7 @@ class Swing:
     n: int
     apex_m: float = 1.0
     cadence_s: float = 1.2
+    put_down: bool = False  # the last rep goes from its top straight down to the floor
 
 
 MIN_LOCKOUT_S = 0.05
@@ -51,6 +52,7 @@ class Snatch:
     hand: str = "R"
     apex_m: float = 1.6
     lockout_s: float = 0.4  # at least MIN_LOCKOUT_S
+    put_down: bool = False  # the last rep goes from its lockout straight down to the floor
 
 
 @dataclass(frozen=True)
@@ -126,6 +128,7 @@ class RepEvent:
     t_end: float
     kind: str
     hand: str
+    put_down: bool = False  # t_end is the arrival on the floor (no closing backswing)
 
 
 class Script:
@@ -168,16 +171,21 @@ class Script:
             self.poses[-1] = turned
 
     def swing_set(self, n: int, apex: float, cadence_s: float, residual: float,
-                  top_theta: float, kind: str) -> None:
+                  top_theta: float, kind: str, put_down: bool = False) -> None:
         start, k = self.t, cadence_s / 1.2
         self.to(0.8, self.low)
-        for _ in range(n):
+        for i in range(n):
             t_low = self.t
             self.to(0.55 * k, _swing_top(apex, residual, top_theta))
             t_top = self.t
+            if put_down and i == n - 1:
+                self.to(0.8, FLOOR)
+                self.reps.append(RepEvent(t_low, t_top, t_top, self.t, kind, "-", True))
+                break
             self.to(0.65 * k, self.low)
             self.reps.append(RepEvent(t_low, t_top, t_top, self.t, kind, "-"))
-        self.to(1.0, FLOOR)
+        else:
+            self.to(1.0, FLOOR)
         self.sets.append((start, self.t))
 
     def snatch_set(self, mv: Snatch, hold_s: float, twist_sign: int) -> None:
@@ -198,9 +206,14 @@ class Script:
             self.tremor.append((t_top, self.t))
             t_top_end = self.t
             self.to(0.35, drop)
+            if mv.put_down and i == mv.n - 1:
+                self.to(0.8, FLOOR)
+                self.reps.append(RepEvent(t_low, t_top, t_top_end, self.t, "snatch", mv.hand, True))
+                break
             self.to(0.45, self.low)
             self.reps.append(RepEvent(t_low, t_top, t_top_end, self.t, "snatch", mv.hand))
-        self.to(1.0, FLOOR)
+        else:
+            self.to(1.0, FLOOR)
         self.sets.append((start, self.t))
 
 
@@ -215,7 +228,8 @@ def expand(moves: list, float_residual_speed: float = 0.0,
             sc.park(mv.yaw_deg)
             sc.rest(mv.seconds)
         elif isinstance(mv, Swing):
-            sc.swing_set(mv.n, mv.apex_m, mv.cadence_s, float_residual_speed, -90.0, "swing")
+            sc.swing_set(mv.n, mv.apex_m, mv.cadence_s, float_residual_speed, -90.0, "swing",
+                         mv.put_down)
         elif isinstance(mv, PartialRep):
             sc.swing_set(1, mv.apex_m, 1.2, 0.0, -40.0, "other")
         elif isinstance(mv, Snatch):
