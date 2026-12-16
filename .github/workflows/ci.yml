@@ -50,6 +50,9 @@ jobs:
           cache-read-only: false
       - run: ./gradlew :analysis:test :cli:test
         working-directory: android
+      # the 30-minute timings (batch, batch with gaps, live) in a 512 MB heap
+      - run: ./gradlew :analysis:slowTest
+        working-directory: android
 
   bench-apk:
     runs-on: ubuntu-latest

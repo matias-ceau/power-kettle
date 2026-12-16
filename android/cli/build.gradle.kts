@@ -8,8 +8,7 @@ repositories {
 }
 
 dependencies {
-    implementation(project(":analysis"))
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    implementation(project(":analysis")) // brings kotlinx-serialization-json (an api dependency of :analysis)
 
     testImplementation(kotlin("test"))
     testImplementation(platform("org.junit:junit-bom:5.11.3"))
