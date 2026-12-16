@@ -66,8 +66,9 @@ check), the markers you tapped during recording and a timeline of events, gaps
 and markers. `analyse` prints one line per set (numbered across the runs of a
 session, with the nearest marker) and a table of reps with power, velocity,
 height and flags; `--bell` reads a JSON bell profile (`mass_kg`, ...) and
-`--json` writes the full session summary. Exit code 0 is success, 1 an error
-or nothing analysed.
+`--json` writes the full session summary. A file whose last record was cut
+short (the app stopped while writing it) is read up to that record, with a
+warning line. Exit code 0 is success, 1 an error or nothing analysed.
 
 The frozen Python equivalent (`pip install git+https://github.com/matias-ceau/power-kettle`,
 then `python -m powerkettle info FILE.pkraw`) prints the same `info` text.
@@ -97,8 +98,16 @@ a 30-minute session on the phone. Install and run instructions are in
 
 ```bash
 pip install -e '.[dev]' && pytest          # Python tests
-cd android && ./gradlew test              # Kotlin tests (JDK 17; also builds the oracle with python3 + numpy)
+cd android && ./gradlew :analysis:test :cli:test   # Kotlin tests (see below)
+cd android && ./gradlew :analysis:slowTest # 30-minute timings in a 512 MB heap (about a minute)
 cd app && npm test                         # JavaScript tests
 cd firmware && pio test -e native          # firmware logic tests (no hardware)
 node tests/browser/offline.cjs             # the pages in Chromium (see tests/browser/README.md)
 ```
+
+The Kotlin tests need **JDK 17** and, for the oracle they compare against,
+**Python 3 with numpy and pytest** (`pip install numpy pytest`; the oracle
+generator imports a pytest module). Name the two modules as above: a plain
+`./gradlew test` also configures the `:bench` app, which needs an **Android
+SDK** (`ANDROID_HOME`); with one, `./gradlew :bench:assembleDebug` builds the
+speed-check APK.
