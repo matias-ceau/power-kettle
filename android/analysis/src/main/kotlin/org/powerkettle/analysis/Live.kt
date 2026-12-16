@@ -179,6 +179,17 @@ private class Integrated(val v: Mat, val pos: Mat, val p: DoubleArray)
  * Incremental analysis of one run. [rateHz], [accRangeG] and [gyroRangeDps] are those of the run;
  * [rateEstimated] is passed to the [Run] that [finish] analyses (false adds the nominal-rate
  * warning); [priorCalib] as in [analyseRun] (a reconnect: its mounting is kept).
+ *
+ * Not thread-safe: call [feed], [startsNewRun] and [finish] from one thread (or serialise them).
+ *
+ * Runs: a box restart sets the sample index back to 0, and [feed] rejects a packet whose first
+ * index lies more than RING_TOLERANCE_SAMPLES before the previous packet's ([startsNewRun] says so
+ * before feeding: start a new LiveAnalyser, with this run's calibration as [priorCalib]). A
+ * restart within RING_TOLERANCE_SAMPLES of the previous run's start (a box that restarts in its
+ * first 4 s of streaming) cannot be told from a retransmit by the indices alone: its packets are
+ * taken as rows already received and dropped. So the app must also split runs on the connection
+ * and status signals (a reconnect, a status whose streaming flag dropped; part 3), not on the
+ * indices only.
  */
 class LiveAnalyser(
     private val bell: BellProfile,
@@ -240,7 +251,7 @@ class LiveAnalyser(
         var index = firstIndex
         var data = raw
         val f0 = first ?: index.also { first = it; lastFirst = it }
-        require(index >= lastFirst - RING_TOLERANCE_SAMPLES) {
+        require(!startsNewRun(index)) {
             "sample index went backwards ($index after ${f0 + n - 1}): start a new LiveAnalyser per run"
         }
         var row0 = index - f0
@@ -284,7 +295,23 @@ class LiveAnalyser(
         return events
     }
 
-    /** [analyseRun] on every sample fed (throws like it). */
+    /**
+     * True when [feed] would reject [firstIndex] as going backwards: more than
+     * RING_TOLERANCE_SAMPLES before the highest first index fed (false before anything is fed).
+     * Such a packet belongs to a new run (see the class comment for the restart this cannot see).
+     */
+    fun startsNewRun(firstIndex: Long): Boolean = first != null && firstIndex < lastFirst - RING_TOLERANCE_SAMPLES
+
+    /**
+     * [analyseRun] on every sample fed (throws like it): the end-of-session preview, analysed with
+     * the rate given to the constructor (nominal or the app's estimate: the analyser sees no
+     * statuses) and with the live buffers still alive.
+     *
+     * Not the stored session result: that is
+     * `analyseSession(toRecording(readRawLog(file, allowTruncatedTail = true)))` on the saved
+     * `.pkraw` (its statuses give the fitted rate), so that re-analysing the file after an
+     * algorithm version bump reproduces the stored result of the same version.
+     */
     fun finish(): SessionResult {
         val f0 = first ?: throw IllegalArgumentException("no samples fed")
         var count = 0 // two passes over primitive arrays: no per-sample object

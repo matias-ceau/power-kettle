@@ -6,6 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
@@ -337,6 +338,24 @@ class LiveTest {
         live.feed(2000L + CHUNK, rawRows(run, CHUNK, 2 * CHUNK))
         val e = assertFailsWith<IllegalArgumentException> { live.feed(2000L + CHUNK - 1601, rawRows(run, 0, CHUNK)) }
         assertContains(e.message!!, "backwards")
+    }
+
+    /** startsNewRun says, before feeding, whether feed would reject the index as a new run. */
+    @Test
+    fun startsNewRunPredictsTheBackwardsRejection() {
+        val run = scenarioRun("swings")
+        val live = liveFor(run)
+        assertFalse(live.startsNewRun(0)) // nothing fed yet: any index starts this run
+        live.feed(2000, rawRows(run, 0, CHUNK))
+        live.feed(2000L + CHUNK, rawRows(run, CHUNK, 2 * CHUNK))
+        val last = 2000L + CHUNK
+        assertFalse(live.startsNewRun(last + CHUNK)) // the next packet
+        assertFalse(live.startsNewRun(last)) // a retransmit
+        assertFalse(live.startsNewRun(last - RING_TOLERANCE_SAMPLES)) // within the ring: accepted
+        assertTrue(live.startsNewRun(last - RING_TOLERANCE_SAMPLES - 1))
+        assertTrue(live.startsNewRun(0))
+        assertFailsWith<IllegalArgumentException> { live.feed(last - RING_TOLERANCE_SAMPLES - 1, rawRows(run, 0, CHUNK)) }
+        assertEquals(emptyList(), live.feed(last - RING_TOLERANCE_SAMPLES, rawRows(run, 0, CHUNK))) // rows already received
     }
 
     /** A sample index too far ahead for a run's buffers (a corrupt index) is rejected, and the run goes on. */
