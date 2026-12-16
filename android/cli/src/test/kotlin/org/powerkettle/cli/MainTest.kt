@@ -276,6 +276,29 @@ class MainTest {
         }
     }
 
+    /** A file cut inside its last record (the app crashed while writing) is read up to it, with one warning line. */
+    @Test
+    fun aCrashTruncatedFileIsReadWithAWarning() {
+        val whole = File(oracleDir, "mixed_demo/run.pkraw").readBytes()
+        val cut = tmpFile(".pkraw", whole.copyOf(whole.size - 5)) // the last record loses 5 bytes
+        val log = readRawLog(whole.copyOf(whole.size - 5), allowTruncatedTail = true)
+        val ignored = log.truncatedTailBytes
+        assertTrue(ignored > 0)
+        val warning = "warning: last record cut short ($ignored bytes ignored)"
+        for (cmd in listOf("info", "analyse")) {
+            val r = cli(cmd, cut.path)
+            assertEquals(0, r.code, "$cmd: ${r.err}")
+            val lines = r.out.lines()
+            assertEquals(warning, lines[1], cmd) // right after the "file:" line
+            assertEquals(1, lines.count { it.startsWith("warning: last record") }, cmd)
+        }
+        // the analysis is that of the complete records before the cut one
+        val kept = tmpFile(".pkraw", writeRawLog(log.meta, log.records))
+        assertEquals(cli("analyse", kept.path).out.lines().drop(1), cli("analyse", cut.path).out.lines().drop(2))
+        // a complete file has no warning
+        assertTrue(cli("info", File(oracleDir, "mixed_demo/run.pkraw").path).out.lines().none { it.startsWith("warning: last") })
+    }
+
     @Test
     fun aFileThatIsNotAPkrawIsAnError() {
         val f = tmpFile(".pkraw", "hello".toByteArray())

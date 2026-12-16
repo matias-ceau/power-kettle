@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import org.powerkettle.analysis.BellProfile
+import org.powerkettle.analysis.RawLog
 import org.powerkettle.analysis.Recording
 import org.powerkettle.analysis.Run
 import org.powerkettle.analysis.SessionAnalysis
@@ -28,7 +29,8 @@ import org.powerkettle.analysis.toRecording
 // recording (`analyseSession`: a Bluetooth reconnect starts a new run, later runs carry the previous
 // run's calibration) and prints one line per set and a rep table, sets numbered across the runs.
 // Each set line shows the nearest marker at or before the set's start, so a set with no new marker
-// since the previous one repeats it. Exit codes: 0 ok, 1 error or nothing analysed, 2 usage.
+// since the previous one repeats it. A file whose last record was cut short (the app crashed while
+// writing it) is read up to that record, with a warning line. Exit codes: 0 ok, 1 error or nothing analysed, 2 usage.
 
 private const val USAGE = """usage: powerkettle info FILE.pkraw
        powerkettle analyse FILE.pkraw [--bell bell.json] [--json OUT.json]"""
@@ -136,12 +138,13 @@ internal fun stillNoise(run: Run): Triple<Double, Double, Double>? {
 }
 
 internal fun info(path: String): String {
-    val log = readRawLog(readFile(path))
+    val log = readLog(path)
     val rec = toRecording(log)
     val times = log.records.map { it.phoneMs }
     val durationS = if (times.isEmpty()) 0.0 else (times.max() - times.min()) / 1000.0 // wall-clock span of the log
     val lines = ArrayList<String>()
     lines += "file: $path"
+    truncationWarning(log)?.let { lines += it }
     lines += "duration: ${pyFixed(durationS, 3)} s"
     lines += "runs: ${rec.runs.size}"
     lines += "samples: ${rec.runs.sumOf { it.n }}"
@@ -191,6 +194,17 @@ private fun timeline(rec: Recording): List<Pair<Double, String>> {
 
 private fun readFile(path: String): ByteArray = File(path).readBytes()
 
+/**
+ * The log at [path], read as the app's recordings may end: a crash or a full disk can cut the
+ * last record short, and what came before it is kept ([truncationWarning] says so).
+ */
+private fun readLog(path: String): RawLog = readRawLog(readFile(path), allowTruncatedTail = true)
+
+/** The warning line for a log whose last record was cut short, null if it is complete. */
+internal fun truncationWarning(log: RawLog): String? =
+    if (log.truncatedTailBytes == 0) null
+    else "warning: last record cut short (${log.truncatedTailBytes} bytes ignored)"
+
 private fun readBell(path: String): BellProfile {
     val obj = Json.parseToJsonElement(File(path).readText(Charsets.UTF_8)) as? JsonObject
         ?: throw IllegalArgumentException("bell profile: not a JSON object")
@@ -205,10 +219,12 @@ private fun markerBefore(markers: List<Pair<Long, String>>, sampleIndex: Long): 
     markers.filter { it.first <= sampleIndex }.maxByOrNull { it.first }?.second
 
 private fun analyse(path: String, bellPath: String?, jsonPath: String?, out: PrintStream): Int {
-    val rec = toRecording(readRawLog(readFile(path)))
+    val log = readLog(path)
+    val rec = toRecording(log)
     val bell = if (bellPath != null) readBell(bellPath) else BellProfile()
     val result = analyseSession(rec, bell)
     out.println("file: $path")
+    truncationWarning(log)?.let { out.println(it) }
     out.println("bell: ${pyG(bell.massKg)} kg")
     out.println(report(rec, result).joinToString("\n"))
     if (jsonPath != null) {
