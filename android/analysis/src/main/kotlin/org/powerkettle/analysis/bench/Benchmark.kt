@@ -21,6 +21,47 @@ data class LiveTiming(
     val feeds: Int, val p50Ms: Double, val p99Ms: Double, val maxMs: Double, val totalMs: Double, val finishMs: Double,
 )
 
+/**
+ * Peak heap in use while it runs: a daemon thread reads `totalMemory - freeMemory` every
+ * [periodMs] ms (and [sample] can be called at stage boundaries) until [stop]. The figure counts
+ * garbage not yet collected, so it is an upper bound of what the work needs at most; whether the
+ * work fits a heap is shown by running it under that heap.
+ */
+class HeapSampler(private val periodMs: Long = 10) {
+    @Volatile private var running = true
+    @Volatile private var peak = 0L
+    private val thread = Thread({
+        while (running) {
+            sample()
+            try {
+                Thread.sleep(periodMs)
+            } catch (e: InterruptedException) {
+                break
+            }
+        }
+    }, "heap-sampler").apply {
+        isDaemon = true
+        start()
+    }
+
+    /** Reads the heap in use now. */
+    @Synchronized
+    fun sample() {
+        val rt = Runtime.getRuntime()
+        val used = rt.totalMemory() - rt.freeMemory()
+        if (used > peak) peak = used
+    }
+
+    /** Stops the thread; returns the peak heap in use seen, in bytes. */
+    fun stop(): Long {
+        running = false
+        thread.interrupt()
+        thread.join()
+        sample()
+        return peak
+    }
+}
+
 /** Timing harness for the speed check (JVM test and the `:bench` phone app). */
 object Benchmark {
     /** Samples per BLE packet fed by [live]. */

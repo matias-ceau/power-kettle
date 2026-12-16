@@ -1,6 +1,7 @@
 package org.powerkettle.bench
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -20,6 +21,7 @@ import org.powerkettle.analysis.Run
 import org.powerkettle.analysis.readRawLog
 import org.powerkettle.analysis.toRecording
 import org.powerkettle.analysis.bench.Benchmark
+import org.powerkettle.analysis.bench.HeapSampler
 
 /**
  * The bench's state, outside the activity: a recreated activity (rotation is handled in place,
@@ -96,14 +98,27 @@ class BenchActivity : Activity() {
         @Volatile var samples: Int? = null // the tiled run's samples, once built
     }
 
+    /**
+     * The phone's heap limits: the standard app heap (memoryClass), the heap with largeHeap
+     * (largeMemoryClass; this app asks for it), and the heap this process got.
+     */
+    private fun memoryLine(): String {
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        return "memory class ${am.memoryClass} MB, large memory class ${am.largeMemoryClass} MB, " +
+            "this app (largeHeap) ${Runtime.getRuntime().maxMemory() / MB} MB"
+    }
+
     /** Runs [work] on the clip in a background thread, unless a run is already going. */
     private fun start(name: String, work: (Run, Progress) -> String) {
         if (BenchState.running) return
         BenchState.running = true
         BenchState.text = "Running $name..."
         render()
+        val memory = memoryLine() // on the UI thread, while the activity is alive
         thread(name = "bench") {
             val p = Progress()
+            Runtime.getRuntime().gc() // start from the live data only (the previous run's garbage collected)
+            val sampler = HeapSampler()
             val text = try {
                 val bytes = assets.open("clip.pkraw").use { it.readBytes() }
                 val clip = toRecording(readRawLog(bytes)).runs[0]
@@ -114,7 +129,8 @@ class BenchActivity : Activity() {
             } catch (e: Throwable) {
                 "FAILED ($name, during ${p.stage}): $e\n" + header(p.samples)
             }
-            BenchState.text = text
+            val peak = sampler.stop()
+            BenchState.text = "$text\n$memory\npeak heap used ${peak / MB} MB (during this run, sampled every 10 ms)"
             BenchState.running = false
             Handler(Looper.getMainLooper()).post { BenchState.activity?.render() }
         }
@@ -137,6 +153,9 @@ class BenchActivity : Activity() {
 
     private fun header(samples: Int?): String =
         "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n" +
-            "max heap ${Runtime.getRuntime().maxMemory() / (1024 * 1024)} MB, " +
             (if (samples == null) "before tiling" else "$samples samples (30 min)")
+
+    private companion object {
+        const val MB = 1024 * 1024
+    }
 }

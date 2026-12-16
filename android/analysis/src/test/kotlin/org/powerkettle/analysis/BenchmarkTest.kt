@@ -9,10 +9,15 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Tag
 import org.powerkettle.analysis.bench.Benchmark
+import org.powerkettle.analysis.bench.HeapSampler
 
 class BenchmarkTest {
     private fun swings(): Run =
         toRecording(readRawLog(File(File(Oracle.dir, "swings"), "run.pkraw").readBytes())).runs[0]
+
+    /** Stops [sampler]; the max heap and the peak heap used, for the timing report. */
+    private fun heap(sampler: HeapSampler): String =
+        "max heap ${Runtime.getRuntime().maxMemory() / (1 shl 20)} MB, peak used ${sampler.stop() / (1 shl 20)} MB"
 
     private val stages = listOf("scaleRun", "calibrateRun", "motionStages", "buildSets+paths+metrics", "total")
 
@@ -82,6 +87,17 @@ class BenchmarkTest {
         for (s in listOf("feeds", "p50", "p99", "max", "total", "finish", "extra line")) assertContains(report, s)
     }
 
+    /** The sampler sees an allocation made while it runs, and stops. */
+    @Test
+    fun heapSamplerSeesAnAllocation() {
+        val sampler = HeapSampler(periodMs = 1)
+        val before = Runtime.getRuntime().let { it.totalMemory() - it.freeMemory() }
+        val block = LongArray(4 shl 20) // 32 MB
+        sampler.sample()
+        val peak = sampler.stop()
+        assertTrue(peak >= block.size * 8L, "peak $peak, before $before")
+    }
+
     @Test
     fun batchTimesThePipelineStagesInOrder() {
         val timings = Benchmark.batch(Benchmark.tile(swings(), 1.0))
@@ -101,8 +117,9 @@ class BenchmarkTest {
     fun thirtyMinuteBatch() {
         val source = swings()
         val run = Benchmark.tile(source, 30.0)
+        val sampler = HeapSampler()
         val (timings, res) = Benchmark.batchWithResult(run, BellProfile(), AnalysisConfig())
-        println(Benchmark.report(timings, "JVM, ${run.n} samples, max heap ${Runtime.getRuntime().maxMemory() / (1 shl 20)} MB"))
+        println(Benchmark.report(timings, "JVM, ${run.n} samples, ${heap(sampler)}"))
         assertEquals(stages, timings.map { it.stage })
         val tiles = run.n / source.n
         assertTrue(res.sets.sumOf { it.reps.size } >= 10 * tiles, "${res.sets.sumOf { it.reps.size }} reps in $tiles tiles")
@@ -110,15 +127,17 @@ class BenchmarkTest {
 
     /**
      * The 30-minute tile with a 0.4 s unbridged gap every 5 minutes, mid-descent: the tilt
-     * correction after each gap re-runs the chain (two Motions alive), timed and in the 512 MB heap.
+     * correction after each gap re-runs the chain (the previous Motion dropped first), timed and in
+     * the 512 MB heap.
      */
     @Test
     @Tag("slow")
     fun thirtyMinuteBatchWithGaps() {
         val source = swings()
         val run = Benchmark.tileWithGaps(source, 30.0, Benchmark.descentRow(source))
+        val sampler = HeapSampler()
         val (timings, res) = Benchmark.batchWithResult(run, BellProfile(), AnalysisConfig())
-        println(Benchmark.report(timings, "JVM, ${run.n} samples, ${run.gaps.size} gaps, max heap ${Runtime.getRuntime().maxMemory() / (1 shl 20)} MB"))
+        println(Benchmark.report(timings, "JVM, ${run.n} samples, ${run.gaps.size} gaps, ${heap(sampler)}"))
         assertEquals(stages, timings.map { it.stage })
         assertEquals(6, run.gaps.size) // at 5, 10, ..., 30 min (the tile holding the 30-minute mark starts before it)
         val tiles = run.n / source.n
@@ -134,8 +153,9 @@ class BenchmarkTest {
     fun thirtyMinuteLive() {
         val source = swings()
         val run = Benchmark.tile(source, 30.0)
+        val sampler = HeapSampler()
         val (t, res) = Benchmark.liveWithResult(run, BellProfile(), AnalysisConfig())
-        println(Benchmark.report(t, "JVM live, ${run.n} samples, max heap ${Runtime.getRuntime().maxMemory() / (1 shl 20)} MB"))
+        println(Benchmark.report(t, "JVM live, ${run.n} samples, ${heap(sampler)}"))
         assertEquals(ceil(run.n / 19.0).toInt(), t.feeds)
         val tiles = run.n / source.n
         assertTrue(res.sets.sumOf { it.reps.size } >= 10 * tiles, "${res.sets.sumOf { it.reps.size }} reps in $tiles tiles")

@@ -148,12 +148,39 @@ private fun stages(
     val o = estimateOrientation(imu, calib, resets = resets)
     val kin = comAcceleration(imu, o.q, calib, o.bias)
     val (raw, stretches) = detectAnchorsAndForwards(imu, o.q, kin, calib, cfg.anchors, forward0, motion0)
-    var v = segmentVelocity(kin.aCom, imu.t, raw)
-    var pos = segmentPosition(v, imu.t, raw)
-    val anchors = refineRests(raw, pos, cfg.anchors)
-    v = segmentVelocity(kin.aCom, imu.t, anchors)
-    pos = segmentPosition(v, imu.t, anchors)
+    val anchors = refinedAnchors(kin, imu, raw, cfg.anchors)
+    val v = segmentVelocity(kin.aCom, imu.t, anchors)
+    val pos = segmentPosition(v, imu.t, anchors)
     return Motion(o.q, o.bias, kin, raw, stretches, anchors, v, pos, power(kin.aCom, v, bell.massKg), BooleanArray(imu.t.size))
+}
+
+/**
+ * [refineRests] on the position integrated on the [raw] anchors. A function of its own so that
+ * velocity and position on the raw anchors are garbage before the chain integrates again (a
+ * 30-minute run's (N, 3) arrays are 17 MB each).
+ */
+private fun refinedAnchors(kin: Kinematics, imu: ImuData, raw: List<Anchor>, acfg: AnchorConfig): List<Anchor> {
+    val v = segmentVelocity(kin.aCom, imu.t, raw)
+    return refineRests(raw, segmentPosition(v, imu.t, raw), acfg)
+}
+
+/**
+ * Adds to [resets] the corrected orientation at the restart of each region of [regions] whose
+ * tilt correction on [m] is at least GAP_TILT_STEP_DEG; true if any was added. A function of its
+ * own so that no local of the caller's frame holds [m] while the chain re-runs.
+ */
+private fun addTiltResets(
+    m: Motion, imu: ImuData, static: BooleanArray, regions: List<Triple<Int, Int, Int>>, resets: MutableMap<Int, DoubleArray>,
+): Boolean {
+    var changed = false
+    for ((restart, lo, hi) in regions) {
+        val (c, angle) = tiltCorrection(m, imu, static, restart, lo, hi)
+        if (angle >= GAP_TILT_STEP_DEG) { // false for NaN
+            resets[restart] = Quat.mul(c, m.q.row(restart))
+            changed = true
+        }
+    }
+    return changed
 }
 
 private val IDENTITY = doubleArrayOf(1.0, 0.0, 0.0, 0.0)
@@ -221,23 +248,19 @@ internal fun motionStagesWith(
     imu: ImuData, calib: Calibration, bell: BellProfile, cfg: AnalysisConfig,
     forward0: DoubleArray?, motion0: StretchMotion?, suspect0: Boolean, gapTiltMaxIter: Int,
 ): Motion {
-    var m = stages(imu, calib, bell, cfg, forward0, motion0, null)
+    var mOrNull: Motion? = stages(imu, calib, bell, cfg, forward0, motion0, null)
     val n = imu.t.size
     val static = staticMask(imu)
     val regions = gapRegions(imu, min(calib.still.first, n - 1), static)
     val resets = LinkedHashMap<Int, DoubleArray>()
     for (iter in 0 until if (regions.isNotEmpty()) gapTiltMaxIter else 0) {
-        var changed = false
-        for ((restart, lo, hi) in regions) {
-            val (c, angle) = tiltCorrection(m, imu, static, restart, lo, hi)
-            if (angle >= GAP_TILT_STEP_DEG) { // false for NaN
-                resets[restart] = Quat.mul(c, m.q.row(restart))
-                changed = true
-            }
-        }
-        if (!changed) break
-        m = stages(imu, calib, bell, cfg, forward0, motion0, resets)
+        if (!addTiltResets(mOrNull!!, imu, static, regions, resets)) break
+        // Drop the previous chain's arrays before re-running it: two Motions of a 30-minute run
+        // (~140 MB each) are not alive at once.
+        mOrNull = null
+        mOrNull = stages(imu, calib, bell, cfg, forward0, motion0, resets)
     }
+    val m = mOrNull!!
     var open = false
     for ((restart, lo, hi) in regions) {
         if (!(tiltCorrection(m, imu, static, restart, lo, hi).second < GAP_TILT_RESIDUAL_DEG)) {
@@ -334,12 +357,19 @@ internal fun analyseRunTimed(
     lap: (String) -> Unit,
 ): SessionResult {
     require(run.n > 0) { "cannot analyse an empty run" }
-    val raw = scaleRun(run).also { lap("scaleRun") }
-    val (calib, imu, warnings) = calibrateRun(raw, bell, cfg.calibration, priorCalib)
+    // the scaled data is not kept in a local of this frame: calibrateRun returns it with the
+    // accelerometer corrected (a copy), so the uncorrected one is garbage during the motion stages
+    val (calib, imu, warnings) = calibrateRun(scaleRunTimed(run, lap), bell, cfg.calibration, priorCalib)
     if (!run.rateEstimated) warnings.add(WARN_NOMINAL_RATE)
     lap("calibrateRun")
     val m = motionStages(imu, calib, bell, cfg).also { lap("motionStages") }
     return sessionResult(imu, calib, m, warnings, cfg, labels, bell).also { lap("buildSets+paths+metrics") }
+}
+
+private fun scaleRunTimed(run: Run, lap: (String) -> Unit): ImuData {
+    val imu = scaleRun(run)
+    lap("scaleRun")
+    return imu
 }
 
 /** The rest of [analyseRun] after [motionStages]: sets, labels, paths and metrics. */
