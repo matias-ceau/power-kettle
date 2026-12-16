@@ -117,7 +117,11 @@ data class CalibrationEvent(val ok: Boolean, val warnings: List<String>) : LiveE
     override fun toJson() = eventJson("type" to "calibration", "ok" to ok, "warnings" to warnings)
 }
 
-/** Just before the first rep of set [set] (0-based); [t] (s since the first sample) is when the bell left the floor. */
+/**
+ * Just before the first rep of set [set] (0-based within this run, as every live event's set
+ * number; [SessionAnalysis] numbers sets from 1 across the session); [t] (s since the run's first
+ * sample) is when the bell left the floor.
+ */
 data class SetStart(val set: Int, val t: Double) : LiveEvent {
     override fun toJson() = eventJson("type" to "set_start", "set" to set, "t" to t)
 }

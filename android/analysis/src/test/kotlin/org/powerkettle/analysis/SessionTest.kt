@@ -6,6 +6,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.double
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -131,6 +133,15 @@ class SessionTest {
         assertEquals(2, (js["runs"] as JsonArray).size)
         assertTrue("calibration" in js["runs"]!!.jsonArray[0].jsonObject)
         assertTrue("metrics" in js)
+        // each run's start on the phone clock: the phone time of its first packet
+        assertEquals(
+            listOf(a.packetTimes[0][0], b.packetTimes[0][0]),
+            js["runs"]!!.jsonArray.map { it.jsonObject["start_phone_ms"]!!.jsonPrimitive.double },
+        )
+        assertTrue(b.packetTimes[0][0] > a.packetTimes[0][0])
+        // a run without packet times: null
+        val bare = Run(a.sampleIndex, a.raw, a.gaps, a.statuses, a.rateHz, a.accRangeG, a.gyroRangeDps, a.rateEstimated)
+        assertEquals(JsonNull, analyseSession(recording(bare)).summary()["runs"]!!.jsonArray[0].jsonObject["start_phone_ms"])
     }
 
     @Test fun aLabelWithPhoneMsReachesOnlyItsRun() {

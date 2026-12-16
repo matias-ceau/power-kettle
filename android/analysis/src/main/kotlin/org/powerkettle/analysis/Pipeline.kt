@@ -107,7 +107,11 @@ class SessionResult(
     val setMetrics: List<SetMetrics>,
     val t: DoubleArray,
 ) {
-    /** JSON summary: session metrics, per-set metrics and per-rep scalar fields (Python's `summary()`). */
+    /**
+     * JSON summary: session metrics, per-set metrics and per-rep scalar fields (Python's
+     * `summary()`). Sets are numbered from 0 within this run (`reps[].set`; [SessionAnalysis]
+     * numbers them from 1 across the session); `t_*` are seconds from the run's first sample.
+     */
     fun summary(): JsonObject = summaryOf(this)
 }
 

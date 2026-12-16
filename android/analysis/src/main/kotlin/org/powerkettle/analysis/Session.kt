@@ -9,12 +9,26 @@ import kotlinx.serialization.json.JsonObject
  * are numbered across the session (from 1) for the session metrics (best efforts, density).
  * Empty runs are skipped; a run that cannot be calibrated and has no prior is reported with its
  * error and the later runs are still analysed.
+ *
+ * Numbering and clocks: set numbers count from 1 across the session here ([SessionSet.number],
+ * the summary's `sets[].number` and `reps[].set`), where [SessionResult.summary] numbers a run's
+ * sets from 0 (`reps[].set` is the set's position in that run) and the live events
+ * ([SetStart], [RepEvent], [SetEnd]) number from 0 per run too. Times `t_*` (`t_start`, `t_end`,
+ * `t_low`) are seconds from the first sample of their own run; the summary's `runs[].start_phone_ms`
+ * (phone clock, ms, of the run's first packet; null if unknown) places each run on the session clock.
  */
 
-/** The analysis of the run at [index] of the recording: [result], or [error] (the CalibrationError message). */
-class RunAnalysis(val index: Int, val result: SessionResult?, val error: String?)
+/**
+ * The analysis of the run at [index] of the recording: [result], or [error] (the CalibrationError
+ * message). [startMs]: phone time (ms) of the run's first packet, null if the run has no packet
+ * times.
+ */
+class RunAnalysis(val index: Int, val result: SessionResult?, val error: String?, val startMs: Double? = null)
 
-/** A set of the session: [number] counts from 1 across the runs; [run] is the recording's run index. */
+/**
+ * A set of the session: [number] counts from 1 across the runs (the set's own times and sample
+ * indices are those of its run); [run] is the recording's run index.
+ */
 class SessionSet(val number: Int, val run: Int, val set: SetResult, val metrics: SetMetrics)
 
 class SessionAnalysis(
@@ -25,7 +39,11 @@ class SessionAnalysis(
     val warnings: List<String>,
     val algorithmVersion: String,
 ) {
-    /** JSON summary: session metrics, sets and reps numbered across the runs, and one entry per run. */
+    /**
+     * JSON summary: session metrics, sets (numbered from 1 across the runs) and reps (`set` is that
+     * number), and one entry per run with its start on the phone clock (`start_phone_ms`). `t_*`
+     * are seconds from the first sample of the set's or rep's run.
+     */
     fun summary(): JsonObject = sessionSummaryOf(this)
 }
 
@@ -63,13 +81,13 @@ fun analyseSession(
         try {
             val res = analyseRun(run, bell, cfg, runLabels(recording.runs, k, labels), prior)
             prior = res.calib
-            runs.add(RunAnalysis(k, res, null))
+            runs.add(RunAnalysis(k, res, null, runStartMs(run)))
             duration += res.durationS
             for ((j, s) in res.sets.withIndex()) sets.add(SessionSet(sets.size + 1, k, s, res.setMetrics[j]))
             res.warnings.mapTo(warnings) { "run $k: $it" }
         } catch (e: CalibrationError) {
             val msg = e.message ?: ""
-            runs.add(RunAnalysis(k, null, msg))
+            runs.add(RunAnalysis(k, null, msg, runStartMs(run)))
             warnings.add("run $k: not analysed: $msg")
         }
     }
@@ -94,7 +112,7 @@ internal fun sessionSummaryOf(a: SessionAnalysis): JsonObject {
     val runs = a.runs.map {
         val r = it.result
         linkedMapOf(
-            "index" to it.index, "error" to it.error,
+            "index" to it.index, "start_phone_ms" to it.startMs, "error" to it.error,
             "calibration" to r?.let { x -> calibrationFields(x.calib) },
             "duration_s" to r?.durationS, "warnings" to r?.warnings?.toList(),
         )
