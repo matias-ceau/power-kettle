@@ -562,7 +562,9 @@ fun staticWindows(imu: ImuData, cfg: AnchorConfig): Pair<List<IntRange>, List<In
 internal fun staticWindows(
     imu: ImuData, cfg: AnchorConfig, static: BooleanArray, quiet: ((Int, Int) -> Boolean)? = null,
 ): Pair<List<IntRange>, List<IntRange>> {
-    val twiddles = FftTwiddles()
+    // No FFT table cache here: in the batch its tables outlive their plan, get promoted, and raised
+    // the smallest heap live + finish() fits by one step (152 -> 156 MB). The live analyser passes
+    // [quiet] and keeps its own tables.
     val need = max(1, ceil(cfg.staticMinS * imu.fs - 1e-9).toInt())
     val needRest = ceil(cfg.restMinS * imu.fs - 1e-9).toInt()
     val rests = ArrayList<IntRange>()
@@ -574,7 +576,7 @@ internal fun staticWindows(
         if (b - a < need) continue
         // a window shorter than restMinS is hand-held whatever its tremor: the RMS is not needed
         val rest = b - a >= needRest &&
-            (quiet?.invoke(a, b) ?: tremorQuiet(imu.acc.slice(a, b), imu.fs, cfg.tremorBand, cfg.tremorRmsMax, twiddles))
+            (quiet?.invoke(a, b) ?: tremorQuiet(imu.acc.slice(a, b), imu.fs, cfg.tremorBand, cfg.tremorRmsMax))
         (if (rest) rests else held).add(a until b)
     }
     return rests to held

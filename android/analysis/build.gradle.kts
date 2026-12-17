@@ -115,17 +115,17 @@ tasks.register<JavaExec>("identityDump") {
 }
 
 // Speed check of the 30-minute cases (SpeedCheck.kt): medians of 3 warm runs per stage, in the
-// slow tests' 256 MB heap. ./gradlew :analysis:speedCheck [-PspeedRuns=3] [-PspeedCases=batch,gaps,live]
+// slow tests' 256 MB heap. ./gradlew :analysis:speedCheck [-PspeedRuns=3] [-PspeedCases=batch,gaps,live,hang]
 tasks.register<JavaExec>("speedCheck") {
     group = "verification"
-    description = "Times the 30-minute batch, gapped batch and live cases (medians of warm runs)."
+    description = "Times the 30-minute batch, gapped batch and live cases and the long hang (medians of warm runs)."
     dependsOn(generateOracle)
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass.set("org.powerkettle.analysis.SpeedCheckKt")
     args(
         oracleDir.get().file("mixed_demo/run.pkraw").asFile.absolutePath,
         providers.gradleProperty("speedRuns").getOrElse("3"),
-        providers.gradleProperty("speedCases").getOrElse("batch,gaps,live"),
+        providers.gradleProperty("speedCases").getOrElse("batch,gaps,live,hang"),
     )
     javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) })
     maxHeapSize = "256m"
