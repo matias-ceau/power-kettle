@@ -579,7 +579,7 @@ class LiveAnalyser(
     private fun moveCheckpoint(win: Window) {
         val w0 = win.w0
         val m = win.m
-        val static = staticMask(win.imu)
+        val static = m.static ?: staticMask(win.imu)
         val clean = clean(w0)
         var target = 0 // local row; 0 keeps the window start
         val ref = (low ?: (n - 1)) - Math.rint(CONTEXT_S * rateHz).toInt() - w0
@@ -677,7 +677,7 @@ private class Window(
         val acfg = cfg.anchors
         val n = imu.t.size
         val top = confirmTop(
-            low, n, staticWindows(imu, acfg).second, imu.fs, acfg, m.kin.aCom, imu.t,
+            low, n, m.heldWins ?: staticWindows(imu, acfg).second, imu.fs, acfg, m.kin.aCom, imu.t,
             height = { top -> withTop(low, top).let { it.pos[(top.i0 + top.i1) / 2, 2] - it.pos[low, 2] } },
             tilt = { stretchTilt(m.q, calib, m.stretches, low, n) },
         ) ?: return null

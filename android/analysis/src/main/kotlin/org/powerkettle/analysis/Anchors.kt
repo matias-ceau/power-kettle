@@ -485,11 +485,12 @@ internal fun setStretches(
  * [heldWins] of [imu]. [chain]: the stretches that [detectAnchorsAndForwards] found on the same
  * data (no forward0 / motion0), or null: where [anchors] hold the same rests as the anchors they
  * came with (no rest re-labelled by [refineRests]), they are the stretches this would compute, and
- * are used as they are.
+ * are used as they are. [cuts]: the [gapCuts] of [imu] (null: computed).
  */
 internal fun setStretchesCore(
     quats: Mat, calib: Calibration, anchors: List<Anchor>, cfg: AnchorConfig, imu: ImuData, aCom: Mat, omegaW: Mat,
     static: BooleanArray, heldWins: List<IntRange>, chain: Pair<List<Anchor>, List<Stretch>>? = null,
+    cuts: List<GapCut>? = null,
 ): List<List<Stretch>> {
     val sorted = anchors.sorted()
     val rests = sorted.filter { it.kind == AnchorKind.REST }.map { it.i0..it.i1 }
@@ -499,7 +500,7 @@ internal fun setStretchesCore(
     } else {
         stretchForwardsCore(
             imu, quats, aCom, omegaW, calib, rests, heldMask(imu.t.size, imu.fs, heldWins), cfg, null, null,
-            gapCuts(imu, calib, static),
+            cuts ?: gapCuts(imu, calib, static),
         )
     }
     val groups = ArrayList<List<Stretch>>()
@@ -609,18 +610,20 @@ fun detectAnchorsAndForwards(
 
 /**
  * [detectAnchorsAndForwards] from session-level [aCom], [omegaW] and [fNorm] (null: |f| of
- * `imu.acc`, computed as [comAcceleration] does) and the [static] mask of [imu].
+ * `imu.acc`, computed as [comAcceleration] does), the [static] mask of [imu], its [staticWindows]
+ * [wins] and its [gapCuts] [cuts] (they depend on the data alone, not on the orientation: the
+ * motion stages compute them once for every pass of the chain).
  */
 internal fun detectAnchorsCore(
     imu: ImuData, quats: Mat, aCom: Mat, omegaW: Mat, fNorm: DoubleArray?, calib: Calibration, cfg: AnchorConfig,
     forward0: DoubleArray?, motion0: StretchMotion?, static: BooleanArray,
+    wins: Pair<List<IntRange>, List<IntRange>> = staticWindows(imu, cfg, static), cuts: List<GapCut> = gapCuts(imu, calib, static),
 ): Pair<List<Anchor>, List<Stretch>> {
     val n = imu.t.size
-    val (rests, heldWins) = staticWindows(imu, cfg, static)
+    val (rests, heldWins) = wins
     val held = heldMask(n, imu.fs, heldWins)
     val fOk = fGate(fNorm, imu.acc, imu.valid, max(0, Math.rint(LOW_GATE_HALF_S * imu.fs).toInt()), cfg.lowMinFG * G)
-    val stretches =
-        stretchForwardsCore(imu, quats, aCom, omegaW, calib, rests, held, cfg, forward0, motion0, gapCuts(imu, calib, static))
+    val stretches = stretchForwardsCore(imu, quats, aCom, omegaW, calib, rests, held, cfg, forward0, motion0, cuts)
 
     val anchors = ArrayList<Anchor>()
     for (r in rests) anchors.add(Anchor(r.first, r.last, AnchorKind.REST))
