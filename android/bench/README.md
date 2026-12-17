@@ -23,7 +23,9 @@ minute, and the buttons stay grey until it is done.
 
 - **Run batch (30 min)**: analyses the whole 30-minute session at once, as the app will when a
   session is saved. The screen shows the time of each step in milliseconds and the `total`.
-  Target: `total` under about 10 000 ms.
+  Target: `total` under about 10 000 ms. The steps' times are not comparable with runs of the
+  app built before 2026-12-17 (the memory changes): `motionStages` now ends after the scaled
+  data is released, and velocity, position and power are integrated in the last step.
 - **Run batch (30 min, gaps)**: the same session with a few short Bluetooth dropouts (0.4 s each,
   one every 5 minutes). Dropouts make the analysis redo some work, so this is the slowest
   batch and needs a little more memory than the one without dropouts. Same target.

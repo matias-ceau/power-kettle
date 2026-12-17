@@ -42,7 +42,20 @@ val generateOracle by tasks.registering(Exec::class) {
 }
 
 tasks.test {
-    useJUnitPlatform { excludeTags("slow") }
+    useJUnitPlatform { excludeTags("slow", "slow-parity") }
+    dependsOn(generateOracle)
+    systemProperty("oracle.dir", oracleDir.get().asFile.absolutePath)
+}
+
+// The 30-minute lean batch chain against the public motionStages chain, bit for bit (tagged
+// `slow-parity`; run by slowTest): the reference chain holds a whole Motion, so its own heap.
+val slowParityTest by tasks.registering(Test::class) {
+    group = "verification"
+    description = "Runs the 30-minute chain parity tests (tagged slow-parity)."
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform { includeTags("slow-parity") }
+    maxHeapSize = "512m"
     dependsOn(generateOracle)
     systemProperty("oracle.dir", oracleDir.get().asFile.absolutePath)
 }
@@ -56,17 +69,18 @@ val slowTest by tasks.registering(Test::class) {
     useJUnitPlatform { includeTags("slow") }
     // Review Focus 5: a whole 30-minute session must fit the phone's standard app heap
     maxHeapSize = "256m"
-    dependsOn(generateOracle)
+    dependsOn(generateOracle, slowParityTest)
     systemProperty("oracle.dir", oracleDir.get().asFile.absolutePath)
     testLogging { showStandardStreams = true }
 }
 
 // Memory guard: each 30-minute case of the speed check (batch, batch with unbridged gaps, live feed
-// then finish()) on the oracle's mixed_demo clip, in its own JDK 17 JVM under a heap about 10 %
-// above the smallest that passes (default G1, measured 2026-12-17 in 4 MB steps: batch 136 MB,
-// gaps 144-152 MB, live 148-152 MB); an OutOfMemoryError fails the task.
+// then finish()) on the oracle's mixed_demo clip, in its own JDK 17 JVM, failing on an
+// OutOfMemoryError. Limits about 10 % or more above the smallest heap where three runs in a row
+// passed (default G1, 4-core machine, 2026-12-17: batch 144 MB (140 passes 2 of 3), gaps 140 MB
+// or less, live 160 MB (156 fails)); G1 varies by a 4 MB step or two between runs.
 // ./gradlew :analysis:heapCheck (the source: HeapCheck.kt, which also measures retained heap)
-val heapCases = mapOf("batch" to "150m", "gaps" to "164m", "live" to "168m")
+val heapCases = mapOf("batch" to "156m", "gaps" to "164m", "live" to "180m")
 val heapChecks = heapCases.map { (case, heap) ->
     tasks.register<JavaExec>("heapCheck${case.replaceFirstChar { it.uppercase() }}") {
         group = "verification"

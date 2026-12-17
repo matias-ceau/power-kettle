@@ -30,7 +30,9 @@ import kotlinx.serialization.json.JsonObject
  * Memory: the raw rows received are all kept (12 bytes each: [finish]'s input), the scaled rows
  * only from the current window start on (less the margin [clean] reads before it), or all of them
  * until the run is calibrated; rows before a checkpoint are never processed again. Buffers grow
- * by at most GROWTH_STEP rows at a time.
+ * by at most GROWTH_STEP rows at a time and never shrink: after a long window (a long floor rest)
+ * or a late or failed calibration (every row is kept until then) the scaled buffers keep the size
+ * they reached, bounded by that window or by the rows before the calibration.
  *
  * Events, in this order: [CalibrationEvent] once; per set [SetStart] (just before its first rep),
  * a [RepEvent] per rep as soon as its top is confirmed (lockout: a hand-held static window at
