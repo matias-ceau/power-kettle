@@ -541,8 +541,9 @@ internal fun staticWindows(imu: ImuData, cfg: AnchorConfig, static: BooleanArray
         val a = starts[r]
         val b = stops[r]
         if (b - a < need) continue
-        val quiet = tremorRms(imu.acc.slice(a, b), imu.fs, cfg.tremorBand) <= cfg.tremorRmsMax
-        (if (quiet && b - a >= needRest) rests else held).add(a until b)
+        // a window shorter than restMinS is hand-held whatever its tremor: the RMS is not needed
+        val rest = b - a >= needRest && tremorRms(imu.acc.slice(a, b), imu.fs, cfg.tremorBand) <= cfg.tremorRmsMax
+        (if (rest) rests else held).add(a until b)
     }
     return rests to held
 }

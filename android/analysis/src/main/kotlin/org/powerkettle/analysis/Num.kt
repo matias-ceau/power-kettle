@@ -160,12 +160,18 @@ internal class BandPowerPlan(
         return total
     }
 
+    /** cos / sin of the input chirp's angle at every sample, made once per plan (its signals share them). */
+    private val chirpCos: DoubleArray by lazy { DoubleArray(n) { cos(chirpAngle(it)) } }
+    private val chirpSin: DoubleArray by lazy { DoubleArray(n) { sin(chirpAngle(it)) } }
+
+    private fun chirpAngle(j: Int): Double = PI * ((j.toLong() * j + 2L * j * k0) % (2L * n)) / n
+
     private fun chirpPower(resid: DoubleArray): Double {
-        val twoN = 2L * n
+        val cs = chirpCos
+        val sn = chirpSin
         for (j in 0 until n) {
-            val ang = PI * ((j.toLong() * j + 2L * j * k0) % twoN) / n
-            ar[j] = resid[j] * cos(ang)
-            ai[j] = -resid[j] * sin(ang)
+            ar[j] = resid[j] * cs[j]
+            ai[j] = -resid[j] * sn[j]
         }
         java.util.Arrays.fill(ar, n, m, 0.0)
         java.util.Arrays.fill(ai, n, m, 0.0)
