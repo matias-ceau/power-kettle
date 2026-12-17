@@ -18,6 +18,8 @@ import kotlin.math.sqrt
  */
 
 private const val G_W_Z = -G
+private const val SAVGOL_WINDOW = 11 // samples of the angular acceleration's derivative window
+private const val SAVGOL_ORDER = 3
 
 class Kinematics(
     /** (N, 3) m/s^2, world, COM acceleration (not specific force). */
@@ -49,7 +51,7 @@ private fun derivativeCoeffs(half: Int, order: Int): DoubleArray {
  * a one-sample window, has derivative 0). NaN in a row's window gives NaN for that row. Inputs
  * shorter than 3 rows return zeros (NaN where the input is NaN).
  */
-fun savgolDerivative(x: Mat, dt: Double, window: Int = 11, order: Int = 3): Mat {
+fun savgolDerivative(x: Mat, dt: Double, window: Int = SAVGOL_WINDOW, order: Int = SAVGOL_ORDER): Mat {
     val sg = SavgolRows(window, order)
     val n = x.rows
     val k = x.cols
@@ -145,7 +147,7 @@ internal fun comAccelerationFrom(imu: ImuData, quats: Mat, calib: Calibration, o
     val lz = calib.leverArmS[2]
     val acc = imu.acc.data
     val w = omegaW.data
-    val sg = if (alphaW == null) SavgolRows(11, 3) else null
+    val sg = if (alphaW == null) SavgolRows(SAVGOL_WINDOW, SAVGOL_ORDER) else null
     val dt = 1.0 / imu.fs
     val al = DoubleArray(3)
     val r = DoubleArray(9)
