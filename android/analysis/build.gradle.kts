@@ -54,9 +54,34 @@ val slowTest by tasks.registering(Test::class) {
     testClassesDirs = sourceSets.test.get().output.classesDirs
     classpath = sourceSets.test.get().runtimeClasspath
     useJUnitPlatform { includeTags("slow") }
-    // Review Focus 5: a whole 30-minute session must fit the phone-sized heap
-    maxHeapSize = "512m"
+    // Review Focus 5: a whole 30-minute session must fit the phone's standard app heap
+    maxHeapSize = "256m"
     dependsOn(generateOracle)
     systemProperty("oracle.dir", oracleDir.get().asFile.absolutePath)
     testLogging { showStandardStreams = true }
+}
+
+// Memory guard: each 30-minute case of the speed check (batch, batch with unbridged gaps, live feed
+// then finish()) on the oracle's mixed_demo clip, in its own JDK 17 JVM under a heap about 10 %
+// above the smallest that passes (default G1, measured 2026-12-17 in 4 MB steps: batch 136 MB,
+// gaps 144-152 MB, live 148-152 MB); an OutOfMemoryError fails the task.
+// ./gradlew :analysis:heapCheck (the source: HeapCheck.kt, which also measures retained heap)
+val heapCases = mapOf("batch" to "150m", "gaps" to "164m", "live" to "168m")
+val heapChecks = heapCases.map { (case, heap) ->
+    tasks.register<JavaExec>("heapCheck${case.replaceFirstChar { it.uppercase() }}") {
+        group = "verification"
+        description = "Runs the 30-minute $case case of the speed check in a $heap heap."
+        dependsOn(generateOracle)
+        classpath = sourceSets.test.get().runtimeClasspath
+        mainClass.set("org.powerkettle.analysis.HeapCheckKt")
+        args(oracleDir.get().file("mixed_demo/run.pkraw").asFile.absolutePath, case)
+        javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) })
+        maxHeapSize = heap
+        jvmArgs("-XX:+ExitOnOutOfMemoryError")
+    }
+}
+tasks.register("heapCheck") {
+    group = "verification"
+    description = "Runs every 30-minute case of the speed check under its heap limit."
+    dependsOn(heapChecks)
 }

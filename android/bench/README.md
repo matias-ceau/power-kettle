@@ -25,12 +25,13 @@ minute, and the buttons stay grey until it is done.
   session is saved. The screen shows the time of each step in milliseconds and the `total`.
   Target: `total` under about 10 000 ms.
 - **Run batch (30 min, gaps)**: the same session with a few short Bluetooth dropouts (0.4 s each,
-  one every 5 minutes). Dropouts make the analysis redo some work, so this is the slowest and
-  the most memory-hungry case. Same target.
+  one every 5 minutes). Dropouts make the analysis redo some work, so this is the slowest
+  batch and needs a little more memory than the one without dropouts. Same target.
 - **Run live (30 min)**: feeds the session to the live analysis in small pieces, as the box sends
   them, then finishes it. `p50`, `p99` and `max` are the time of one live update (half of them
   are faster than `p50`, 99 in 100 faster than `p99`); `finish` is the end-of-session analysis
-  done while the live data is still in memory. Target: `p99` and `max` well under 100 ms.
+  of everything fed (the live analysis keeps only the raw samples for it). Target: `p99` and
+  `max` well under 100 ms.
 
 Under the times, every result also shows three memory lines:
 
