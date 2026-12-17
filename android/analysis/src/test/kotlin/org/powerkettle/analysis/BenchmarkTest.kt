@@ -10,10 +10,25 @@ import kotlin.test.assertTrue
 import org.junit.jupiter.api.Tag
 import org.powerkettle.analysis.bench.Benchmark
 import org.powerkettle.analysis.bench.HeapSampler
+import org.powerkettle.analysis.bench.StageTiming
 
 class BenchmarkTest {
     private fun swings(): Run =
         toRecording(readRawLog(File(File(Oracle.dir, "swings"), "run.pkraw").readBytes())).runs[0]
+
+    /**
+     * Wall-clock limits of the 30-minute cases (ms), cold JVM in the slow tests' heap: about four
+     * times this machine's figures (2026-12-17, after the speed work: batch 0.9 s, gaps 1.4 s,
+     * live p99 0.8 ms, finish 0.4 s), a margin for slower CI runners; the spec's own targets (a
+     * phone 1.5-2x slower) are a batch under ~10 s and a live update well under 100 ms.
+     */
+    private val maxBatchMs = 4_000.0
+    private val maxGapsMs = 6_000.0
+    private val maxLiveP99Ms = 10.0
+    private val maxFinishMs = 4_000.0
+
+    /** The "total" timing of [timings]. */
+    private fun total(timings: List<StageTiming>): Double = timings.single { it.stage == "total" }.ms
 
     /** Stops [sampler]; the max heap and the peak heap used, for the timing report. */
     private fun heap(sampler: HeapSampler): String =
@@ -109,8 +124,9 @@ class BenchmarkTest {
     }
 
     /**
-     * 30 minutes on the JVM, in a 512 MB heap (Review Focus 5: an OutOfMemoryError fails the
-     * test); run with `./gradlew :analysis:slowTest`. Every tile's 10 swings are found.
+     * 30 minutes on the JVM, in the slow tests' 256 MB heap (Review Focus 5: an OutOfMemoryError
+     * fails the test); run with `./gradlew :analysis:slowTest`. Every tile's 10 swings are found,
+     * in less than [maxBatchMs].
      */
     @Test
     @Tag("slow")
@@ -123,12 +139,13 @@ class BenchmarkTest {
         assertEquals(stages, timings.map { it.stage })
         val tiles = run.n / source.n
         assertTrue(res.sets.sumOf { it.reps.size } >= 10 * tiles, "${res.sets.sumOf { it.reps.size }} reps in $tiles tiles")
+        assertTrue(total(timings) < maxBatchMs, timings.toString())
     }
 
     /**
      * The 30-minute tile with a 0.4 s unbridged gap every 5 minutes, mid-descent: the tilt
-     * correction after each gap re-runs the chain (the previous Motion dropped first), timed and in
-     * the 512 MB heap.
+     * correction after each gap (its iterations on the orientation alone, every region being closed
+     * by a static window), timed (less than [maxGapsMs]) and in the slow tests' heap.
      */
     @Test
     @Tag("slow")
@@ -142,11 +159,13 @@ class BenchmarkTest {
         assertEquals(6, run.gaps.size) // at 5, 10, ..., 30 min (the tile holding the 30-minute mark starts before it)
         val tiles = run.n / source.n
         assertTrue(res.sets.sumOf { it.reps.size } >= 10 * tiles - run.gaps.size, "${res.sets.sumOf { it.reps.size }} reps in $tiles tiles")
+        assertTrue(total(timings) < maxGapsMs, timings.toString())
     }
 
     /**
      * The 30-minute tile fed live in 19-sample packets (per-feed p50 / p99 / max), then `finish()`
-     * (the analyser's raw rows still alive), in the slow tests' heap: the app's end-of-session peak.
+     * (the analyser's raw rows still alive), in the slow tests' heap: the app's end-of-session peak;
+     * p99 below [maxLiveP99Ms], finish() below [maxFinishMs].
      */
     @Test
     @Tag("slow")
@@ -159,6 +178,7 @@ class BenchmarkTest {
         assertEquals(ceil(run.n / 19.0).toInt(), t.feeds)
         val tiles = run.n / source.n
         assertTrue(res.sets.sumOf { it.reps.size } >= 10 * tiles, "${res.sets.sumOf { it.reps.size }} reps in $tiles tiles")
-        assertTrue(t.p99Ms < 100.0, t.toString())
+        assertTrue(t.p99Ms < maxLiveP99Ms, t.toString())
+        assertTrue(t.finishMs < maxFinishMs, t.toString())
     }
 }

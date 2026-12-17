@@ -101,6 +101,8 @@ pip install -e '.[dev]' && pytest          # Python tests
 cd android && ./gradlew :analysis:test :cli:test   # Kotlin tests (see below)
 cd android && ./gradlew :analysis:slowTest # 30-minute timings in a 256 MB heap (about a minute)
 cd android && ./gradlew :analysis:heapCheck # 30-minute memory guard (batch, gaps, live; ~20 s)
+cd android && ./gradlew :analysis:speedCheck # 30-minute timings, warm medians per stage (~1 min)
+cd android && ./gradlew :analysis:identityDump -PdumpOut=/tmp/a.txt # every result, for byte-equal checks (~1 min)
 cd app && npm test                         # JavaScript tests
 cd firmware && pio test -e native          # firmware logic tests (no hardware)
 node tests/browser/offline.cjs             # the pages in Chromium (see tests/browser/README.md)
