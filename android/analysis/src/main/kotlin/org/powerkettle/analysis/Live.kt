@@ -245,6 +245,12 @@ class LiveAnalyser(
     private val quietRuns = HashMap<Long, Boolean>() // (first row shl 32 or end row) of an ended static run -> tremorQuiet
     private val twiddles = FftTwiddles() // the tremor FFT's tables, kept while the length does not change
 
+    /**
+     * Tests: called with (the lockout height on its own segment, the height from the whole
+     * window's integration) whenever the window computes the first ([Window.heightOf]).
+     */
+    internal var heightCheck: ((Double, Double) -> Unit)? = null
+
     /** Tilt corrections after a gap per window (the tests force 0, as Python's monkeypatch). */
     internal var gapTiltMaxIter = GAP_TILT_MAX_ITER
 
@@ -491,7 +497,10 @@ class LiveAnalyser(
             quiet = { a, b -> quietRun(imu, w0 + a, w0 + b) },
         )
         // local row -> its stretch piece's forward (in a rest: the stretch after it)
-        val win = Window(w0, imu, cal, m, { i -> (m.stretches.firstOrNull { i < it.s1 } ?: m.stretches.last()).forward }, bell.massKg)
+        val win = Window(
+            w0, imu, cal, m, { i -> (m.stretches.firstOrNull { i < it.s1 } ?: m.stretches.last()).forward }, bell.massKg,
+            heightCheck,
+        )
         val anchors = m.anchors.map { Anchor(it.i0 + w0, it.i1 + w0, it.kind) }
         val events = advance(win, anchors)
 
@@ -667,6 +676,7 @@ private class Window(
     val m: Motion,
     val forwardAt: (Int) -> DoubleArray, // local row -> its stretch's forward (θ plane)
     val massKg: Double,
+    val heightCheck: ((Double, Double) -> Unit)? = null,
 ) {
     /** [frameRows] on the window's stretches. */
     fun frameRows(from: Int, low: Int, to: Int): IntRange = frameRows(m.stretches, from, low, to)
@@ -694,6 +704,26 @@ private class Window(
     }
 
     /**
+     * The height of [top] over the low at local row [low] (z at the top's middle row less z at the
+     * low) of the position [withTop] integrates. When the low (the window's last anchor) is
+     * followed directly by [top] and no earlier anchor reaches the low, the low is the position's
+     * last restart before the top's middle row and the velocity there is that of the one segment
+     * low -> top: so it is integrated on rows [low, middle] alone, with the same anchors and the
+     * same operations (as `heightOver` in Reps.kt does); otherwise from [withTop].
+     */
+    fun heightOf(low: Int, top: Anchor): Double {
+        val mid = (top.i0 + top.i1) / 2
+        val alone = top.i0 > low && m.anchors.all { it.i1 < low || (it.kind == AnchorKind.LOW && it.i0 == low && it.i1 == low) }
+        if (!alone) return withTop(low, top).let { it.pos[mid, 2] - it.pos[low, 2] }
+        val a = listOf(Anchor(0, 0, AnchorKind.LOW), Anchor(top.i0 - low, top.i1 - low, top.kind))
+        val t = imu.t.copyOfRange(low, mid + 1)
+        val pos = segmentPosition(segmentVelocity(m.kin.aCom.slice(low, mid + 1), t, a), t, a)
+        val h = pos[mid - low, 2] - pos[0, 2]
+        heightCheck?.invoke(h, withTop(low, top).let { it.pos[mid, 2] - it.pos[low, 2] })
+        return h
+    }
+
+    /**
      * (top anchor, (v, pos, P) with it) confirmed after the low at local row [low] (the window's
      * last anchor), or null (rules in the file comment).
      */
@@ -702,7 +732,7 @@ private class Window(
         val n = imu.t.size
         val top = confirmTop(
             low, n, m.heldWins ?: staticWindows(imu, acfg).second, imu.fs, acfg, m.kin.aCom, imu.t,
-            height = { top -> withTop(low, top).let { it.pos[(top.i0 + top.i1) / 2, 2] - it.pos[low, 2] } },
+            height = { top -> heightOf(low, top) },
             tilt = { stretchTilt(m.q, calib, m.stretches, low, n) },
         ) ?: return null
         return top to withTop(low, top)

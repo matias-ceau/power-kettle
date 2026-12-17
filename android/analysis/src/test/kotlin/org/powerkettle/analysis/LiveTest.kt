@@ -248,6 +248,28 @@ class LiveTest {
         }
     }
 
+    /**
+     * A lockout candidate's height computed on its own segment (low -> top) is the whole window's
+     * integration's, bit for bit, wherever the window takes that path: every oracle scenario fed
+     * live, and the bench clip with a 20 s hand-held hang after a low.
+     */
+    @Test
+    fun lockoutHeightOnItsSegmentIsTheWindowsHeight() {
+        var checked = 0
+        val clip = scenarioRun("mixed_demo")
+        val hold = scenarioRun("live_long_hold")
+        val runs = Oracle.scenarios().map { it to scenarioRun(it) } + ("hang" to hangRun(clip, hold, 20.0))
+        for ((sc, run) in runs) {
+            val live = liveFor(run)
+            live.heightCheck = { fast, full ->
+                assertEquals(full.toRawBits(), fast.toRawBits(), "$sc: height $fast, window's $full")
+                checked++
+            }
+            feedAll(live, run)
+        }
+        assertTrue(checked > 100, "$checked heights")
+    }
+
     /** finish() ends the feeding (its buffers are released); it can be called again. */
     @Test
     fun finishEndsTheFeeding() {
