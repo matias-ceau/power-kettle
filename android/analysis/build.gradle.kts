@@ -99,3 +99,35 @@ tasks.register("heapCheck") {
     description = "Runs every 30-minute case of the speed check under its heap limit."
     dependsOn(heapChecks)
 }
+
+// Result-identity dump for speed work: every result of every oracle scenario and of the 30-minute
+// tiles at full precision in one file (IdentityDump.kt), to be compared byte for byte before and
+// after a change. ./gradlew :analysis:identityDump -PdumpOut=/path/file [-PdumpNoTiles]
+tasks.register<JavaExec>("identityDump") {
+    group = "verification"
+    description = "Writes every analysis result (oracle scenarios, 30-minute tiles) to one file."
+    dependsOn(generateOracle)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("org.powerkettle.analysis.IdentityDumpKt")
+    val out = providers.gradleProperty("dumpOut").orElse(layout.buildDirectory.file("identity.txt").get().asFile.absolutePath)
+    args(listOfNotNull(oracleDir.get().asFile.absolutePath, out.get(), if (project.hasProperty("dumpNoTiles")) "--no-tiles" else null))
+    maxHeapSize = "1g"
+}
+
+// Speed check of the 30-minute cases (SpeedCheck.kt): medians of 3 warm runs per stage, in the
+// slow tests' 256 MB heap. ./gradlew :analysis:speedCheck [-PspeedRuns=3] [-PspeedCases=batch,gaps,live]
+tasks.register<JavaExec>("speedCheck") {
+    group = "verification"
+    description = "Times the 30-minute batch, gapped batch and live cases (medians of warm runs)."
+    dependsOn(generateOracle)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("org.powerkettle.analysis.SpeedCheckKt")
+    args(
+        oracleDir.get().file("mixed_demo/run.pkraw").asFile.absolutePath,
+        providers.gradleProperty("speedRuns").getOrElse("3"),
+        providers.gradleProperty("speedCases").getOrElse("batch,gaps,live"),
+    )
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) })
+    maxHeapSize = "256m"
+    providers.gradleProperty("speedJvmArgs").orNull?.let { jvmArgs(it.split(' ')) } // e.g. a profiler
+}
