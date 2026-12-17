@@ -146,7 +146,7 @@ class BenchmarkTest {
 
     /**
      * The 30-minute tile fed live in 19-sample packets (per-feed p50 / p99 / max), then `finish()`
-     * with the live buffers still alive, in the 512 MB heap: the app's real end-of-session peak.
+     * (the analyser's raw rows still alive), in the slow tests' heap: the app's end-of-session peak.
      */
     @Test
     @Tag("slow")

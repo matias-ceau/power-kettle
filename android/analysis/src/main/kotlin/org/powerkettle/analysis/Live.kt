@@ -14,7 +14,7 @@ import kotlinx.serialization.json.JsonObject
  * certain; [LiveAnalyser.finish] returns the batch result ([analyseRun] on everything fed), which
  * is authoritative (live events are a preview of it).
  *
- * In short: all samples are kept, scaled as they arrive. Until the first still window is found
+ * In short: the samples are scaled as they arrive. Until the first still window is found
  * (searched incrementally) nothing else happens; from then on the accelerometer is also corrected
  * by g / |g measured|. Whenever PROCESS_EVERY_S of new data has arrived, [motionStages] is re-run
  * on a window from a checkpoint to the newest sample. The window's orientation starts from the
@@ -26,6 +26,11 @@ import kotlinx.serialization.json.JsonObject
  * has left; with no rep pending, MAX_WINDOW_S before the newest sample inside a hand-held static
  * window. Every checkpoint is a valid sample with no invalid sample within GAP_INTERP_MAX_S plus
  * the gap guards (+2) on either side.
+ *
+ * Memory: the raw rows received are all kept (12 bytes each: [finish]'s input), the scaled rows
+ * only from the current window start on (less the margin [clean] reads before it), or all of them
+ * until the run is calibrated; rows before a checkpoint are never processed again. Buffers grow
+ * by at most GROWTH_STEP rows at a time.
  *
  * Events, in this order: [CalibrationEvent] once; per set [SetStart] (just before its first rep),
  * a [RepEvent] per rep as soon as its top is confirmed (lockout: a hand-held static window at
@@ -50,7 +55,8 @@ const val CONTEXT_S = 2.0 // the window starts this long before the pending low 
 const val MAX_WINDOW_S = 6.0 // a window inside a long hand-held hold is cut to this length
 const val DESCENT_MIN_MS = 0.5 // m/s: falling speed that confirms a swing top
 const val LOCKOUT_CONFIRM_S = 0.15 // a lockout still going on confirms a top once it lasts this long
-private const val INITIAL_CAPACITY = 4096
+private const val INITIAL_CAPACITY = 4096 // rows of a buffer's first allocation
+private const val GROWTH_STEP = 1 shl 16 // rows a buffer grows by at most (doubling below that)
 private const val MAX_ROWS = Int.MAX_VALUE / 6 // rows the buffers can hold (6 int16 per row)
 
 /**
@@ -203,13 +209,16 @@ class LiveAnalyser(
     private var first: Long? = null // sensor sample index of row 0
     private var lastFirst = 0L // highest first index fed
     private var n = 0 // rows received (gaps included)
+    private var raw = ShortArray(0) // the rows received, packed (no rows for gaps)
+    private var rawRows = 0
+    // scaled rows [base, n) at buffer row (row - base); rows past n: NaN / false
+    private var base = 0
     private var cap = 0
-    private var raw = ShortArray(0)
-    private var present = BooleanArray(0)
     private var acc = DoubleArray(0)
     private var gyro = DoubleArray(0)
     private var valid = BooleanArray(0)
     private var sat = BooleanArray(0)
+    private var finished = false
     private val gaps = ArrayList<Pair<Long, Long>>()
     private val tickEvery = max(1, ceil(PROCESS_EVERY_S * rateHz).toInt())
     private var lastTick = 0 // rows at the last tick
@@ -239,12 +248,21 @@ class LiveAnalyser(
     internal val windowStart: Int get() = w0
     internal val windowRows: Int get() = n - w0
 
+    /** Rows a buffer's first allocation holds (tests force small buffers). */
+    internal var initialRows = INITIAL_CAPACITY
+
+    /** First scaled row kept, rows the scaled buffers hold and raw rows held (tests). */
+    internal val scaledFrom: Int get() = base
+    internal val scaledCapacity: Int get() = cap
+    internal val rawCapacity: Int get() = raw.size / 6
+
     // -------------------------------------------------------------------------------- input
     /**
      * Adds consecutive samples ([raw]: int16 n x 6, row-major: acc xyz, gyro xyz counts) starting
      * at sensor sample index [firstIndex]; returns the new events.
      */
     fun feed(firstIndex: Long, raw: ShortArray): List<LiveEvent> {
+        check(!finished) { "finish() was called: start a new LiveAnalyser" }
         require(raw.size % 6 == 0) { "raw must have shape (n, 6), got ${raw.size} values" }
         if (raw.isEmpty()) return emptyList()
         val events = ArrayList<LiveEvent>()
@@ -273,12 +291,13 @@ class LiveAnalyser(
         }
         val r0 = row0.toInt()
         val rows = r0 + len
+        growRaw(rawRows + len)
         grow(rows)
         val imu = scaleRun(Run(LongArray(len) { index + it }, data, emptyList(), emptyList(), rateHz, accRangeG, gyroRangeDps))
-        System.arraycopy(data, 0, this.raw, 6 * r0, 6 * len)
+        System.arraycopy(data, 0, this.raw, 6 * rawRows, 6 * len)
+        rawRows += len
         for (k in 0 until len) {
-            val i = r0 + k
-            present[i] = true
+            val i = r0 + k - base
             valid[i] = true
             sat[i] = imu.saturated[k]
             for (j in 0 until 3) {
@@ -305,7 +324,9 @@ class LiveAnalyser(
     /**
      * [analyseRun] on every sample fed (throws like it): the end-of-session preview, analysed with
      * the rate given to the constructor (nominal or the app's estimate: the analyser sees no
-     * statuses) and with the live buffers still alive.
+     * statuses). It ends the feeding ([feed] then throws IllegalStateException; finish() may be
+     * called again): the scaled buffers are released first, and the raw rows are handed to the
+     * analysis as they are (one copy only if their buffer is larger than the rows held).
      *
      * Not the stored session result: that is
      * `analyseSession(toRecording(readRawLog(file, allowTruncatedTail = true)))` on the saved
@@ -314,32 +335,82 @@ class LiveAnalyser(
      */
     fun finish(): SessionResult {
         val f0 = first ?: throw IllegalArgumentException("no samples fed")
-        var count = 0 // two passes over primitive arrays: no per-sample object
-        for (i in 0 until n) if (present[i]) count++
-        val index = LongArray(count)
-        val out = ShortArray(6 * count)
-        var k = 0
-        for (i in 0 until n) {
-            if (!present[i]) continue
-            index[k] = f0 + i
-            System.arraycopy(raw, 6 * i, out, 6 * k, 6)
-            k++
-        }
-        val run = Run(index, out, gaps.toList(), emptyList(), rateHz, accRangeG, gyroRangeDps, rateEstimated = rateEstimated)
-        return analyseRun(run, bell, cfg, priorCalib = priorCalib)
+        finished = true
+        base = n
+        cap = 0
+        acc = DoubleArray(0)
+        gyro = DoubleArray(0)
+        valid = BooleanArray(0)
+        sat = BooleanArray(0)
+        if (raw.size != 6 * rawRows) raw = raw.copyOf(6 * rawRows)
+        return analyseRun(finishedRun(f0), bell, cfg, priorCalib = priorCalib)
     }
 
-    private fun grow(rows: Int) {
+    /** The [Run] of the rows received (sample indices from the gaps: every row of [0, n) outside them). */
+    private fun finishedRun(f0: Long): Run {
+        val index = LongArray(rawRows)
+        var k = 0
+        var next = f0 // the next sample index received
+        for ((lastBefore, firstAfter) in gaps) {
+            while (next <= lastBefore) index[k++] = next++
+            next = firstAfter
+        }
+        while (k < rawRows) index[k++] = next++
+        return Run(index, raw, gaps.toList(), emptyList(), rateHz, accRangeG, gyroRangeDps, rateEstimated = rateEstimated)
+    }
+
+    /** Room in the raw buffer for [rows] rows: it doubles, by GROWTH_STEP rows at most. */
+    private fun growRaw(rows: Int) {
+        val cap = raw.size / 6
         if (rows <= cap) return
-        val c = min(MAX_ROWS, max(rows, max(2 * cap, INITIAL_CAPACITY)))
-        raw = raw.copyOf(6 * c)
-        present = present.copyOf(c)
-        acc = acc.copyOf(3 * c).also { java.util.Arrays.fill(it, 3 * n, 3 * c, Double.NaN) }
-        gyro = gyro.copyOf(3 * c).also { java.util.Arrays.fill(it, 3 * n, 3 * c, Double.NaN) }
+        raw = raw.copyOf(6 * min(MAX_ROWS, max(rows, cap + min(max(cap, initialRows), GROWTH_STEP))))
+    }
+
+    /**
+     * Room in the scaled buffers for rows up to [rows]: drops the rows before [keepFrom] first
+     * (moving the rest to the buffers' start), then grows them (by at most GROWTH_STEP rows) to
+     * half as much again as the rows in use, so that the rows kept are moved once per half of
+     * them received at most.
+     */
+    private fun grow(rows: Int) {
+        if (rows - base <= cap) return
+        val keep = keepFrom()
+        if (keep > base) {
+            val m = n - keep // rows kept
+            System.arraycopy(acc, 3 * (keep - base), acc, 0, 3 * m)
+            System.arraycopy(gyro, 3 * (keep - base), gyro, 0, 3 * m)
+            System.arraycopy(valid, keep - base, valid, 0, m)
+            System.arraycopy(sat, keep - base, sat, 0, m)
+            java.util.Arrays.fill(acc, 3 * m, 3 * cap, Double.NaN)
+            java.util.Arrays.fill(gyro, 3 * m, 3 * cap, Double.NaN)
+            java.util.Arrays.fill(valid, m, cap, false)
+            java.util.Arrays.fill(sat, m, cap, false)
+            base = keep
+        }
+        val used = rows - base
+        val want = used + used / 2
+        if (cap >= want) return
+        val c = min(MAX_ROWS, max(used, min(max(want, initialRows), cap + GROWTH_STEP)))
+        acc = acc.copyOf(3 * c).also { java.util.Arrays.fill(it, 3 * cap, 3 * c, Double.NaN) }
+        gyro = gyro.copyOf(3 * c).also { java.util.Arrays.fill(it, 3 * cap, 3 * c, Double.NaN) }
         valid = valid.copyOf(c)
         sat = sat.copyOf(c)
         cap = c
     }
+
+    /**
+     * The first row that can still be read: 0 until calibrated (the still window search and
+     * [calibrate] read from row 0), [n] once calibration failed (nothing is processed), else the
+     * window start less the rows [clean] reads before it.
+     */
+    private fun keepFrom(): Int = when {
+        failed -> n
+        calib == null -> 0
+        else -> max(base, min(n, w0 - cleanMargin))
+    }
+
+    /** Rows [clean] looks at on either side of a row: an orientation gap bridge and its gap guards. */
+    private val cleanMargin = ceil(GAP_INTERP_MAX_S * rateHz).toInt() + GAP_GUARD_SAMPLES + 2
 
     /**
      * Invalidates the samples next to each gap, as [scaleRun] does (also those of a gap whose
@@ -352,16 +423,21 @@ class LiveAnalyser(
             val lo = max(0L, lastBefore - f0 - (GAP_GUARD_SAMPLES - 1)).toInt()
             val hi = min(n.toLong(), firstAfter - f0 + GAP_GUARD_SAMPLES).toInt()
             if (hi <= row0 - GAP_GUARD_SAMPLES) break
-            for (i in lo until hi) valid[i] = false
+            for (i in max(lo, base) until hi) valid[i - base] = false // rows before base are never read
         }
     }
 
     /** Rows [lo, hi) as [ImuData] (copies; t on the session clock, as in [scaleRun]). */
-    private fun imu(lo: Int, hi: Int) = ImuData(
-        DoubleArray(hi - lo) { (lo + it).toDouble() / rateHz }, Mat(hi - lo, 3, acc.copyOfRange(3 * lo, 3 * hi)),
-        Mat(hi - lo, 3, gyro.copyOfRange(3 * lo, 3 * hi)), valid.copyOfRange(lo, hi), sat.copyOfRange(lo, hi),
-        rateHz, first!! + lo,
-    )
+    private fun imu(lo: Int, hi: Int): ImuData {
+        check(lo >= base) { "row $lo was dropped (rows kept from $base)" }
+        val a = lo - base
+        val b = hi - base
+        return ImuData(
+            DoubleArray(hi - lo) { (lo + it).toDouble() / rateHz }, Mat(hi - lo, 3, acc.copyOfRange(3 * a, 3 * b)),
+            Mat(hi - lo, 3, gyro.copyOfRange(3 * a, 3 * b)), valid.copyOfRange(a, b), sat.copyOfRange(a, b),
+            rateHz, first!! + lo,
+        )
+    }
 
     // ------------------------------------------------------------------------- processing
     private fun tick(): List<LiveEvent> {
@@ -397,7 +473,7 @@ class LiveAnalyser(
         if (priorCalib != null) c = withMounting(c, priorCalib)
         calib = c
         accK = G / c.gMeasured // as analyseRun (correctAccScale)
-        for (i in 0 until 3 * n) acc[i] *= accK
+        for (i in 0 until 3 * (n - base)) acc[i] *= accK
         return listOf(CalibrationEvent(true, c.warnings + preCalibrationWarning(c, rateHz)))
     }
 
@@ -542,11 +618,12 @@ class LiveAnalyser(
      * the orientation still across the gap); false where those rows are not all received yet.
      */
     private fun clean(w0: Int): BooleanArray {
-        val r = ceil(GAP_INTERP_MAX_S * rateHz).toInt() + GAP_GUARD_SAMPLES + 2
+        val r = cleanMargin
         val lo = max(0, w0 - r)
+        check(lo >= base) { "row $lo was dropped (rows kept from $base)" }
         val size = n - lo
         val bad = IntArray(size + 1)
-        for (i in 0 until size) bad[i + 1] = bad[i] + if (valid[lo + i]) 0 else 1
+        for (i in 0 until size) bad[i + 1] = bad[i] + if (valid[lo + i - base]) 0 else 1
         return BooleanArray(n - w0) { k ->
             val row = w0 + k
             val a = max(row - r, 0) - lo

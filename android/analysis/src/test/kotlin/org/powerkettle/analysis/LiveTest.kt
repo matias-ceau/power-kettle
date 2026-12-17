@@ -204,6 +204,61 @@ class LiveTest {
         assertEquals(long.batch.summary(), long.live.finish().summary())
     }
 
+    // ----------------------------------------------------------------- memory
+    /**
+     * The scaled rows are kept from the window start on only (less the rows `clean` reads before
+     * it), the raw rows all, and buffers grow in bounded steps: over the 10-minute session the
+     * scaled buffers follow the longest window (a floor rest: the window spans it), never the
+     * session, and finish() is still the batch.
+     */
+    @Test
+    fun scaledBuffersStayBounded() {
+        val run = long.run
+        val live = liveFor(run)
+        var most = 0
+        var window = 0
+        feedAll(live, run) { most = max(most, live.scaledCapacity); window = max(window, live.windowRows) }
+        most = max(most, live.scaledCapacity)
+        println("live_long: ${run.n} rows, scaled buffers at most $most rows, longest window $window rows")
+        assertTrue(live.scaledFrom in 1..live.windowStart, "scaled rows kept from ${live.scaledFrom}, window from ${live.windowStart}")
+        // half as much again as the rows in use: the window, the rows of a tick, clean's margin
+        assertTrue(most <= max(4096, 3 * (window + 400) / 2), "scaled buffers held $most rows, longest window $window rows")
+        assertTrue(most < run.n / 5, "scaled buffers held $most of ${run.n} rows")
+        assertTrue(live.rawCapacity >= run.n && live.rawCapacity - run.n <= 1 shl 16, "raw buffer ${live.rawCapacity} rows")
+        assertEquals(long.batch.summary(), live.finish().summary())
+    }
+
+    /**
+     * Tiny buffers (rows dropped and buffers grown every few packets) give the same events and the
+     * same finish() as the default ones, in every oracle scenario (gaps, reconnects, calibration
+     * late or failed).
+     */
+    @Test
+    fun bufferSizeChangesNothing() {
+        for (sc in Oracle.scenarios()) {
+            val run = scenarioRun(sc)
+            val small = liveFor(run).also { it.initialRows = 32 }
+            val ref = liveFor(run)
+            assertEquals(feedAll(ref, run).events.map { it.first to it.second.toJson() },
+                feedAll(small, run).events.map { it.first to it.second.toJson() }, "$sc events")
+            val want = runCatching { ref.finish().summary() }
+            val got = runCatching { small.finish().summary() }
+            assertEquals(want.getOrNull(), got.getOrNull(), "$sc finish")
+            assertEquals(want.exceptionOrNull()?.message, got.exceptionOrNull()?.message, "$sc finish error")
+        }
+    }
+
+    /** finish() ends the feeding (its buffers are released); it can be called again. */
+    @Test
+    fun finishEndsTheFeeding() {
+        val run = scenarioRun("live_short")
+        val live = liveFor(run)
+        feedAll(live, run)
+        val first = live.finish().summary()
+        assertEquals(first, live.finish().summary())
+        assertFailsWith<IllegalStateException> { live.feed(run.sampleIndex[run.n - 1] + 1, rawRows(run, 0, 1)) }
+    }
+
     // ----------------------------------------------------------------- edge cases
     @Test
     fun gapReportedAndRepsStillMatch() {
