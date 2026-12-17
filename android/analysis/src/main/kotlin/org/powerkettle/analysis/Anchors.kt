@@ -105,7 +105,26 @@ class Stretch(
  * (n, 3), combined over the three axes: each axis is linearly detrended and Hann-tapered, and the
  * band power is read from the DFT and corrected for the taper's power loss.
  */
-fun tremorRms(acc: Mat, fs: Double, band: Pair<Double, Double>): Double {
+fun tremorRms(acc: Mat, fs: Double, band: Pair<Double, Double>): Double =
+    tremorRmsUntil(acc, fs, band, Double.POSITIVE_INFINITY, null)
+
+/**
+ * `tremorRms(acc, fs, band) <= max` (a static window quiet enough for a rest), stopping after the
+ * first axis whose running RMS already exceeds [max]. Equal to the comparison for every input:
+ * each axis adds a band power that is a sum of squares (>= 0) or NaN; while no NaN has appeared,
+ * the IEEE sum of non-negative terms never decreases (a + b >= a for b >= 0 under round to
+ * nearest), and the RMS taken of it (x 2, / n^2, / (w2 / n) with w2 > 0, sqrt: each correctly
+ * rounded and monotone) never decreases either. So a running RMS > max implies a full RMS >= it
+ * > max, or a NaN full RMS: "not quiet" both ways. A NaN running RMS never exceeds max, so a NaN
+ * goes on to the full value, which is NaN, and NaN <= max is false; +inf exceeds any finite max,
+ * as the full +inf or NaN fails it; a NaN [max] is never exceeded, so the full value decides.
+ * [twiddles]: the FFT tables' cache of the caller (null: made anew).
+ */
+internal fun tremorQuiet(acc: Mat, fs: Double, band: Pair<Double, Double>, max: Double, twiddles: FftTwiddles? = null): Boolean =
+    tremorRmsUntil(acc, fs, band, max, twiddles) <= max
+
+/** [tremorRms], or the running RMS after the first axis where it exceeds [stop] (see [tremorQuiet]). */
+private fun tremorRmsUntil(acc: Mat, fs: Double, band: Pair<Double, Double>, stop: Double, twiddles: FftTwiddles?): Double {
     val n = acc.rows
     if (n < 3) return 0.0
     val x = DoubleArray(n) { it.toDouble() }
@@ -114,13 +133,15 @@ fun tremorRms(acc: Mat, fs: Double, band: Pair<Double, Double>): Double {
     for (v in w) w2 += v * v
     val y = DoubleArray(n)
     val resid = DoubleArray(n)
-    val plan = BandPowerPlan(n, fs, band.first, band.second) // one plan for the three axes
+    val plan = BandPowerPlan(n, fs, band.first, band.second, twiddles = twiddles) // one plan for the three axes
     var total = 0.0
     for (c in 0 until acc.cols) {
         for (i in 0 until n) y[i] = acc.data[i * acc.cols + c]
         val (slope, icpt) = polyfitLine(x, y)
         for (i in 0 until n) resid[i] = (y[i] - (x[i] * slope + icpt)) * w[i]
         total += plan.power(resid)
+        val rms = sqrt(2.0 * total / (n.toDouble() * n) / (w2 / n))
+        if (rms > stop) return rms
     }
     return sqrt(2.0 * total / (n.toDouble() * n) / (w2 / n))
 }
@@ -531,12 +552,14 @@ private fun <T> perSet(sorted: List<Anchor>, perStretch: List<T>): List<T> {
 fun staticWindows(imu: ImuData, cfg: AnchorConfig): Pair<List<IntRange>, List<IntRange>> = staticWindows(imu, cfg, staticMask(imu))
 
 /**
- * [staticWindows] from the [static] mask of [imu]; [rms] gives the [tremorRms] of the static run
- * [a, b) (null: computed here; live analysis keeps those of the runs it has already seen).
+ * [staticWindows] from the [static] mask of [imu]; [quiet] decides whether the static run [a, b)
+ * is quiet enough for a rest ([tremorQuiet]; null: decided here; live analysis keeps the decisions
+ * on the runs it has already seen).
  */
 internal fun staticWindows(
-    imu: ImuData, cfg: AnchorConfig, static: BooleanArray, rms: ((Int, Int) -> Double)? = null,
+    imu: ImuData, cfg: AnchorConfig, static: BooleanArray, quiet: ((Int, Int) -> Boolean)? = null,
 ): Pair<List<IntRange>, List<IntRange>> {
+    val twiddles = FftTwiddles()
     val need = max(1, ceil(cfg.staticMinS * imu.fs - 1e-9).toInt())
     val needRest = ceil(cfg.restMinS * imu.fs - 1e-9).toInt()
     val rests = ArrayList<IntRange>()
@@ -548,7 +571,7 @@ internal fun staticWindows(
         if (b - a < need) continue
         // a window shorter than restMinS is hand-held whatever its tremor: the RMS is not needed
         val rest = b - a >= needRest &&
-            (rms?.invoke(a, b) ?: tremorRms(imu.acc.slice(a, b), imu.fs, cfg.tremorBand)) <= cfg.tremorRmsMax
+            (quiet?.invoke(a, b) ?: tremorQuiet(imu.acc.slice(a, b), imu.fs, cfg.tremorBand, cfg.tremorRmsMax, twiddles))
         (if (rest) rests else held).add(a until b)
     }
     return rests to held

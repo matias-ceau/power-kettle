@@ -149,9 +149,9 @@ class Motion(
  * pass of the chain: the [static] mask, the [staticWindows] (rests, hand-held) [wins], the stretch
  * splits [cuts] ([gapCuts]) and the unbridged gap [regions] ([gapRegions]).
  */
-private class StaticData(imu: ImuData, calib: Calibration, cfg: AnalysisConfig, rms: ((Int, Int) -> Double)? = null) {
+private class StaticData(imu: ImuData, calib: Calibration, cfg: AnalysisConfig, quiet: ((Int, Int) -> Boolean)? = null) {
     val static = staticMask(imu)
-    val wins = staticWindows(imu, cfg.anchors, static, rms)
+    val wins = staticWindows(imu, cfg.anchors, static, quiet)
     val cuts = gapCuts(imu, calib, static)
     val regions = gapRegions(imu, min(calib.still.first, imu.t.size - 1), static)
 }
@@ -279,16 +279,16 @@ fun motionStages(
 ): Motion = motionStagesWith(imu, calib, bell, cfg, forward0, motion0, suspect0, GAP_TILT_MAX_ITER)
 
 /**
- * [motionStages] with at most [gapTiltMaxIter] tilt corrections (the tests force 0); [rms] as in
+ * [motionStages] with at most [gapTiltMaxIter] tilt corrections (the tests force 0); [quiet] as in
  * [staticWindows] (live analysis).
  */
 internal fun motionStagesWith(
     imu: ImuData, calib: Calibration, bell: BellProfile, cfg: AnalysisConfig,
     forward0: DoubleArray?, motion0: StretchMotion?, suspect0: Boolean, gapTiltMaxIter: Int,
-    rms: ((Int, Int) -> Double)? = null,
+    quiet: ((Int, Int) -> Boolean)? = null,
 ): Motion {
     val n = imu.t.size
-    val sd = StaticData(imu, calib, cfg, rms)
+    val sd = StaticData(imu, calib, cfg, quiet)
     val static = sd.static
     val regions = sd.regions
     val m = tiltCorrected(

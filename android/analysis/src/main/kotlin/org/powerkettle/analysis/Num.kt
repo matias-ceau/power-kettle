@@ -92,6 +92,7 @@ internal fun bandPowerDirect(resid: DoubleArray, fs: Double, lo: Double, hi: Dou
  */
 internal class BandPowerPlan(
     private val n: Int, fs: Double, lo: Double, hi: Double, forceChirp: Boolean = false, forceDirect: Boolean = false,
+    twiddles: FftTwiddles? = null,
 ) {
     private val k0: Int
     private val b: Int // number of bins; 0: none
@@ -120,8 +121,9 @@ internal class BandPowerPlan(
                 cr[idx] = cos(ang)
                 ci[idx] = sin(ang)
             }
-            cosT = DoubleArray(m / 2) { cos(2.0 * PI * it / m) }
-            sinT = DoubleArray(m / 2) { sin(2.0 * PI * it / m) }
+            val tw = (twiddles ?: FftTwiddles()).of(m)
+            cosT = tw.first
+            sinT = tw.second
             fft(cr, ci, cosT, sinT, false)
             ar = DoubleArray(m)
             ai = DoubleArray(m)
@@ -139,8 +141,8 @@ internal class BandPowerPlan(
      * once per plan (the plan's signals share them): each term reads the value its own cos / sin
      * call would return for that angle, so the sums are those of computing it per term.
      */
-    private val dftCos: DoubleArray by lazy { DoubleArray(n) { cos(2.0 * PI * it.toLong() / n) } }
-    private val dftSin: DoubleArray by lazy { DoubleArray(n) { sin(2.0 * PI * it.toLong() / n) } }
+    private val dftCos: DoubleArray by lazy(LazyThreadSafetyMode.NONE) { DoubleArray(n) { cos(2.0 * PI * it.toLong() / n) } }
+    private val dftSin: DoubleArray by lazy(LazyThreadSafetyMode.NONE) { DoubleArray(n) { sin(2.0 * PI * it.toLong() / n) } }
 
     private fun directPower(resid: DoubleArray): Double {
         val cs = dftCos
@@ -162,8 +164,8 @@ internal class BandPowerPlan(
     }
 
     /** cos / sin of the input chirp's angle at every sample, made once per plan (its signals share them). */
-    private val chirpCos: DoubleArray by lazy { DoubleArray(n) { cos(chirpAngle(it)) } }
-    private val chirpSin: DoubleArray by lazy { DoubleArray(n) { sin(chirpAngle(it)) } }
+    private val chirpCos: DoubleArray by lazy(LazyThreadSafetyMode.NONE) { DoubleArray(n) { cos(chirpAngle(it)) } }
+    private val chirpSin: DoubleArray by lazy(LazyThreadSafetyMode.NONE) { DoubleArray(n) { sin(chirpAngle(it)) } }
 
     private fun chirpAngle(j: Int): Double = PI * ((j.toLong() * j + 2L * j * k0) % (2L * n)) / n
 
@@ -189,6 +191,26 @@ internal class BandPowerPlan(
     }
 }
 
+
+/**
+ * The FFT's twiddle tables (cos / sin of 2 pi j / m, j < m / 2) of the last length asked for, kept
+ * for the next plan of that length: a static run growing tick after tick in a live window keeps
+ * its FFT length (a power of two) for many ticks. The same expression as made anew, so the same
+ * values. One owner at a time (not thread-safe): a [LiveAnalyser], or one [staticWindows] call.
+ */
+internal class FftTwiddles {
+    private var m = -1
+    private var tables: Pair<DoubleArray, DoubleArray> = DoubleArray(0) to DoubleArray(0)
+
+    /** (cos, sin) tables of length [m] / 2 (read only). */
+    fun of(m: Int): Pair<DoubleArray, DoubleArray> {
+        if (m != this.m) {
+            tables = DoubleArray(m / 2) { cos(2.0 * PI * it / m) } to DoubleArray(m / 2) { sin(2.0 * PI * it / m) }
+            this.m = m
+        }
+        return tables
+    }
+}
 
 /**
  * In-place radix-2 complex FFT of a power-of-two length (`e^{-2 pi i jk/m}`; [inverse]: `e^{+...}`, unscaled).
