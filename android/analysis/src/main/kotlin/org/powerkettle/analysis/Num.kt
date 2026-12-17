@@ -3,6 +3,7 @@ package org.powerkettle.analysis
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -181,7 +182,7 @@ internal class BandPowerPlan(
             ai[k] = ar[k] * ci[k] + ai[k] * cr[k]
             ar[k] = re
         }
-        fft(ar, ai, cosT, sinT, true)
+        fft(ar, ai, cosT, sinT, true, outputs = b) // only the b bins are read
         var total = 0.0
         for (k in 0 until b) total += ar[k] * ar[k] + ai[k] * ai[k]
         return total / (m.toDouble() * m) // the inverse FFT is unscaled
@@ -189,8 +190,18 @@ internal class BandPowerPlan(
 }
 
 
-/** In-place radix-2 complex FFT of a power-of-two length (`e^{-2 pi i jk/m}`; [inverse]: `e^{+...}`, unscaled). */
-private fun fft(re: DoubleArray, im: DoubleArray, cosT: DoubleArray, sinT: DoubleArray, inverse: Boolean) {
+/**
+ * In-place radix-2 complex FFT of a power-of-two length (`e^{-2 pi i jk/m}`; [inverse]: `e^{+...}`, unscaled).
+ *
+ * [outputs]: only elements [0, outputs) of the result are wanted (the others are left unspecified).
+ * The butterfly at offset k of a stage of length L writes offsets k and k + L/2 of its block from
+ * offset k of its two half-blocks, so the first `outputs` elements need, at every stage, only the
+ * butterflies at offsets k < min(L/2, outputs) of every block: those are computed exactly as in
+ * the full transform (same inputs, same operations), the others skipped.
+ */
+internal fun fft(
+    re: DoubleArray, im: DoubleArray, cosT: DoubleArray, sinT: DoubleArray, inverse: Boolean, outputs: Int = re.size,
+) {
     val m = re.size
     var j = 0
     for (i in 1 until m) { // bit-reversal permutation
@@ -206,8 +217,9 @@ private fun fft(re: DoubleArray, im: DoubleArray, cosT: DoubleArray, sinT: Doubl
     while (len <= m) {
         val half = len shr 1
         val step = m / len
+        val ks = min(half, outputs)
         for (s in 0 until m step len) {
-            for (k in 0 until half) {
+            for (k in 0 until ks) {
                 val wr = cosT[k * step]
                 val wi = if (inverse) sinT[k * step] else -sinT[k * step]
                 val p = s + k

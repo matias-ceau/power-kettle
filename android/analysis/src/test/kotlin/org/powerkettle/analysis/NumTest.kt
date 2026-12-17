@@ -2,6 +2,7 @@ package org.powerkettle.analysis
 
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -194,5 +195,30 @@ class NumTest {
         assertArr(doubleArrayOf(5.0, 4.0), nanmean(Mat(3, 2, doubleArrayOf(1.0, Double.NaN, 3.0, Double.NaN, 5.0, 4.0)), 2, 3))
         assertTrue(nanmean(Mat(1, 1, doubleArrayOf(Double.NaN)), 0, 1)[0].isNaN())
         assertEquals(2.0, nanmean(doubleArrayOf(1.0, Double.NaN, 3.0)))
+    }
+
+    /** The FFT pruned to its first outputs gives those outputs bit for bit as the full transform. */
+    @Test
+    fun fftPrunedToItsFirstOutputsIsExact() {
+        val rnd = java.util.Random(11)
+        for (bits in 0..12) {
+            val m = 1 shl bits
+            val cosT = DoubleArray(m / 2) { cos(2.0 * PI * it / m) }
+            val sinT = DoubleArray(m / 2) { sin(2.0 * PI * it / m) }
+            for (outputs in setOf(1, 3, 17, m / 3 + 1, m / 2, m).filter { it in 1..m }) {
+                for (inverse in listOf(false, true)) {
+                    val re = DoubleArray(m) { rnd.nextGaussian() * 1e2 }
+                    val im = DoubleArray(m) { if (it % 3 == 0) 0.0 else rnd.nextGaussian() }
+                    val fullRe = re.copyOf()
+                    val fullIm = im.copyOf()
+                    fft(fullRe, fullIm, cosT, sinT, inverse)
+                    fft(re, im, cosT, sinT, inverse, outputs)
+                    for (k in 0 until outputs) {
+                        assertEquals(fullRe[k].toRawBits(), re[k].toRawBits(), "re[$k], m $m, outputs $outputs")
+                        assertEquals(fullIm[k].toRawBits(), im[k].toRawBits(), "im[$k], m $m, outputs $outputs")
+                    }
+                }
+            }
+        }
     }
 }
