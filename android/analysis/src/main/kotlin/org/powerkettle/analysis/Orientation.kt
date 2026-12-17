@@ -381,33 +381,60 @@ internal fun estimateOrientationSteps(
     imu: ImuData, calib: Calibration, static: BooleanArray, resets: Map<Int, DoubleArray>? = null, gain: Double = 2.0,
     biasUpdateMinS: Double = 1.0, biasMaxStd: Double = 0.01, biasMaxJump: Double = 0.03,
     gapInterpMaxS: Double = GAP_INTERP_MAX_S,
-): Pair<Mat, BiasSteps> {
-    val n = imu.t.size
-    if (n == 0) return Mat(0, 4) to BiasSteps(intArrayOf(0), arrayOf(calib.gyroBias.copyOf()))
-    val dt = 1.0 / imu.fs
-    val s0 = min(max(calib.still.first, 0), n - 1)
-    val q = Mat(n, 4)
-    q.setRow(s0, Quat.normalize(calib.q0))
-    if (n == 1) return q to BiasSteps(intArrayOf(0), arrayOf(calib.gyroBias.copyOf()))
+): Pair<Mat, BiasSteps> =
+    OrientationPrep(imu, calib, static, gain, biasUpdateMinS, biasMaxStd, biasMaxJump, gapInterpMaxS).integrate(resets)
 
-    val bias = workingBiasSteps(imu, calib.gyroBias, static, s0, biasUpdateMinS, biasMaxStd, biasMaxJump)
-    val omega = Mat(n, 3)
-    val ok0 = BooleanArray(n)
-    val g = imu.gyro.data
-    bias.forEachRow(n) { i, b ->
-        for (c in 0 until 3) omega.data[3 * i + c] = g[3 * i + c] - b[c]
-        ok0[i] = imu.valid[i] && isFinite3(omega.data, 3 * i)
-    }
-    val ok = bridgeGapsInPlace(omega, ok0, imu.fs, gapInterpMaxS)
-    val rate = min(gain * dt, 1.0)
-    val reset = resets ?: emptyMap()
+/**
+ * What [estimateOrientationSteps] computes before the integration, which the orientation resets do
+ * not change: the working bias, the bias-corrected gyro with its short gaps bridged and the mask of
+ * the samples it holds. [integrate] then gives the orientation for any resets (the gap tilt
+ * correction's iterations integrate again on the same data).
+ */
+internal class OrientationPrep(
+    private val imu: ImuData, private val calib: Calibration, private val static: BooleanArray, gain: Double = 2.0,
+    biasUpdateMinS: Double = 1.0, biasMaxStd: Double = 0.01, biasMaxJump: Double = 0.03,
+    gapInterpMaxS: Double = GAP_INTERP_MAX_S,
+) {
+    private val n = imu.t.size
+    private val dt = 1.0 / imu.fs
+    private val s0 = if (n == 0) 0 else min(max(calib.still.first, 0), n - 1)
+    private val bias: BiasSteps
+    private val omega: Mat
+    private val ok: BooleanArray
+    private val rate = min(gain * dt, 1.0)
 
-    // forwards: step j lands on sample s0 + 1 + j; backwards: step j lands on s0 - 1 - j
-    val (fSteps, fValues) = stepResets(reset, n - 1 - s0, { it > s0 }, { it - s0 - 1 })
-    integrateSteps(q, s0, 1, n - 1 - s0, omega, ok, dt, static, imu.acc, rate, fSteps, fValues)
-    if (s0 > 0) {
-        val (bSteps, bValues) = stepResets(reset, s0, { it < s0 }, { s0 - 1 - it })
-        integrateSteps(q, s0, -1, s0, omega, ok, dt, static, imu.acc, rate, bSteps, bValues)
+    init {
+        if (n <= 1) {
+            bias = BiasSteps(intArrayOf(0), arrayOf(calib.gyroBias.copyOf()))
+            omega = Mat(0, 3)
+            ok = BooleanArray(0)
+        } else {
+            bias = workingBiasSteps(imu, calib.gyroBias, static, s0, biasUpdateMinS, biasMaxStd, biasMaxJump)
+            omega = Mat(n, 3)
+            val ok0 = BooleanArray(n)
+            val g = imu.gyro.data
+            bias.forEachRow(n) { i, b ->
+                for (c in 0 until 3) omega.data[3 * i + c] = g[3 * i + c] - b[c]
+                ok0[i] = imu.valid[i] && isFinite3(omega.data, 3 * i)
+            }
+            ok = bridgeGapsInPlace(omega, ok0, imu.fs, gapInterpMaxS)
+        }
     }
-    return q to bias
+
+    /** The (N, 4) orientation with [resets] and the working bias (shared by every call). */
+    fun integrate(resets: Map<Int, DoubleArray>?): Pair<Mat, BiasSteps> {
+        if (n == 0) return Mat(0, 4) to bias
+        val q = Mat(n, 4)
+        q.setRow(s0, Quat.normalize(calib.q0))
+        if (n == 1) return q to bias
+        val reset = resets ?: emptyMap()
+        // forwards: step j lands on sample s0 + 1 + j; backwards: step j lands on s0 - 1 - j
+        val (fSteps, fValues) = stepResets(reset, n - 1 - s0, { it > s0 }, { it - s0 - 1 })
+        integrateSteps(q, s0, 1, n - 1 - s0, omega, ok, dt, static, imu.acc, rate, fSteps, fValues)
+        if (s0 > 0) {
+            val (bSteps, bValues) = stepResets(reset, s0, { it < s0 }, { s0 - 1 - it })
+            integrateSteps(q, s0, -1, s0, omega, ok, dt, static, imu.acc, rate, bSteps, bValues)
+        }
+        return q to bias
+    }
 }

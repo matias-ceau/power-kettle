@@ -292,7 +292,7 @@ internal fun motionStagesWith(
     val static = sd.static
     val regions = sd.regions
     val m = tiltCorrected(
-        imu, static, regions, gapTiltMaxIter, null, { resets -> estimateOrientationSteps(imu, calib, static, resets) },
+        imu, static, regions, gapTiltMaxIter, null, { OrientationPrep(imu, calib, static) },
         { o -> stages(imu, calib, bell, cfg, sd, forward0, motion0, o) },
     ) { c, resets -> addTiltResets(c.q, c.kin.aCom, c.anchors, imu, static, regions, resets) }
     val open = markSuspect(m.suspect, m.q, m.kin.aCom, m.anchors, m.stretches, imu, static, regions)
@@ -307,46 +307,50 @@ internal fun motionStagesWith(
 }
 
 /**
- * The chain [run] on the orientation [orient] estimates (given the orientation resets, null at
- * first), re-run with tilt corrections after the unbridged gaps of [regions] while [addResets]
- * adds any, at most [maxIter] times.
+ * The chain [run] on the orientation ([prepare], then [OrientationPrep.integrate] with the
+ * orientation resets, none at first), re-run with tilt corrections after the unbridged gaps of
+ * [regions] while [addResets] adds any, at most [maxIter] times.
  *
  * When every region is closed by a static window ([closedWindow]), an estimate reads the
  * orientation and the measured acceleration only, so the iterations re-estimate the orientation
- * alone and the chain runs once, on the final resets: the resets are those the full chain would
- * add at each iteration, and the chain the one it would end with. [fullChain] true forces the
- * full chain per iteration (tests), as does a region still open (its estimate needs the chain's
- * anchors). [onResets] sees the resets after each iteration that added any (tests).
+ * alone (integrated again on the same prepared data) and the chain runs once, on the final
+ * resets: the resets are those the full chain would add at each iteration, and the chain the one
+ * it would end with. [fullChain] true forces the full chain per iteration (tests), as does a
+ * region still open (its estimate needs the chain's anchors). [onResets] sees the resets after
+ * each iteration that added any (tests).
  *
  * Not inline: the lambdas' parameters would be locals of the caller's frame, keeping a dropped
  * chain alive.
  */
 private fun <C : Any> tiltCorrected(
     imu: ImuData, static: BooleanArray, regions: List<Triple<Int, Int, Int>>, maxIter: Int,
-    onResets: ((Map<Int, DoubleArray>) -> Unit)?, orient: (Map<Int, DoubleArray>?) -> Pair<Mat, BiasSteps>,
+    onResets: ((Map<Int, DoubleArray>) -> Unit)?, prepare: () -> OrientationPrep,
     run: (Pair<Mat, BiasSteps>) -> C, fullChain: Boolean = false, addResets: (C, MutableMap<Int, DoubleArray>) -> Boolean,
 ): C {
     val iterations = if (regions.isNotEmpty()) maxIter else 0
     val resets = LinkedHashMap<Int, DoubleArray>()
     if (!fullChain && regions.all { (restart, lo, hi) -> closedWindow(static, imu.fs, restart, lo, hi) != null }) {
-        var o: Pair<Mat, BiasSteps>? = orient(null)
+        // the working bias and bridged gyro are the same for every resets: prepared once
+        var prep: OrientationPrep? = prepare()
+        var o: Pair<Mat, BiasSteps>? = prep!!.integrate(null)
         for (iter in 0 until iterations) {
             if (!addTiltResets(o!!.first, null, null, imu, static, regions, resets)) break
             onResets?.invoke(resets)
-            // drop the previous orientation before estimating the next
+            // drop the previous orientation before integrating the next
             o = null
-            o = orient(resets)
+            o = prep!!.integrate(resets)
         }
+        prep = null // its gyro array is garbage while the chain runs
         return run(o!!)
     }
-    var chain: C? = run(orient(null))
+    var chain: C? = run(prepare().integrate(null))
     for (iter in 0 until iterations) {
         if (!addResets(chain!!, resets)) break
         onResets?.invoke(resets)
         // Drop the previous chain's arrays before re-running it: two chains of a 30-minute run
         // are not alive at once.
         chain = null
-        chain = run(orient(resets))
+        chain = run(prepare().integrate(resets))
     }
     return chain!!
 }
@@ -400,7 +404,7 @@ internal fun gapTiltResets(imu: ImuData, calib: Calibration, cfg: AnalysisConfig
     val out = ArrayList<Map<Int, DoubleArray>>()
     tiltCorrected(
         imu, sd.static, sd.regions, GAP_TILT_MAX_ITER, { r -> out.add(r.mapValues { it.value.copyOf() }) },
-        { resets -> estimateOrientationSteps(imu, calib, sd.static, resets) }, { o -> batchPass(imu, calib, cfg, sd, o) },
+        { OrientationPrep(imu, calib, sd.static) }, { o -> batchPass(imu, calib, cfg, sd, o) },
         fullChain,
     ) { c, resets -> addTiltResets(c.q, c.aCom, c.anchors, imu, sd.static, sd.regions, resets) }
     return out
@@ -438,7 +442,7 @@ private fun batchMotion(imu: ImuData, calib: Calibration, cfg: AnalysisConfig): 
     val static = sd.static
     val regions = sd.regions
     val p = tiltCorrected(
-        imu, static, regions, GAP_TILT_MAX_ITER, null, { resets -> estimateOrientationSteps(imu, calib, static, resets) },
+        imu, static, regions, GAP_TILT_MAX_ITER, null, { OrientationPrep(imu, calib, static) },
         { o -> batchPass(imu, calib, cfg, sd, o) },
     ) { c, resets -> addTiltResets(c.q, c.aCom, c.anchors, imu, static, regions, resets) }
     val suspect = BooleanArray(n)
