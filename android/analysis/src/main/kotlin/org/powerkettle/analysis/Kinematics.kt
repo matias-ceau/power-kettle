@@ -50,28 +50,36 @@ private fun derivativeCoeffs(half: Int, order: Int): DoubleArray {
  * shorter than 3 rows return zeros (NaN where the input is NaN).
  */
 fun savgolDerivative(x: Mat, dt: Double, window: Int = 11, order: Int = 3): Mat {
-    require(window >= 1 && window % 2 == 1) { "window must be a positive odd integer" }
+    val sg = SavgolRows(window, order)
     val n = x.rows
     val k = x.cols
     val out = Mat(n, k)
-    val half = window / 2
-    val coeffs = Array(half + 1) { derivativeCoeffs(it, order) }
-    val src = x.data
     val dst = out.data
-    fun fill(row: Int, h: Int) {
-        val c = coeffs[h]
-        for (j in 0 until k) {
-            var s = 0.0
-            for (m in c.indices) s += c[m] * src[(row - h + m) * k + j]
-            dst[row * k + j] = s
-        }
-    }
-    for (i in 0 until min(half, n)) {
-        for (row in intArrayOf(i, n - 1 - i).distinct()) fill(row, min(min(row, n - 1 - row), half))
-    }
-    for (row in half until n - half) fill(row, half)
+    for (row in 0 until n) for (j in 0 until k) dst[row * k + j] = sg.sum(x.data, n, k, row, j)
     for (i in dst.indices) dst[i] /= dt
     return out
+}
+
+/**
+ * The weighted sums of [savgolDerivative] (before the division by dt), row by row: row `row` uses
+ * the half-width min(row, n - 1 - row, window / 2), so rows near the ends use a shrunk window.
+ */
+private class SavgolRows(window: Int, order: Int) {
+    init {
+        require(window >= 1 && window % 2 == 1) { "window must be a positive odd integer" }
+    }
+
+    val half = window / 2
+    private val coeffs = Array(half + 1) { derivativeCoeffs(it, order) }
+
+    /** Column [j] of row [row] of the (n, k) row-major [src]. */
+    fun sum(src: DoubleArray, n: Int, k: Int, row: Int, j: Int): Double {
+        val h = min(min(row, n - 1 - row), half)
+        val c = coeffs[h]
+        var s = 0.0
+        for (m in c.indices) s += c[m] * src[(row - h + m) * k + j]
+        return s
+    }
 }
 
 /**
@@ -90,33 +98,63 @@ fun comAcceleration(imu: ImuData, quats: Mat, calib: Calibration, gyroBias: Mat?
         "gyroBias must have shape ($n, 3) or (1, 3), got (${bias.rows}, ${bias.cols})"
     }
     val brow = if (bias.rows == 1) 0 else 1
-
-    val r = DoubleArray(9)
     val omegaW = Mat(n, 3)
     val fNorm = DoubleArray(n)
     val acc = imu.acc.data
-    val gyro = imu.gyro.data
     for (i in 0 until n) {
         fNorm[i] = sqrt(acc[3 * i] * acc[3 * i] + acc[3 * i + 1] * acc[3 * i + 1] + acc[3 * i + 2] * acc[3 * i + 2])
-        rotationInto(quats.data, 4 * i, r)
-        val bad = !imu.valid[i]
-        val bo = 3 * i * brow
-        val ox = if (bad) Double.NaN else gyro[3 * i] - bias.data[bo]
-        val oy = if (bad) Double.NaN else gyro[3 * i + 1] - bias.data[bo + 1]
-        val oz = if (bad) Double.NaN else gyro[3 * i + 2] - bias.data[bo + 2]
-        omegaW.data[3 * i] = r[0] * ox + r[1] * oy + r[2] * oz
-        omegaW.data[3 * i + 1] = r[3] * ox + r[4] * oy + r[5] * oz
-        omegaW.data[3 * i + 2] = r[6] * ox + r[7] * oy + r[8] * oz
     }
+    val r = DoubleArray(9)
+    for (i in 0 until n) omegaWRow(imu, quats, i, bias.data, 3 * i * brow, r, omegaW.data)
     val alphaW = savgolDerivative(omegaW, 1.0 / imu.fs)
+    return Kinematics(comAccelerationFrom(imu, quats, calib, omegaW, alphaW), omegaW, alphaW, fNorm)
+}
 
+/** [Kinematics.omegaW] of [imu] and [quats] with the working bias as [BiasSteps]. */
+internal fun worldOmega(imu: ImuData, quats: Mat, bias: BiasSteps): Mat {
+    val n = imu.t.size
+    val omegaW = Mat(n, 3)
+    val r = DoubleArray(9)
+    bias.forEachRow(n) { i, b -> omegaWRow(imu, quats, i, b, 0, r, omegaW.data) }
+    return omegaW
+}
+
+/** Row [i] of omegaW (into [out]): R (gyro - bias), bias at `bias[bo..bo+2]`; NaN where not valid. [r]: scratch (9). */
+private fun omegaWRow(imu: ImuData, quats: Mat, i: Int, bias: DoubleArray, bo: Int, r: DoubleArray, out: DoubleArray) {
+    val gyro = imu.gyro.data
+    rotationInto(quats.data, 4 * i, r)
+    val bad = !imu.valid[i]
+    val ox = if (bad) Double.NaN else gyro[3 * i] - bias[bo]
+    val oy = if (bad) Double.NaN else gyro[3 * i + 1] - bias[bo + 1]
+    val oz = if (bad) Double.NaN else gyro[3 * i + 2] - bias[bo + 2]
+    out[3 * i] = r[0] * ox + r[1] * oy + r[2] * oz
+    out[3 * i + 1] = r[3] * ox + r[4] * oy + r[5] * oz
+    out[3 * i + 2] = r[6] * ox + r[7] * oy + r[8] * oz
+}
+
+/**
+ * [Kinematics.aCom] from [omegaW] and its derivative [alphaW]; [alphaW] null: each row's
+ * derivative is computed as it is needed ([savgolDerivative]'s, the same values, without its
+ * (N, 3) array).
+ */
+internal fun comAccelerationFrom(imu: ImuData, quats: Mat, calib: Calibration, omegaW: Mat, alphaW: Mat?): Mat {
+    val n = imu.t.size
     val aCom = Mat(n, 3)
     val lx = calib.leverArmS[0]
     val ly = calib.leverArmS[1]
     val lz = calib.leverArmS[2]
+    val acc = imu.acc.data
     val w = omegaW.data
-    val al = alphaW.data
+    val sg = if (alphaW == null) SavgolRows(11, 3) else null
+    val dt = 1.0 / imu.fs
+    val al = DoubleArray(3)
+    val r = DoubleArray(9)
     for (i in 0 until n) {
+        if (alphaW != null) {
+            al[0] = alphaW.data[3 * i]; al[1] = alphaW.data[3 * i + 1]; al[2] = alphaW.data[3 * i + 2]
+        } else {
+            for (j in 0 until 3) al[j] = sg!!.sum(w, n, 3, i, j) / dt
+        }
         rotationInto(quats.data, 4 * i, r)
         val bad = !imu.valid[i]
         val fx = if (bad) Double.NaN else acc[3 * i]
@@ -129,7 +167,7 @@ fun comAcceleration(imu: ImuData, quats: Mat, calib: Calibration, gyroBias: Mat?
         val ry = r[3] * lx + r[4] * ly + r[5] * lz
         val rz = r[6] * lx + r[7] * ly + r[8] * lz
         val wx = w[3 * i]; val wy = w[3 * i + 1]; val wz = w[3 * i + 2]
-        val ax = al[3 * i]; val ay = al[3 * i + 1]; val az = al[3 * i + 2]
+        val ax = al[0]; val ay = al[1]; val az = al[2]
         // omega x r, then omega x (omega x r)
         val cx = wy * rz - wz * ry
         val cy = wz * rx - wx * rz
@@ -138,7 +176,7 @@ fun comAcceleration(imu: ImuData, quats: Mat, calib: Calibration, gyroBias: Mat?
         aCom.data[3 * i + 1] = asy - (az * rx - ax * rz) - (wz * cx - wx * cz)
         aCom.data[3 * i + 2] = asz - (ax * ry - ay * rx) - (wx * cy - wy * cx)
     }
-    return Kinematics(aCom, omegaW, alphaW, fNorm)
+    return aCom
 }
 
 /** The rotation matrix of the quaternion at `q[o..o+3]` (normalised first), as [Quat.toMatrix]. */

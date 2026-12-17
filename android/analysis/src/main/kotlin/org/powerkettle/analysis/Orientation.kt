@@ -68,29 +68,24 @@ fun staticMask(imu: ImuData, gyroMax: Double = 0.3, accTol: Double = 0.05): Bool
 }
 
 /**
- * (N-1, 4) rotation of each step, k -> k+1, from the mean of the two end-point rates; the
- * identity where either end is missing.
+ * The rotation of step j -> j + 1 into [out] (w, x, y, z), from the mean of the two end-point rates
+ * of [o] ((N, 3) row-major); the identity where either end is not [ok]. Computed per step as the
+ * integration needs it (an (N - 1, 4) array of them is 23 MB for a 30-minute run).
  */
-private fun deltaQuaternions(omega: Mat, stepOk: BooleanArray, dt: Double): Mat {
-    val n = omega.rows
-    val out = Mat(max(n - 1, 0), 4)
-    val o = omega.data
-    for (j in 0 until n - 1) {
-        var wx = 0.0; var wy = 0.0; var wz = 0.0
-        if (stepOk[j]) {
-            wx = 0.5 * (o[3 * j] + o[3 * j + 3])
-            wy = 0.5 * (o[3 * j + 1] + o[3 * j + 4])
-            wz = 0.5 * (o[3 * j + 2] + o[3 * j + 5])
-        }
-        val theta = sqrt(wx * wx + wy * wy + wz * wz) * dt
-        val half = 0.5 * theta
-        val k = if (theta < 1e-12) 0.5 * dt else sin(half) / theta * dt
-        out.data[4 * j] = cos(half)
-        out.data[4 * j + 1] = k * wx
-        out.data[4 * j + 2] = k * wy
-        out.data[4 * j + 3] = k * wz
+private fun stepQuaternion(o: DoubleArray, ok: BooleanArray, j: Int, dt: Double, out: DoubleArray) {
+    var wx = 0.0; var wy = 0.0; var wz = 0.0
+    if (ok[j] && ok[j + 1]) {
+        wx = 0.5 * (o[3 * j] + o[3 * j + 3])
+        wy = 0.5 * (o[3 * j + 1] + o[3 * j + 4])
+        wz = 0.5 * (o[3 * j + 2] + o[3 * j + 5])
     }
-    return out
+    val theta = sqrt(wx * wx + wy * wy + wz * wz) * dt
+    val half = 0.5 * theta
+    val k = if (theta < 1e-12) 0.5 * dt else sin(half) / theta * dt
+    out[0] = cos(half)
+    out[1] = k * wx
+    out[2] = k * wy
+    out[3] = k * wz
 }
 
 /** Whether the not-ok run [a, b) of n samples is interior and short enough to bridge. */
@@ -98,17 +93,19 @@ private fun bridgeable(a: Int, b: Int, n: Int, fs: Double, maxS: Double) =
     !(a == 0 || b == n || (b - a + 1) / fs > maxS + 1e-9)
 
 /**
- * [omega] and [ok] with every interior run of not-ok samples whose bracketing ok samples
+ * Fills, in place in [omega], every interior run of not-ok samples whose bracketing ok samples
  * p0 = a - 1 and p1 = b lie at most [maxS] apart filled (and marked ok) by a cubic Hermite curve
  * through p0 and p1. Each end's slope is the one-sample difference to its outer neighbour
  * (a - 2, b + 1) when that neighbour is ok, else the secant p0 -> p1. With both slopes at the
- * secant, the curve is the straight line. Returns copies; the inputs are not modified.
+ * secant, the curve is the straight line. Returns which samples are ok after the filling (a
+ * copy of [okIn] with the filled runs set); [okIn] is not modified. In place: [omega] is the
+ * caller's own working array, and the slopes and end points read only samples that were ok in
+ * [okIn], which no fill writes.
  *
  * A cubic, not a straight line: in mid-pull the rate changes fast and a 0.1 s straight-line
  * bridge leaves about 2.7 degrees of tilt error.
  */
-private fun bridgeGaps(omegaIn: Mat, okIn: BooleanArray, fs: Double, maxS: Double): Pair<Mat, BooleanArray> {
-    val omega = omegaIn.copy()
+private fun bridgeGapsInPlace(omega: Mat, okIn: BooleanArray, fs: Double, maxS: Double): BooleanArray {
     val ok = okIn.copyOf()
     val n = ok.size
     val d = omega.data
@@ -139,7 +136,7 @@ private fun bridgeGaps(omegaIn: Mat, okIn: BooleanArray, fs: Double, maxS: Doubl
         }
         for (i in a until b) ok[i] = true
     }
-    return omega to ok
+    return ok
 }
 
 /**
@@ -154,22 +151,49 @@ private fun bridgeGaps(omegaIn: Mat, okIn: BooleanArray, fs: Double, maxS: Doubl
 fun workingBias(
     imu: ImuData, bias0: DoubleArray, static: BooleanArray, start: Int = 0,
     minSeconds: Double = 1.0, maxStd: Double = 0.01, maxJump: Double = 0.03,
-): Mat {
+): Mat = workingBiasSteps(imu, bias0, static, start, minSeconds, maxStd, maxJump).toMat(imu.t.size)
+
+/**
+ * A piecewise-constant (N, 3) gyro bias, stored per piece: piece k holds [values] row k from
+ * sample [starts] k on (starts[0] == 0), until the next piece. The working bias of a 30-minute
+ * run is a few pieces where its (N, 3) array is 17 MB.
+ */
+internal class BiasSteps(val starts: IntArray, val values: Array<DoubleArray>) {
+    /** The (N, 3) array, [n] rows. */
+    fun toMat(n: Int): Mat {
+        val out = Mat(n, 3)
+        forEachRow(n) { i, b -> out.data[3 * i] = b[0]; out.data[3 * i + 1] = b[1]; out.data[3 * i + 2] = b[2] }
+        return out
+    }
+
+    /** Calls [f] with every row index of [0, n) and the bias in force there (not to be modified). */
+    inline fun forEachRow(n: Int, f: (Int, DoubleArray) -> Unit) {
+        for (k in starts.indices) {
+            val until = if (k + 1 < starts.size) min(starts[k + 1], n) else n
+            val b = values[k]
+            for (i in starts[k] until until) f(i, b)
+        }
+    }
+}
+
+/** [workingBias] as [BiasSteps]. */
+internal fun workingBiasSteps(
+    imu: ImuData, bias0: DoubleArray, static: BooleanArray, start: Int = 0,
+    minSeconds: Double = 1.0, maxStd: Double = 0.01, maxJump: Double = 0.03,
+): BiasSteps {
     val n = imu.t.size
-    val bias = Mat(n, 3)
     val need = max(1, ceil(minSeconds * imu.fs - 1e-9).toInt())
     val g = imu.gyro.data
     val good = BooleanArray(n) { imu.valid[it] && isFinite3(g, 3 * it) }
-    val current = bias0.copyOf()
+    val starts = ArrayList<Int>()
+    val values = ArrayList<DoubleArray>()
+    var current = bias0.copyOf()
     var segStart = 0
     val mean = DoubleArray(3)
-    fun fill(from: Int, until: Int) {
-        for (i in from until until) { bias.data[3 * i] = current[0]; bias.data[3 * i + 1] = current[1]; bias.data[3 * i + 2] = current[2] }
-    }
-    val (starts, stops) = runs(static)
-    for (r in starts.indices) {
-        val a = starts[r]
-        val b = stops[r]
+    val (runStarts, runStops) = runs(static)
+    for (r in runStarts.indices) {
+        val a = runStarts[r]
+        val b = runStops[r]
         if (b - a < need || b <= start) continue
         var count = 0
         mean.fill(0.0)
@@ -185,12 +209,13 @@ fun workingBias(
         if (tooNoisy) continue
         val dx = mean[0] - current[0]; val dy = mean[1] - current[1]; val dz = mean[2] - current[2]
         if (sqrt(dx * dx + dy * dy + dz * dz) >= maxJump) continue
-        fill(segStart, a)
-        current[0] = mean[0]; current[1] = mean[1]; current[2] = mean[2]
+        if (a > segStart) { starts.add(segStart); values.add(current) } // the piece [segStart, a)
+        current = mean.copyOf()
         segStart = a
     }
-    fill(segStart, n)
-    return bias
+    starts.add(segStart)
+    values.add(current)
+    return BiasSteps(starts.toIntArray(), values.toTypedArray())
 }
 
 /**
@@ -233,7 +258,8 @@ fun gapRegions(
  * Steps [0, m) of the integration away from sample [s0] in direction [dir] (+1 forwards, -1
  * backwards; backwards steps use the conjugate of the step quaternion), written to [q] at the
  * sample each step lands on. Step j lands on sample s0 + dir * (1 + j) using the step quaternion
- * dq[s0 + j] (forwards) or conj(dq[s0 - 1 - j]) (backwards). From the running orientation, a step
+ * dq[s0 + j] (forwards) or conj(dq[s0 - 1 - j]) (backwards), dq[k] being [stepQuaternion] k of
+ * [omega] and [ok]. From the running orientation, a step
  * right-multiplies the step quaternion, levels the tilt towards the measured gravity direction
  * where the landing sample is static, and normalises. `resetSteps` (sorted step indices) replace
  * the result of a step by the matching `resetValues` entry (normalised).
@@ -244,11 +270,12 @@ fun gapRegions(
  * frame the update is horizontal.
  */
 private fun integrateSteps(
-    q: Mat, s0: Int, dir: Int, m: Int, dq: Mat, static: BooleanArray, acc: Mat, rate: Double,
-    resetSteps: IntArray, resetValues: Array<DoubleArray>,
+    q: Mat, s0: Int, dir: Int, m: Int, omega: Mat, ok: BooleanArray, dt: Double, static: BooleanArray, acc: Mat,
+    rate: Double, resetSteps: IntArray, resetValues: Array<DoubleArray>,
 ) {
     val out = q.data
-    val d = dq.data
+    val o = omega.data
+    val d = DoubleArray(4)
     val a = acc.data
     var w = out[4 * s0]; var x = out[4 * s0 + 1]; var y = out[4 * s0 + 2]; var z = out[4 * s0 + 3]
     var ri = 0
@@ -261,8 +288,8 @@ private fun integrateSteps(
             val n = 1.0 / sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2] + r[3] * r[3])
             w = r[0] * n; x = r[1] * n; y = r[2] * n; z = r[3] * n
         } else {
-            val k = 4 * (if (dir > 0) s0 + j else s0 - 1 - j)
-            val dw = d[k]; val dx = sign * d[k + 1]; val dy = sign * d[k + 2]; val dz = sign * d[k + 3]
+            stepQuaternion(o, ok, if (dir > 0) s0 + j else s0 - 1 - j, dt, d)
+            val dw = d[0]; val dx = sign * d[1]; val dy = sign * d[2]; val dz = sign * d[3]
             val nw = w * dw - x * dx - y * dy - z * dz
             val nx = w * dx + x * dw + y * dz - z * dy
             val ny = w * dy - x * dz + y * dw + z * dx
@@ -324,7 +351,7 @@ private fun stepResets(
  * [gain] (rad/s, per rad of tilt error; a step is capped at the full error), in both directions.
  *
  * Gaps: for integration only, the bias-corrected gyro is interpolated (cubic Hermite,
- * [bridgeGaps]) across a run of invalid or missing samples between the valid samples on either
+ * [bridgeGapsInPlace]) across a run of invalid or missing samples between the valid samples on either
  * side, when those two samples lie at most [gapInterpMaxS] apart (a short BLE gap in mid-swing
  * would otherwise leave a tilt error that lasts until the next static window). Across longer
  * gaps, and at the start or end of the data, steps touching an invalid sample do not rotate, so
@@ -339,37 +366,47 @@ fun estimateOrientation(
     biasMaxStd: Double = 0.01, biasMaxJump: Double = 0.03, gapInterpMaxS: Double = GAP_INTERP_MAX_S,
     resets: Map<Int, DoubleArray>? = null,
 ): OrientationResult {
+    val o = estimateOrientationSteps(
+        imu, calib, staticMask(imu), resets, gain, biasUpdateMinS, biasMaxStd, biasMaxJump, gapInterpMaxS,
+    )
+    return OrientationResult(o.first, o.second.toMat(imu.t.size))
+}
+
+/**
+ * [estimateOrientation] with the working bias as [BiasSteps] and the static mask given ([static]
+ * = `staticMask(imu)`, which the motion stages compute once for every stage).
+ */
+internal fun estimateOrientationSteps(
+    imu: ImuData, calib: Calibration, static: BooleanArray, resets: Map<Int, DoubleArray>? = null, gain: Double = 2.0,
+    biasUpdateMinS: Double = 1.0, biasMaxStd: Double = 0.01, biasMaxJump: Double = 0.03,
+    gapInterpMaxS: Double = GAP_INTERP_MAX_S,
+): Pair<Mat, BiasSteps> {
     val n = imu.t.size
-    if (n == 0) return OrientationResult(Mat(0, 4), Mat(0, 3))
+    if (n == 0) return Mat(0, 4) to BiasSteps(intArrayOf(0), arrayOf(calib.gyroBias.copyOf()))
     val dt = 1.0 / imu.fs
     val s0 = min(max(calib.still.first, 0), n - 1)
     val q = Mat(n, 4)
     q.setRow(s0, Quat.normalize(calib.q0))
-    if (n == 1) {
-        val b = Mat(1, 3)
-        b.setRow(0, calib.gyroBias)
-        return OrientationResult(q, b)
-    }
+    if (n == 1) return q to BiasSteps(intArrayOf(0), arrayOf(calib.gyroBias.copyOf()))
 
-    val staticAll = staticMask(imu)
-    val bias = workingBias(imu, calib.gyroBias, staticAll, s0, biasUpdateMinS, biasMaxStd, biasMaxJump)
+    val bias = workingBiasSteps(imu, calib.gyroBias, static, s0, biasUpdateMinS, biasMaxStd, biasMaxJump)
     val omega = Mat(n, 3)
     val ok0 = BooleanArray(n)
-    for (i in 0 until n) {
-        for (c in 0 until 3) omega.data[3 * i + c] = imu.gyro.data[3 * i + c] - bias.data[3 * i + c]
+    val g = imu.gyro.data
+    bias.forEachRow(n) { i, b ->
+        for (c in 0 until 3) omega.data[3 * i + c] = g[3 * i + c] - b[c]
         ok0[i] = imu.valid[i] && isFinite3(omega.data, 3 * i)
     }
-    val (bridgedOmega, ok) = bridgeGaps(omega, ok0, imu.fs, gapInterpMaxS)
-    val dq = deltaQuaternions(bridgedOmega, BooleanArray(n - 1) { ok[it] && ok[it + 1] }, dt) // dq[j]: sample j -> j+1
+    val ok = bridgeGapsInPlace(omega, ok0, imu.fs, gapInterpMaxS)
     val rate = min(gain * dt, 1.0)
     val reset = resets ?: emptyMap()
 
     // forwards: step j lands on sample s0 + 1 + j; backwards: step j lands on s0 - 1 - j
     val (fSteps, fValues) = stepResets(reset, n - 1 - s0, { it > s0 }, { it - s0 - 1 })
-    integrateSteps(q, s0, 1, n - 1 - s0, dq, staticAll, imu.acc, rate, fSteps, fValues)
+    integrateSteps(q, s0, 1, n - 1 - s0, omega, ok, dt, static, imu.acc, rate, fSteps, fValues)
     if (s0 > 0) {
         val (bSteps, bValues) = stepResets(reset, s0, { it < s0 }, { s0 - 1 - it })
-        integrateSteps(q, s0, -1, s0, dq, staticAll, imu.acc, rate, bSteps, bValues)
+        integrateSteps(q, s0, -1, s0, omega, ok, dt, static, imu.acc, rate, bSteps, bValues)
     }
-    return OrientationResult(q, bias)
+    return q to bias
 }

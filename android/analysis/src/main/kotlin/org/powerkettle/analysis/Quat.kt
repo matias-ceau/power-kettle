@@ -127,6 +127,15 @@ object Quat {
         return out
     }
 
+    /** Rows [from, until) of the series applied to one vector (`rotate(q.slice(from, until), v)` without the slice). */
+    fun rotate(q: Mat, v: DoubleArray, from: Int, until: Int): Mat {
+        checkCols(q, 4, "rotate")
+        require(from in 0..until && until <= q.rows) { "rotate: rows [$from, $until) of ${q.rows}" }
+        val out = Mat(until - from, 3)
+        for (i in from until until) rotateInto(q.data, 4 * i, v, 0, out.data, 3 * (i - from))
+        return out
+    }
+
     /** One quaternion applied to every vector of the series. */
     fun rotate(q: DoubleArray, v: Mat): Mat {
         checkCols(v, 3, "rotate")
