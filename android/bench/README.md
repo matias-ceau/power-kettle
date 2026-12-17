@@ -28,8 +28,8 @@ minute, and the buttons stay grey until it is done.
   data is released, and velocity, position and power are integrated in the last step.
 - **Run batch (30 min, gaps)**: the same session with a few short Bluetooth dropouts (0.4 s each,
   one every 5 minutes). Dropouts make the analysis redo part of its work (the orientation around
-  each dropout, a few times), so this batch is a little slower and needs a little more memory
-  than the one without dropouts. Same target.
+  each dropout, a few times), so this batch is a little slower than the one without dropouts;
+  on the desktop JVM both fit the same smallest heap. Same target.
 - **Run live (30 min)**: feeds the session to the live analysis in small pieces, as the box sends
   them, then finishes it. `p50`, `p99` and `max` are the time of one live update (half of them
   are faster than `p50`, 99 in 100 faster than `p99`); `finish` is the end-of-session analysis
