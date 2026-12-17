@@ -242,6 +242,7 @@ class LiveAnalyser(
     private var inSet = false
     private var nSets = 0
     private var setReps = ArrayList<Rep>()
+    private val tremor = HashMap<Long, Double>() // (first row shl 32 or end row) of an ended static run -> its tremorRms
 
     /** Tilt corrections after a gap per window (the tests force 0, as Python's monkeypatch). */
     internal var gapTiltMaxIter = GAP_TILT_MAX_ITER
@@ -484,7 +485,9 @@ class LiveAnalyser(
         val imu = imu(w0, n)
         val c = carry
         val cal = calib!!.let { if (c == null) it else it.copy(q0 = c.q, gyroBias = c.bias, still = 0..0) }
-        val m = motionStagesWith(imu, cal, bell, cfg, c?.forward, c?.motion, c?.suspect ?: false, gapTiltMaxIter)
+        val m = motionStagesWith(imu, cal, bell, cfg, c?.forward, c?.motion, c?.suspect ?: false, gapTiltMaxIter) { a, b ->
+            tremorOf(imu, w0 + a, w0 + b)
+        }
         // local row -> its stretch piece's forward (in a rest: the stretch after it)
         val win = Window(w0, imu, cal, m, { i -> (m.stretches.firstOrNull { i < it.s1 } ?: m.stretches.last()).forward }, bell.massKg)
         val anchors = m.anchors.map { Anchor(it.i0 + w0, it.i1 + w0, it.kind) }
@@ -494,6 +497,23 @@ class LiveAnalyser(
         resting = low == null && last != null && last.kind == AnchorKind.REST && last.i1 == n - 1
         moveCheckpoint(win)
         return events
+    }
+
+    /**
+     * The [tremorRms] of the static run of rows [a, b) (global; [imu] holds the window's rows from
+     * w0 on): of the accelerometer rows alone, which do not change once received and scaled, so a
+     * run that has ended (before the window's last row) keeps it for the later windows that hold
+     * it; those of runs starting before the window start are dropped.
+     */
+    private fun tremorOf(imu: ImuData, a: Int, b: Int): Double {
+        val key = a.toLong() shl 32 or b.toLong()
+        tremor[key]?.let { return it }
+        val rms = tremorRms(imu.acc.slice(a - w0, b - w0), imu.fs, cfg.anchors.tremorBand)
+        if (b < n) {
+            tremor.keys.removeIf { (it shr 32).toInt() < w0 }
+            tremor[key] = rms
+        }
+        return rms
     }
 
     /** Walks the anchors past those dealt with, emitting events (see the file comment). */

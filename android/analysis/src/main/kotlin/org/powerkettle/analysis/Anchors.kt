@@ -530,8 +530,13 @@ private fun <T> perSet(sorted: List<Anchor>, perStretch: List<T>): List<T> {
 /** Static runs `a until b` of at least staticMinS, split into (rests, hand-held windows). */
 fun staticWindows(imu: ImuData, cfg: AnchorConfig): Pair<List<IntRange>, List<IntRange>> = staticWindows(imu, cfg, staticMask(imu))
 
-/** [staticWindows] from the [static] mask of [imu]. */
-internal fun staticWindows(imu: ImuData, cfg: AnchorConfig, static: BooleanArray): Pair<List<IntRange>, List<IntRange>> {
+/**
+ * [staticWindows] from the [static] mask of [imu]; [rms] gives the [tremorRms] of the static run
+ * [a, b) (null: computed here; live analysis keeps those of the runs it has already seen).
+ */
+internal fun staticWindows(
+    imu: ImuData, cfg: AnchorConfig, static: BooleanArray, rms: ((Int, Int) -> Double)? = null,
+): Pair<List<IntRange>, List<IntRange>> {
     val need = max(1, ceil(cfg.staticMinS * imu.fs - 1e-9).toInt())
     val needRest = ceil(cfg.restMinS * imu.fs - 1e-9).toInt()
     val rests = ArrayList<IntRange>()
@@ -542,7 +547,8 @@ internal fun staticWindows(imu: ImuData, cfg: AnchorConfig, static: BooleanArray
         val b = stops[r]
         if (b - a < need) continue
         // a window shorter than restMinS is hand-held whatever its tremor: the RMS is not needed
-        val rest = b - a >= needRest && tremorRms(imu.acc.slice(a, b), imu.fs, cfg.tremorBand) <= cfg.tremorRmsMax
+        val rest = b - a >= needRest &&
+            (rms?.invoke(a, b) ?: tremorRms(imu.acc.slice(a, b), imu.fs, cfg.tremorBand)) <= cfg.tremorRmsMax
         (if (rest) rests else held).add(a until b)
     }
     return rests to held

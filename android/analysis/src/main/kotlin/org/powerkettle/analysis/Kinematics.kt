@@ -52,7 +52,7 @@ private fun derivativeCoeffs(half: Int, order: Int): DoubleArray {
  * shorter than 3 rows return zeros (NaN where the input is NaN).
  */
 fun savgolDerivative(x: Mat, dt: Double, window: Int = SAVGOL_WINDOW, order: Int = SAVGOL_ORDER): Mat {
-    val sg = SavgolRows(window, order)
+    val sg = SavgolRows.of(window, order)
     val n = x.rows
     val k = x.cols
     val out = Mat(n, k)
@@ -66,9 +66,17 @@ fun savgolDerivative(x: Mat, dt: Double, window: Int = SAVGOL_WINDOW, order: Int
  * The weighted sums of [savgolDerivative] (before the division by dt), row by row: row `row` uses
  * the half-width min(row, n - 1 - row, window / 2), so rows near the ends use a shrunk window.
  */
-private class SavgolRows(window: Int, order: Int) {
+private class SavgolRows private constructor(window: Int, order: Int) {
     init {
         require(window >= 1 && window % 2 == 1) { "window must be a positive odd integer" }
+    }
+
+    companion object {
+        /** The weights of the chain's window and order, made once (a live window's stages ran it every tick). */
+        private val DEFAULT by lazy { SavgolRows(SAVGOL_WINDOW, SAVGOL_ORDER) }
+
+        fun of(window: Int, order: Int): SavgolRows =
+            if (window == SAVGOL_WINDOW && order == SAVGOL_ORDER) DEFAULT else SavgolRows(window, order)
     }
 
     val half = window / 2
@@ -147,7 +155,7 @@ internal fun comAccelerationFrom(imu: ImuData, quats: Mat, calib: Calibration, o
     val lz = calib.leverArmS[2]
     val acc = imu.acc.data
     val w = omegaW.data
-    val sg = if (alphaW == null) SavgolRows(SAVGOL_WINDOW, SAVGOL_ORDER) else null
+    val sg = if (alphaW == null) SavgolRows.of(SAVGOL_WINDOW, SAVGOL_ORDER) else null
     val dt = 1.0 / imu.fs
     val al = DoubleArray(3)
     val r = DoubleArray(9)

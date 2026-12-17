@@ -232,6 +232,7 @@ fun gapRegions(
 ): List<Triple<Int, Int, Int>> {
     val n = imu.t.size
     val ok = BooleanArray(n) { imu.valid[it] && isFinite3(imu.gyro.data, 3 * it) }
+    if (ok.all { it }) return emptyList() // no gap
     val bridged = ok.copyOf()
     val (s, e) = runs(BooleanArray(n) { !ok[it] })
     for (r in s.indices) if (bridgeable(s[r], e[r], n, imu.fs, gapInterpMaxS)) java.util.Arrays.fill(bridged, s[r], e[r], true)
