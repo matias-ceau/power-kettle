@@ -133,16 +133,27 @@ internal class BandPowerPlan(
         return if (chirp) chirpPower(resid) else directPower(resid)
     }
 
+    /**
+     * cos / sin of the angle `2 pi j / n` of every residue j = k i mod n of the direct DFT, made
+     * once per plan (the plan's signals share them): each term reads the value its own cos / sin
+     * call would return for that angle, so the sums are those of computing it per term.
+     */
+    private val dftCos: DoubleArray by lazy { DoubleArray(n) { cos(2.0 * PI * it.toLong() / n) } }
+    private val dftSin: DoubleArray by lazy { DoubleArray(n) { sin(2.0 * PI * it.toLong() / n) } }
+
     private fun directPower(resid: DoubleArray): Double {
+        val cs = dftCos
+        val sn = dftSin
         var total = 0.0
         for (k in k0 until k0 + b) {
             var re = 0.0
             var im = 0.0
+            var j = 0 // k*i mod n keeps the angle in [0, 2 pi), so sin/cos stay accurate for long windows
             for (i in 0 until n) {
-                // k*i mod n keeps the angle in [0, 2 pi), so sin/cos stay accurate for long windows
-                val ang = 2.0 * PI * ((k.toLong() * i) % n) / n
-                re += resid[i] * cos(ang)
-                im -= resid[i] * sin(ang)
+                re += resid[i] * cs[j]
+                im -= resid[i] * sn[j]
+                j += k
+                if (j >= n) j -= n // k < n (a bin below fs / 2), so one subtraction
             }
             total += re * re + im * im
         }
