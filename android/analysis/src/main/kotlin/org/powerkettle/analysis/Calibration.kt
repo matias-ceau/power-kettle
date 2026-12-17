@@ -89,8 +89,29 @@ private fun finiteRow(m: Mat, i: Int): Boolean = m[i, 0].isFinite() && m[i, 1].i
  * a run too short to hold one).
  */
 fun findStillWindow(imu: ImuData, cfg: CalibrationConfig = CalibrationConfig()): IntRange {
-    val nNeed = ceil(cfg.stillSeconds * imu.fs - 1e-9).toInt()
     val n = imu.t.size
+    // Searched in growing prefixes of the data: every window that fits in a prefix gets the same
+    // verdict there as in the whole run (the moving means' cumulative sums and the sliding
+    // extrema's blocks of w rows run from row 0, so a window's values read only rows up to its
+    // end), so the first window found in a prefix is the first of the run.
+    var len = min(n, STILL_SEARCH_FIRST_ROWS)
+    while (true) {
+        stillWindowIn(imu, cfg, len)?.let { return it }
+        if (len == n) break
+        len = if (len > n / 2) n else 2 * len
+    }
+    throw CalibrationError(
+        "no still window of ${pyFixed(cfg.stillSeconds, 1)} s found (|gyro| < ${pyStr(cfg.gyroStillMax)} rad/s, " +
+            "|acc| steady within ${pyFixed(100 * cfg.accStillTol, 0)} %): start the recording with the bell " +
+            "standing still on the floor")
+}
+
+private const val STILL_SEARCH_FIRST_ROWS = 1 shl 14 // rows of the first prefix [findStillWindow] searches
+
+/** The first still window of [findStillWindow] that lies in rows [0, len) of [imu]; null if none. */
+private fun stillWindowIn(imu: ImuData, cfg: CalibrationConfig, len: Int): IntRange? {
+    val nNeed = ceil(cfg.stillSeconds * imu.fs - 1e-9).toInt()
+    val n = len
     val k = max(1, Math.rint(SMOOTH_SECONDS * imu.fs).toInt())
     if (n >= nNeed && nNeed >= k) {
         val okSample = DoubleArray(n) { if (imu.valid[it] && finiteRow(imu.acc, it) && finiteRow(imu.gyro, it)) 1.0 else 0.0 }
@@ -116,10 +137,7 @@ fun findStillWindow(imu: ImuData, cfg: CalibrationConfig = CalibrationConfig()):
             }
         }
     }
-    throw CalibrationError(
-        "no still window of ${pyFixed(cfg.stillSeconds, 1)} s found (|gyro| < ${pyStr(cfg.gyroStillMax)} rad/s, " +
-            "|acc| steady within ${pyFixed(100 * cfg.accStillTol, 0)} %): start the recording with the bell " +
-            "standing still on the floor")
+    return null
 }
 
 /**
