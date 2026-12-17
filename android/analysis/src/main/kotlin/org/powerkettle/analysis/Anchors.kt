@@ -377,15 +377,18 @@ internal class GapCut(val at: Int, val a: Int, val b: Int)
  * The [GapCut]s of [imu] (with the calibration window's start and [static], as the orientation),
  * sorted. A region lies after the calibration window start s0 when its restart does (restart = b >
  * a > s0); one before it has restart = a - 1 < s0. (`restart == lo` does not tell them apart: a
- * backward region whose only non-static row is a - 1 has lo == restart too.)
+ * backward region whose only non-static row is a - 1 has lo == restart too.) [regions]: the
+ * [gapRegions] of [imu] at that s0, if the caller has them.
  */
-internal fun gapCuts(imu: ImuData, calib: Calibration, static: BooleanArray): List<GapCut> {
+internal fun gapCuts(
+    imu: ImuData, calib: Calibration, static: BooleanArray, regions: List<Triple<Int, Int, Int>>? = null,
+): List<GapCut> {
     val n = imu.t.size
     if (n == 0) return emptyList()
     val g = imu.gyro.data
     fun ok(i: Int) = imu.valid[i] && g[3 * i].isFinite() && g[3 * i + 1].isFinite() && g[3 * i + 2].isFinite()
     val s0 = min(max(calib.still.first, 0), n - 1)
-    return gapRegions(imu, s0, static).map { (restart, _, hi) ->
+    return (regions ?: gapRegions(imu, s0, static)).map { (restart, _, hi) ->
         if (restart > s0) { // after the calibration window: the gap ends at the restart
             var a = restart
             while (a > 0 && !ok(a - 1)) a--
