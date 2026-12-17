@@ -269,19 +269,24 @@ fun gapRegions(
  * fraction [rate] of the way onto the measured direction f, by q <- q (x) conj(delta), delta being
  * the shortest arc u -> f scaled by [rate]. The axis u x f is perpendicular to u, so in the world
  * frame the update is horizontal.
+ *
+ * [jFrom]: the steps before it are taken as done (the running orientation starts from the one
+ * [q] holds where step jFrom - 1 landed, s0 for jFrom 0): the steps from jFrom on are those of the
+ * whole integration. A reset step jFrom does not read that orientation.
  */
 private fun integrateSteps(
     q: Mat, s0: Int, dir: Int, m: Int, omega: Mat, ok: BooleanArray, dt: Double, static: BooleanArray, acc: Mat,
-    rate: Double, resetSteps: IntArray, resetValues: Array<DoubleArray>,
+    rate: Double, resetSteps: IntArray, resetValues: Array<DoubleArray>, jFrom: Int = 0,
 ) {
     val out = q.data
     val o = omega.data
     val d = DoubleArray(4)
     val a = acc.data
-    var w = out[4 * s0]; var x = out[4 * s0 + 1]; var y = out[4 * s0 + 2]; var z = out[4 * s0 + 3]
+    val r0 = 4 * (s0 + dir * jFrom) // the running orientation before step jFrom
+    var w = out[r0]; var x = out[r0 + 1]; var y = out[r0 + 2]; var z = out[r0 + 3]
     var ri = 0
     val sign = dir.toDouble()
-    for (j in 0 until m) {
+    for (j in jFrom until m) {
         val sample = s0 + dir * (1 + j)
         while (ri < resetSteps.size && resetSteps[ri] < j) ri++
         if (ri < resetSteps.size && resetSteps[ri] == j) {
@@ -421,10 +426,13 @@ internal class OrientationPrep(
         }
     }
 
-    /** The (N, 4) orientation with [resets] and the working bias (shared by every call). */
-    fun integrate(resets: Map<Int, DoubleArray>?): Pair<Mat, BiasSteps> {
+    /**
+     * The (N, 4) orientation with [resets] and the working bias (shared by every call), written
+     * into [into] (every row) when given.
+     */
+    fun integrate(resets: Map<Int, DoubleArray>?, into: Mat? = null): Pair<Mat, BiasSteps> {
         if (n == 0) return Mat(0, 4) to bias
-        val q = Mat(n, 4)
+        val q = into ?: Mat(n, 4)
         q.setRow(s0, Quat.normalize(calib.q0))
         if (n == 1) return q to bias
         val reset = resets ?: emptyMap()
@@ -436,5 +444,32 @@ internal class OrientationPrep(
             integrateSteps(q, s0, -1, s0, omega, ok, dt, static, imu.acc, rate, bSteps, bValues)
         }
         return q to bias
+    }
+
+    /**
+     * Rows [from, to] (inclusive) of the orientation with [resets], written into [q] (the other
+     * rows are not touched): the values [integrate] gives there. The integration is a recurrence
+     * from sample s0 outwards in which a reset replaces the running orientation, so each side of
+     * s0 is integrated from the nearest reset at or beyond the rows' near end (towards s0), or from
+     * s0, to their far end.
+     */
+    fun integrateRows(q: Mat, resets: Map<Int, DoubleArray>, from: Int, to: Int) {
+        if (n == 0) return
+        q.setRow(s0, Quat.normalize(calib.q0))
+        if (n == 1) return
+        val lo = max(from, s0 + 1) // forwards: rows [lo, to]
+        if (lo <= to) {
+            val rho = resets.keys.filter { it in (s0 + 1)..lo }.maxOrNull() ?: s0
+            val (fSteps, fValues) = stepResets(resets, n - 1 - s0, { it > s0 }, { it - s0 - 1 })
+            val jFrom = if (rho == s0) 0 else rho - s0 - 1 // the step landing on rho
+            integrateSteps(q, s0, 1, to - s0, omega, ok, dt, static, imu.acc, rate, fSteps, fValues, jFrom)
+        }
+        val hi = min(to, s0 - 1) // backwards: rows [from, hi]
+        if (from <= hi) {
+            val rho = resets.keys.filter { it in hi until s0 }.minOrNull() ?: s0
+            val (bSteps, bValues) = stepResets(resets, s0, { it < s0 }, { s0 - 1 - it })
+            val jFrom = if (rho == s0) 0 else s0 - 1 - rho // the step landing on rho
+            integrateSteps(q, s0, -1, s0 - from, omega, ok, dt, static, imu.acc, rate, bSteps, bValues, jFrom)
+        }
     }
 }

@@ -312,12 +312,13 @@ internal fun motionStagesWith(
  * [regions] while [addResets] adds any, at most [maxIter] times.
  *
  * When every region is closed by a static window ([closedWindow]), an estimate reads the
- * orientation and the measured acceleration only, so the iterations re-estimate the orientation
- * alone (integrated again on the same prepared data) and the chain runs once, on the final
- * resets: the resets are those the full chain would add at each iteration, and the chain the one
- * it would end with. [fullChain] true forces the full chain per iteration (tests), as does a
- * region still open (its estimate needs the chain's anchors). [onResets] sees the resets after
- * each iteration that added any (tests).
+ * orientation (at the region's restart and over that window) and the measured acceleration only,
+ * so the iterations re-estimate the orientation alone, on those rows alone
+ * ([OrientationPrep.integrateRows], from the same prepared data), and the chain runs once, on the
+ * orientation integrated with the final resets: the resets are those the full chain would add at
+ * each iteration, and the chain the one it would end with. [fullChain] true forces the full chain
+ * per iteration (tests), as does a region still open (its estimate needs the chain's anchors).
+ * [onResets] sees the resets after each iteration that added any (tests).
  *
  * Not inline: the lambdas' parameters would be locals of the caller's frame, keeping a dropped
  * chain alive.
@@ -329,19 +330,27 @@ private fun <C : Any> tiltCorrected(
 ): C {
     val iterations = if (regions.isNotEmpty()) maxIter else 0
     val resets = LinkedHashMap<Int, DoubleArray>()
-    if (!fullChain && regions.all { (restart, lo, hi) -> closedWindow(static, imu.fs, restart, lo, hi) != null }) {
+    val windows = regions.map { (restart, lo, hi) -> closedWindow(static, imu.fs, restart, lo, hi) }
+    if (!fullChain && windows.all { it != null }) {
         // the working bias and bridged gyro are the same for every resets: prepared once
         var prep: OrientationPrep? = prepare()
-        var o: Pair<Mat, BiasSteps>? = prep!!.integrate(null)
-        for (iter in 0 until iterations) {
-            if (!addTiltResets(o!!.first, null, null, imu, static, regions, resets)) break
-            onResets?.invoke(resets)
-            // drop the previous orientation before integrating the next
-            o = null
-            o = prep!!.integrate(resets)
+        val o = prep!!.integrate(null)
+        // an estimate reads the orientation at its region's restart and over its static window
+        // only: the iterations integrate those rows alone, into the same array
+        val rows = regions.mapIndexed { k, (restart, _, _) ->
+            val w = windows[k]!!
+            min(restart, w.first)..max(restart, w.last)
         }
+        var added = false
+        for (iter in 0 until iterations) {
+            if (!addTiltResets(o.first, null, null, imu, static, regions, resets)) break
+            onResets?.invoke(resets)
+            added = true
+            for (r in rows) prep.integrateRows(o.first, resets, r.first, r.last)
+        }
+        if (added) prep.integrate(resets, into = o.first) // every row, on the final resets
         prep = null // its gyro array is garbage while the chain runs
-        return run(o!!)
+        return run(o)
     }
     var chain: C? = run(prepare().integrate(null))
     for (iter in 0 until iterations) {

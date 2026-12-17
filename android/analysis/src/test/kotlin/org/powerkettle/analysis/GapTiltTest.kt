@@ -64,3 +64,54 @@ class GapTiltTest {
         assertTrue(assertSameResets(imu, calib, "30 min, gaps").isNotEmpty())
     }
 }
+
+/**
+ * [OrientationPrep.integrateRows] gives, on any rows, the doubles of the whole integration with the
+ * same resets: on every oracle scenario with unbridged gaps (resets after and before the
+ * calibration window), rows around each restart, across s0, at the ends and at random.
+ */
+class IntegrateRowsTest {
+    @Test
+    fun rowsAreThoseOfTheWholeIntegration() {
+        val rnd = java.util.Random(3)
+        var checked = 0
+        for (sc in Oracle.scenarios()) {
+            val run = scenarioRun(sc)
+            val (calib, imu) = try {
+                calibrateRun(scaleRun(run), BellProfile(), AnalysisConfig().calibration)
+            } catch (e: CalibrationError) {
+                continue
+            }
+            val n = imu.t.size
+            val static = staticMask(imu)
+            val s0 = minOf(calib.still.first, n - 1)
+            val regions = gapRegions(imu, s0, static)
+            if (regions.isEmpty()) continue
+            val prep = OrientationPrep(imu, calib, static)
+            val plain = prep.integrate(null).first
+            // a tilted orientation at every restart, as the gap tilt correction sets
+            val tilt = Quat.fromAxisAngle(doubleArrayOf(1.0, 0.0, 0.0), 0.05)
+            val resets = regions.associate { (restart, _, _) -> restart to Quat.mul(tilt, plain.row(restart)) }
+            val full = prep.integrate(resets).first
+            val spans = ArrayList<IntRange>()
+            for ((restart, lo, hi) in regions) {
+                spans.add(restart..minOf(n - 1, hi + 40))
+                spans.add(maxOf(0, lo - 40)..restart)
+                spans.add(maxOf(0, restart - 1)..minOf(n - 1, restart + 1))
+            }
+            spans.add(maxOf(0, s0 - 30)..minOf(n - 1, s0 + 30))
+            spans.add(0..0)
+            spans.add(n - 1..n - 1)
+            repeat(20) { val a = rnd.nextInt(n); spans.add(a..minOf(n - 1, a + rnd.nextInt(2000))) }
+            for (span in spans) {
+                val q = Mat(n, 4, DoubleArray(4 * n) { Double.NaN })
+                prep.integrateRows(q, resets, span.first, span.last)
+                for (i in span) for (c in 0 until 4) {
+                    assertEquals(full[i, c].toRawBits(), q[i, c].toRawBits(), "$sc rows $span: row $i col $c")
+                }
+                checked++
+            }
+        }
+        assertTrue(checked > 50, "$checked spans")
+    }
+}
