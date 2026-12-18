@@ -1,0 +1,274 @@
+#include <unity.h>
+
+#include <cstdint>
+#include <cstring>
+
+#include "box_core.h"
+#include "fake_flash.h"
+#include "proto.h"
+#include "sample_store.h"
+
+using namespace pk;
+
+using Store = SampleStore<8, 4, 4, 4>;
+using Core = BoxCore<Store>;
+static const size_t kHistory = 3;
+
+void setUp() {}
+void tearDown() {}
+
+static Sample make_sample(uint32_t i) {
+  Sample s;
+  for (int k = 0; k < 6; ++k) s.v[k] = static_cast<int16_t>(i + k);
+  return s;
+}
+
+// Adds n samples, each holding make_sample of its own index.
+static void feed(Core& core, size_t n) {
+  for (size_t i = 0; i < n; ++i) {
+    Sample s = make_sample(core.sample_index());
+    core.add(&s, 1);
+  }
+}
+
+struct Packet {
+  uint16_t seq;
+  uint32_t first;
+  uint8_t n;
+  uint8_t flags;
+};
+
+static Packet decode(const uint8_t* p) {
+  Packet r;
+  r.seq = static_cast<uint16_t>(p[0] | (p[1] << 8));
+  r.first = static_cast<uint32_t>(p[2]) | (static_cast<uint32_t>(p[3]) << 8) |
+            (static_cast<uint32_t>(p[4]) << 16) | (static_cast<uint32_t>(p[5]) << 24);
+  r.n = p[6];
+  r.flags = p[7];
+  return r;
+}
+
+// Checks the sample bytes of a packet against make_sample.
+static void check_samples(const uint8_t* p, uint32_t first, size_t n) {
+  uint8_t expect[kMaxSamples * kSampleBytes + kImuHeader];
+  Sample s[kMaxSamples];
+  for (size_t i = 0; i < n; ++i) s[i] = make_sample(first + i);
+  encode_imu(expect, 0, 0, 0, s, n);
+  TEST_ASSERT_EQUAL_MEMORY(expect + kImuHeader, p + kImuHeader, n * kSampleBytes);
+}
+
+// Builds a packet with allow_partial and sends it; returns it decoded (n 0 = none).
+static Packet send(Core& core, size_t max) {
+  uint8_t out[kImuHeader + kMaxSamples * kSampleBytes];
+  size_t len = core.next_packet(out, max, true);
+  Packet p{0, 0, 0, 0};
+  if (len == 0) return p;
+  p = decode(out);
+  TEST_ASSERT_EQUAL_UINT32(kImuHeader + p.n * kSampleBytes, len);
+  check_samples(out, p.first, p.n);
+  core.packet_sent();
+  return p;
+}
+
+void test_core_start_and_packets() {
+  FakeFlash<4, 4> fake;
+  Store st(&fake, kHistory);
+  Core core(st);
+  uint8_t out[kImuHeader + kMaxSamples * kSampleBytes];
+  uint8_t again[sizeof(out)];
+  TEST_ASSERT_FALSE(core.streaming());
+  TEST_ASSERT_EQUAL_UINT32(0, core.run_id());
+  Sample s = make_sample(0);
+  core.add(&s, 1);
+  TEST_ASSERT_EQUAL_UINT32(0, core.sample_index());
+
+  core.start(7);
+  feed(core, 5);
+  TEST_ASSERT_EQUAL_UINT32(44, core.next_packet(out, 3, false));
+  Packet p = decode(out);
+  TEST_ASSERT_EQUAL_UINT16(0, p.seq);
+  TEST_ASSERT_EQUAL_UINT32(0, p.first);
+  TEST_ASSERT_EQUAL_UINT8(3, p.n);
+  TEST_ASSERT_EQUAL_UINT8(0, p.flags);
+  check_samples(out, 0, 3);
+  TEST_ASSERT_EQUAL_UINT32(44, core.next_packet(again, 3, false));
+  TEST_ASSERT_EQUAL_MEMORY(out, again, 44);
+
+  core.packet_sent();
+  TEST_ASSERT_EQUAL_UINT32(0, core.next_packet(out, 3, false));
+  TEST_ASSERT_EQUAL_UINT32(32, core.next_packet(out, 3, true));
+  p = decode(out);
+  TEST_ASSERT_EQUAL_UINT16(1, p.seq);
+  TEST_ASSERT_EQUAL_UINT32(3, p.first);
+  TEST_ASSERT_EQUAL_UINT8(2, p.n);
+  check_samples(out, 3, 2);
+}
+
+void test_core_link_lost_then_resume() {
+  FakeFlash<4, 4> fake;
+  Store st(&fake, kHistory);
+  Core core(st);
+  uint8_t out[kImuHeader + kMaxSamples * kSampleBytes];
+  core.start(7);
+  feed(core, 4);
+  Packet p = send(core, 3);
+  TEST_ASSERT_EQUAL_UINT8(3, p.n);
+  core.link_lost();
+  TEST_ASSERT_TRUE(core.waiting());
+  TEST_ASSERT_EQUAL_UINT32(0, core.next_packet(out, 19, true));
+  feed(core, 6);
+  TEST_ASSERT_TRUE(core.resume(2));
+  TEST_ASSERT_FALSE(core.waiting());
+  p = send(core, 19);
+  TEST_ASSERT_EQUAL_UINT32(2, p.first);
+  TEST_ASSERT_EQUAL_UINT8(8, p.n);
+  TEST_ASSERT_EQUAL_UINT16(1, p.seq);
+}
+
+void test_core_resume_clamps() {
+  FakeFlash<4, 4> fake;
+  Store st(&fake, kHistory);
+  Core core(st);
+  uint8_t out[kImuHeader + kMaxSamples * kSampleBytes];
+  core.start(7);
+  feed(core, 20);
+  TEST_ASSERT_TRUE(core.resume(1000));
+  TEST_ASSERT_EQUAL_UINT32(0, core.next_packet(out, 19, true));
+  TEST_ASSERT_EQUAL_UINT32(0, core.buffer_fields().backlog);
+  feed(core, 1);
+  Packet p = send(core, 19);
+  TEST_ASSERT_EQUAL_UINT32(20, p.first);
+  TEST_ASSERT_EQUAL_UINT8(1, p.n);
+  TEST_ASSERT_EQUAL_UINT32(13, core.buffer_fields().oldest_index);
+  TEST_ASSERT_TRUE(core.resume(0));
+  p = send(core, 19);
+  TEST_ASSERT_EQUAL_UINT32(13, p.first);
+  TEST_ASSERT_EQUAL_UINT8(8, p.n);
+}
+
+void test_core_resume_when_stopped() {
+  FakeFlash<4, 4> fake;
+  Store st(&fake, kHistory);
+  Core core(st);
+  TEST_ASSERT_FALSE(core.resume(5));
+  core.start(7);
+  core.stop();
+  TEST_ASSERT_FALSE(core.resume(0));
+  TEST_ASSERT_FALSE(core.streaming());
+  TEST_ASSERT_EQUAL_UINT32(0, core.buffer_fields().backlog);
+  TEST_ASSERT_EQUAL_UINT32(7, core.run_id());
+}
+
+void test_core_link_lost_twice_and_double_resume() {
+  FakeFlash<4, 4> fake;
+  Store st(&fake, kHistory);
+  Core core(st);
+  core.start(7);
+  feed(core, 10);
+  core.link_lost();
+  TEST_ASSERT_TRUE(core.resume(0));
+  Packet p = send(core, 4);
+  TEST_ASSERT_EQUAL_UINT32(0, p.first);
+  TEST_ASSERT_EQUAL_UINT8(2, p.n);
+  TEST_ASSERT_EQUAL_UINT16(0, p.seq);
+  core.link_lost();
+  feed(core, 3);
+  TEST_ASSERT_TRUE(core.resume(4));
+  TEST_ASSERT_TRUE(core.resume(4));
+  p = send(core, 4);
+  TEST_ASSERT_EQUAL_UINT32(4, p.first);
+  TEST_ASSERT_EQUAL_UINT8(1, p.n);
+  TEST_ASSERT_EQUAL_UINT16(1, p.seq);
+  p = send(core, 4);
+  TEST_ASSERT_EQUAL_UINT32(5, p.first);
+  TEST_ASSERT_EQUAL_UINT8(4, p.n);
+  TEST_ASSERT_EQUAL_UINT16(2, p.seq);
+  p = send(core, 4);
+  TEST_ASSERT_EQUAL_UINT32(9, p.first);
+  TEST_ASSERT_EQUAL_UINT8(4, p.n);
+  TEST_ASSERT_EQUAL_UINT16(3, p.seq);
+  p = send(core, 4);
+  TEST_ASSERT_EQUAL_UINT8(0, p.n);
+}
+
+void test_core_skip_marks_loss() {
+  FakeFlash<4, 4> fake;
+  Store st(&fake, kHistory);
+  Core core(st);
+  core.start(7);
+  feed(core, 2);
+  core.skip(3);
+  feed(core, 2);
+  TEST_ASSERT_EQUAL_UINT32(7, core.sample_index());
+  TEST_ASSERT_EQUAL_UINT32(3, core.dropped());
+  Packet p = send(core, 19);
+  TEST_ASSERT_EQUAL_UINT32(0, p.first);
+  TEST_ASSERT_EQUAL_UINT8(2, p.n);
+  TEST_ASSERT_EQUAL_UINT8(1, p.flags);
+  p = send(core, 19);
+  TEST_ASSERT_EQUAL_UINT32(5, p.first);
+  TEST_ASSERT_EQUAL_UINT8(2, p.n);
+  TEST_ASSERT_EQUAL_UINT8(0, p.flags);
+}
+
+void test_core_store_loss_counts() {
+  Store st(nullptr, kHistory);
+  Core core(st);
+  core.start(7);
+  feed(core, 9);
+  TEST_ASSERT_EQUAL_UINT32(1, core.dropped());
+  Packet p = send(core, 19);
+  TEST_ASSERT_EQUAL_UINT8(1, p.flags);
+  TEST_ASSERT_EQUAL_UINT32(1, p.first);
+}
+
+void test_core_restart_run() {
+  FakeFlash<4, 4> fake;
+  Store st(&fake, kHistory);
+  Core core(st);
+  core.start(7);
+  feed(core, 5);
+  send(core, 19);
+  core.start(9);
+  TEST_ASSERT_EQUAL_UINT32(9, core.run_id());
+  TEST_ASSERT_EQUAL_UINT32(0, core.sample_index());
+  TEST_ASSERT_EQUAL_UINT32(0, core.dropped());
+  feed(core, 1);
+  Packet p = send(core, 19);
+  TEST_ASSERT_EQUAL_UINT16(0, p.seq);
+  TEST_ASSERT_EQUAL_UINT32(0, p.first);
+  TEST_ASSERT_EQUAL_UINT8(1, p.n);
+}
+
+void test_core_buffer_fields() {
+  FakeFlash<4, 4> fake;
+  Store st(&fake, kHistory);
+  Core core(st);
+  core.start(7);
+  feed(core, 12);
+  core.link_lost();
+  BufferFields f = core.buffer_fields();
+  TEST_ASSERT_EQUAL_UINT8(3, f.flags);
+  TEST_ASSERT_EQUAL_UINT32(7, f.run_id);
+  TEST_ASSERT_EQUAL_UINT32(0, f.oldest_index);
+  TEST_ASSERT_EQUAL_UINT32(12, f.backlog);
+  core.stop();
+  f = core.buffer_fields();
+  TEST_ASSERT_EQUAL_UINT8(0, f.flags);
+  TEST_ASSERT_EQUAL_UINT32(0, f.backlog);
+  TEST_ASSERT_EQUAL_UINT32(core.sample_index(), f.oldest_index);
+}
+
+int main(int, char**) {
+  UNITY_BEGIN();
+  RUN_TEST(test_core_start_and_packets);
+  RUN_TEST(test_core_link_lost_then_resume);
+  RUN_TEST(test_core_resume_clamps);
+  RUN_TEST(test_core_resume_when_stopped);
+  RUN_TEST(test_core_link_lost_twice_and_double_resume);
+  RUN_TEST(test_core_skip_marks_loss);
+  RUN_TEST(test_core_store_loss_counts);
+  RUN_TEST(test_core_restart_run);
+  RUN_TEST(test_core_buffer_fields);
+  return UNITY_END();
+}
