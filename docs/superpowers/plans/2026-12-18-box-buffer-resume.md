@@ -340,7 +340,7 @@ Operations and their result text (numbers in decimal, single spaces; an empty re
 
 **Interfaces:**
 - Consumes: `pk::SampleStore<kRamSamples, kSegments, kFlashSectors, kSectorSamples>`, `pk::BoxCore`, `pk::encode_buffer`, `pk::Op::Resume`.
-- Produces: `class PartitionFlash : public pk::FlashDev { public: bool begin(); ... }` (`begin()` finds the partition by label `pkring`, type data, subtype 0x40, and returns false when it is missing or smaller than `kFlashSectors * 4096`); `BleLink::send_buffer(const uint8_t*, size_t)`; `BleLink::take_disconnected() -> bool` (true once after each disconnect, set in the NimBLE disconnect callback).
+- Produces: `class PartitionFlash : public pk::FlashDev { public: bool begin(); ... }` (`begin()` finds the partition by label `pkring`, type data, subtype 0x40, and returns false when it is missing or smaller than `kFlashSectors * 4096`); `BleLink::send_buffer(const uint8_t*, size_t)`; `BleLink::connection() -> uint32_t` (the number of the live connection, counted from 1 and set in the NimBLE connect and disconnect callbacks; 0 when nobody is connected).
 
 - [ ] **Step 1:** `firmware/partitions.csv` and `board_build.partitions = partitions.csv` under `[env:c3]`:
 
