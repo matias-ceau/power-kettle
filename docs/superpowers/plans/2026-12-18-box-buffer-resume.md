@@ -22,7 +22,7 @@
 - Capacity: at least 8 minutes of unsent samples in total. Sent samples stay available for `resume` for at least 10 s.
 - Loss is never silent: every lost sample is counted in the status `dropped` field and shows as a jump in `first_index`.
 - The flash ring is invalid at boot (nothing is recovered from it after a restart).
-- Sizes on the box (decided here): RAM ring 8000 samples (20 s, 96 KB), 16 index runs, flash ring 672 sectors of 4096 bytes holding 340 samples each (228,480 samples, 9.5 min), history 4000 samples (10 s), abandon a stream after 30 minutes without a client.
+- Sizes on the box (decided here): RAM ring 8000 samples (20 s, 96 KB), 16 index runs, flash ring 672 sectors of 4096 bytes holding 340 samples each (228,480 samples, 9.5 min), history 4000 samples (10 s), abandon a stream that has waited 30 minutes for `resume` or `start`.
 - Commands to verify: `cd firmware && pio test -e native`, `cd firmware && pio run -e c3`, `cd android && ./gradlew :analysis:test :box:test`. All three work in this container.
 
 ## Design decisions (read before any task)
@@ -75,7 +75,7 @@
 2. Flash trouble: the box was not reflashed with the new partition table, or an erase, write or read fails. The box works from RAM, counts what it loses, and the stream never stalls. Tests: Task 3 `test_store_flash_failures_are_counted`, Task 2 `test_store_without_flash_counts_unsent_overflow`; Task 6 boot log line.
 3. Reconnect storms: the link drops again during catch-up, `resume` arrives twice, the web page sends `start` while the box is waiting. Order is kept, nothing before the asked index is sent, flash is not rewritten needlessly. Tests: Task 4 `test_core_link_lost_twice_and_double_resume`, Task 8 `repeatedDropsDuringCatchUp`, `startWhileWaitingBeginsNewRun`.
 4. Bursts of sensor loss while buffering (many gaps): index runs or sectors run out. Losses are counted and explicit, the store stays consistent. Tests: Task 2 `test_store_runs_exhausted`, `test_store_recovers_after_many_gaps`, Task 3 `test_store_runs_exhausted_spills_run_to_flash`, `test_store_gap_closes_sector_early`.
-5. A client that never comes back (app crashed, phone off) while the box streams: the flash must not be written forever and the box must accept a new `start`. Tests: Task 8 `abandonedStreamStops`; Task 6 loop rule.
+5. A client that never comes back (app crashed, phone off), or that reconnects and says nothing, while the box streams: the flash must not be written forever and the box must accept a new `start`. Tests: Task 8 `abandonedStreamStops`, `silentClientDoesNotKeepAStreamAlive`; Task 6 loop rule.
 
 ---
 
@@ -361,8 +361,8 @@ coredump, data, coredump, 0x3F0000, 0x10000,
   - `start`: as today (flush FIFO, timers) and `core.start(id)` with `id = esp_random()`, replaced by 1 if it is 0.
   - `stop`, `set_config`: `core.stop()` where `streaming = false` was set.
   - `resume`: `core.resume(c.next_index)`; log the index and the result.
-  - Link loss: `if (ble.take_disconnected()) { core.link_lost(); disconnected_ms = now; }`. The "link lost: streaming stopped" branch is removed.
-  - Abandon: streaming, not connected, and `now − disconnected_ms >= kAbandonMs`: `core.stop()`, log `[ble] no client for 30 min: stream stopped`.
+  - Link loss: `if (ble.take_disconnected()) { core.link_lost(); waiting_since_ms = now; }`. The "link lost: streaming stopped" branch is removed.
+  - Abandon: `core.waiting()` and `now − waiting_since_ms >= kAbandonMs`, connected or not: `core.stop()`, log `[ble] no resume for 30 min: stream stopped`. (A client that is connected but silent must not keep the flash ring turning.)
   - Sensor: read whenever `core.streaming()` (connected or not); `read_imu()` calls `core.skip(lost)` and `core.add(frames, n)` and keeps its time bookkeeping (`prev_read_us`, `time_us`) as it is; `resume_stream_after_reinit()` calls `core.skip(lost)`.
   - Flash erase: call `core.service()` only in a loop pass that has just read the sensor FIFO (the FIFO is empty then, so a sector erase has the whole 200 ms).
   - Sending: when connected, up to `kMaxPacketsPerLoop` times: `len = core.next_packet(pkt, ble.max_samples(), now − last_send_ms >= kSendMaxAgeMs)`; stop at 0; `ble.send_imu`; on success `core.packet_sent()` and `last_send_ms = now`, on failure stop.
@@ -458,7 +458,7 @@ Behaviour, in 5 ms ticks inside `advance`:
 - Sending when connected: a budget grows by `packetsPerSecond × 0.005` per tick, capped at 4; while it is at least 1, `core.nextPacket(maxSamplesForMtu, time since the last send >= 50 ms)`; a packet costs 1, is delivered to the listener unless `dropNotifications > 0` (then that counter goes down), and `core.packetSent()` follows in both cases.
 - Status and buffer: built on every read; notified every `statusPeriodMs` and right after every command when connected. Status: flags bit0 streaming, battery 3900 mV, `odrHz`, the source's ranges, temperature raw 0, `dropped`, `sample_index`, `time_us = run start + sample_index × 1e6 / source.rateHz`.
 - Commands: the five of `docs/hardware/ble-protocol.md`; `start` takes the run id from `Random(seed)` (never 0); invalid bytes are ignored but still answered with status and buffer.
-- `disconnect()` calls `core.linkLost()`; a stream with no client for `abandonMs` is stopped.
+- `disconnect()` calls `core.linkLost()`; a stream that has been waiting for `abandonMs` is stopped, whether a client is connected or not.
 
 `TestPhone` (test source, the reference client): implements `Listener`; keeps `records: MutableList<RawRecord>` (IMU and status records with the sim time as `phoneMs`), `nextIndex`, `runId`. `sync(mtu = 247)`: connect, read status and buffer, then `resume(nextIndex)` if the status says streaming and the buffer's run id equals `runId`, else `startNewRun()`. `startNewRun()`: connect if needed, write `start`, set `nextIndex = 0`, take `runId` from the next buffer notification. `onImu` fails the test if a packet's first index is below `nextIndex`; with `healGaps = true`, a packet whose first index is above `nextIndex` is not recorded and `resume(nextIndex)` is written once per gap. `recording()` returns `toRecording(RawLog(meta, records))`.
 
@@ -477,6 +477,7 @@ Test source for all tests: a synthetic `Run` of `rows` rows with `raw[r * 6 + k]
   - `startWhileWaitingBeginsNewRun`: 30 s, disconnect, 20 s, `startNewRun()` (the web page's behaviour): the buffer's run id changed, backlog under 100, the next packet has first index 0, `recording()` has two runs.
   - `restartMidSessionGivesSecondRun`: 30 s, `restart()`, 5 s, sync: the status before `start` says not streaming and the buffer's run id is 0; after 30 s more the recording has two runs, `runStartRow` is between 13,900 and 14,100 (35 s at 400 Hz), and the second run's rows match the source at offset `runStartRow`.
   - `abandonedStreamStops`: sync, 10 s, disconnect, advance 31 min: status not streaming, backlog 0; then sync: `start` is sent and a new run begins at 0.
+  - `silentClientDoesNotKeepAStreamAlive`: sync, 10 s, disconnect, advance 10 min, connect and send nothing, advance 21 min: the status notified to that client says not streaming.
   - `sensorLossIsAnExplicitGap`: 10 s, `sensorLoss(50)`, 10 s: one gap of 50 indices, status `dropped == 50`, rows match on both sides.
   - `smallMtuStillWorks`: `sync(mtu = 23)`, 5 s with `packetsPerSecond = 500`: every packet holds 1 sample, no gaps.
   - `writeWhenNotConnectedThrows`, `connectTwiceThrows`.
