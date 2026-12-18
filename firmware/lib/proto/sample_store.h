@@ -23,13 +23,15 @@ struct FlashDev {
 // Sent samples stay held (as history) until the room is needed for new ones.
 template <size_t N, size_t K, size_t S, size_t C>
 class SampleStore {
+  static_assert(C <= 0xFFFF, "a directory entry counts samples in 16 bits");
  public:
   SampleStore(FlashDev* flash, size_t history) : flash_(flash), history_(history) {}
 
-  // Forgets every sample; cursor = 0.
+  // Forgets every sample; cursor = 0. The flash write position is kept.
   void clear() {
     ring_.clear();
     runs_.clear();
+    forget_flash_log();
     cursor_ = 0;
     next_ = 0;
     lost_ = 0;
@@ -37,8 +39,8 @@ class SampleStore {
 
   // `index` is greater than every index held. Makes room first (the oldest samples go
   // while all K index runs are in use and this one starts a new run, then while the
-  // ring is full), then stores the sample: a pushed sample is always stored. An unsent
-  // sample that has to go is counted lost.
+  // ring is full), then stores the sample: a pushed sample is always stored. A sample
+  // that has to leave the ring goes to flash or is discarded (see evict_oldest).
   void push(uint32_t index, const Sample& s) {
     next_ = index + 1;
     while (!runs_.can_append(index)) evict_oldest();
@@ -47,12 +49,46 @@ class SampleStore {
     runs_.append(index);
   }
 
-  // The next run of consecutive samples at or after the cursor: copies up to `max`,
-  // sets *first to the first one's index and *at_end to whether the run reaches the
-  // newest sample held. Returns the count, 0 when nothing is held at or after the cursor.
+  // The next run of consecutive samples at or after the cursor, taken from one part of
+  // the log only (one flash sector, the staging sector, or one index run of the ring):
+  // copies up to `max`, sets *first to the first one's index and *at_end to whether
+  // the samples returned include the newest one held. Returns the count, 0 when
+  // nothing is held at or after the cursor. A flash sector that cannot be read counts
+  // its unsent samples lost and the cursor moves past it.
   size_t peek(Sample* out, size_t max, uint32_t* first, bool* at_end) {
     *first = cursor_;
     *at_end = true;
+    for (size_t i = 0; i < closed_; ++i) {
+      size_t sector = closed_sector(i);
+      uint32_t f = dir_[sector].first;
+      size_t c = dir_[sector].count;
+      uint32_t end = f + static_cast<uint32_t>(c);
+      if (end <= cursor_) continue;
+      uint32_t start = cursor_ > f ? cursor_ : f;
+      size_t avail = end - start;
+      size_t n = avail < max ? avail : max;
+      if (!flash_->read(sector, start - f, out, n)) {
+        lost_ += unsent(f, c);
+        cursor_ = end;
+        continue;
+      }
+      *first = start;
+      bool newer_held = i + 1 < closed_ || stage_count_ > 0 || !runs_.empty();
+      *at_end = !newer_held && n == avail;
+      return n;
+    }
+    if (stage_count_ > 0) {
+      uint32_t end = stage_first_ + static_cast<uint32_t>(stage_count_);
+      if (end > cursor_) {
+        uint32_t start = cursor_ > stage_first_ ? cursor_ : stage_first_;
+        size_t avail = end - start;
+        size_t n = avail < max ? avail : max;
+        for (size_t k = 0; k < n; ++k) out[k] = staging_[start - stage_first_ + k];
+        *first = start;
+        *at_end = runs_.empty() && n == avail;
+        return n;
+      }
+    }
     size_t before = 0;  // ring samples in earlier runs
     for (size_t i = 0; i < runs_.size(); ++i) {
       uint32_t run_first = runs_.first(i);
@@ -69,6 +105,7 @@ class SampleStore {
       }
       before += run_count;
     }
+    *first = cursor_;  // the cursor may have moved past an unreadable sector
     return 0;
   }
 
@@ -78,25 +115,34 @@ class SampleStore {
   bool empty() const { return ring_.size() == 0; }
 
   // Index of the oldest sample held; the next sample index when nothing is held.
-  uint32_t oldest() const { return runs_.empty() ? next_ : runs_.first(0); }
+  uint32_t oldest() const {
+    if (closed_ > 0) return dir_[closed_sector(0)].first;
+    if (stage_count_ > 0) return stage_first_;
+    return runs_.empty() ? next_ : runs_.first(0);
+  }
 
   // Samples held with index >= cursor.
   uint32_t backlog() const {
     uint32_t total = 0;
-    for (size_t i = 0; i < runs_.size(); ++i) {
-      uint32_t run_first = runs_.first(i);
-      uint32_t run_count = static_cast<uint32_t>(runs_.count(i));
-      uint32_t run_end = run_first + run_count;
-      if (run_end <= cursor_) continue;
-      total += cursor_ > run_first ? run_end - cursor_ : run_count;
+    for (size_t i = 0; i < closed_; ++i) {
+      const DirEntry& d = dir_[closed_sector(i)];
+      total += unsent(d.first, d.count);
     }
+    total += unsent(stage_first_, stage_count_);
+    for (size_t i = 0; i < runs_.size(); ++i) total += unsent(runs_.first(i), runs_.count(i));
     return total;
   }
 
-  bool flash_active() const { return false; }
+  // The flash log holds samples: a closed sector, or staged samples.
+  bool flash_active() const { return closed_ > 0 || stage_count_ > 0; }
 
-  // Erases ahead of the writer; true when it erased. Nothing to do in RAM only.
-  bool service() { return false; }
+  // Erases the write sector ahead of the writer while the flash log is active; at most
+  // one erase per call. True when it erased.
+  bool service() {
+    if (flash_ == nullptr || !flash_active() || write_erased_) return false;
+    write_erased_ = flash_->erase(write_sector_);
+    return write_erased_;
+  }
 
   // Unsent samples lost since the last call.
   uint32_t take_lost() {
@@ -106,21 +152,115 @@ class SampleStore {
   }
 
  private:
-  // Makes room in the full ring by removing its oldest sample.
+  struct DirEntry {
+    uint32_t first;
+    uint16_t count;
+  };
+
+  // Samples of the run [f, f + c) at or after the cursor.
+  uint32_t unsent(uint32_t f, size_t c) const {
+    size_t sent = 0;
+    if (cursor_ > f) sent = cursor_ - f;
+    if (sent > c) sent = c;
+    return static_cast<uint32_t>(c - sent);
+  }
+
+  // Sector of closed sector `i`, 0 = oldest.
+  size_t closed_sector(size_t i) const { return (write_sector_ + S - closed_ + i) % S; }
+
+  // Samples in the ring with index below the cursor.
+  size_t sent_in_ring() const {
+    size_t total = 0;
+    for (size_t i = 0; i < runs_.size(); ++i)
+      total += runs_.count(i) - unsent(runs_.first(i), runs_.count(i));
+    return total;
+  }
+
+  // Removes the ring's oldest sample `e` and decides where it goes:
+  // - flash log empty: discarded if sent (the ring is the history), else staged;
+  // - flash log active: if `e` is sent and the ring still holds `history` sent
+  //   samples without it, the whole flash log is forgotten and `e` discarded;
+  //   otherwise `e` is staged.
+  // With no flash device an unsent `e` is counted lost.
   void evict_oldest() {
     uint32_t e = runs_.front_first();
-    if (e >= cursor_) ++lost_;  // no flash tier yet: an unsent sample cannot be kept
+    Sample s;
+    ring_.peek(&s, 1);
     ring_.drop(1);
     runs_.consume(1);
+    bool sent = e < cursor_;
+    if (flash_ == nullptr) {
+      if (!sent) ++lost_;
+      return;
+    }
+    if (!flash_active()) {
+      if (!sent) stage(e, s);
+      return;
+    }
+    if (sent && sent_in_ring() >= history_) {
+      forget_flash_log();
+      return;
+    }
+    stage(e, s);
+  }
+
+  // Adds `e` to staging, flushing first if it does not continue the staged run, and
+  // after if staging is then full.
+  void stage(uint32_t e, const Sample& s) {
+    bool continues = e == stage_first_ + static_cast<uint32_t>(stage_count_);
+    if (stage_count_ > 0 && (!continues || stage_count_ == C)) flush();
+    if (stage_count_ == 0) stage_first_ = e;
+    staging_[stage_count_] = s;
+    ++stage_count_;
+    if (stage_count_ == C) flush();
+  }
+
+  // Writes the staged samples to the write sector (erasing it first unless erased
+  // ahead) and closes it. When all S sectors are then closed, the oldest is forgotten
+  // and its unsent samples counted lost. If the erase or the write fails, the staged
+  // unsent samples are counted lost. Staging is empty afterwards.
+  void flush() {
+    bool ok = write_erased_ || flash_->erase(write_sector_);
+    if (ok) ok = flash_->write(write_sector_, staging_, stage_count_);
+    write_erased_ = false;
+    if (ok) {
+      dir_[write_sector_] = DirEntry{stage_first_, static_cast<uint16_t>(stage_count_)};
+      write_sector_ = (write_sector_ + 1) % S;
+      ++closed_;
+      if (closed_ == S) {
+        const DirEntry& oldest = dir_[closed_sector(0)];
+        lost_ += unsent(oldest.first, oldest.count);
+        --closed_;
+      }
+    } else {
+      lost_ += unsent(stage_first_, stage_count_);
+    }
+    stage_count_ = 0;
+  }
+
+  // Drops every closed sector and the staged samples; the write position and whether
+  // that sector is erased are kept, so wear goes round the ring.
+  void forget_flash_log() {
+    closed_ = 0;
+    stage_count_ = 0;
   }
 
   FlashDev* flash_;
-  size_t history_;  // sent samples to keep (used by the flash tier)
+  size_t history_;  // sent samples to keep before the flash log may be forgotten
   RingBuffer<N> ring_;
   Segments<K> runs_;  // index runs of the ring's contents
   uint32_t cursor_ = 0;
   uint32_t next_ = 0;  // one past the highest index pushed
   uint32_t lost_ = 0;
+
+  // Flash log: closed sectors end just before write_sector_, oldest first.
+  DirEntry dir_[S] = {};
+  size_t write_sector_ = 0;  // next sector to write
+  size_t closed_ = 0;        // closed sectors held
+  bool write_erased_ = false;  // write_sector_ erased since its last write
+  Sample staging_[C];
+  uint32_t stage_first_ = 0;
+  size_t stage_count_ = 0;
 };
 
 }  // namespace pk

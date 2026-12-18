@@ -180,6 +180,206 @@ void test_store_clear() {
   TEST_ASSERT_EQUAL_UINT32(0, st.oldest());
 }
 
+// Pushes the n indices of idx in order.
+static void push_list(Store& st, const uint32_t* idx, size_t n) {
+  for (size_t i = 0; i < n; ++i) st.push(idx[i], make_sample(idx[i]));
+}
+
+static void expect_sent(Store& st, size_t max, uint32_t first, size_t n) {
+  Sent r = send(st, max);
+  TEST_ASSERT_EQUAL_UINT32(first, r.first);
+  TEST_ASSERT_EQUAL_UINT32(n, r.n);
+}
+
+void test_store_spills_to_flash() {
+  FakeFlash<4, 4> fake;
+  Store st(&fake, kHistory);
+  push_range(st, 0, 12);
+  TEST_ASSERT_EQUAL_UINT32(1, fake.erases);
+  TEST_ASSERT_EQUAL_UINT32(1, fake.writes);
+  TEST_ASSERT_TRUE(st.flash_active());
+  TEST_ASSERT_EQUAL_UINT32(0, st.oldest());
+  TEST_ASSERT_EQUAL_UINT32(12, st.backlog());
+  TEST_ASSERT_EQUAL_UINT32(0, st.take_lost());
+  TEST_ASSERT_TRUE(st.service());
+  TEST_ASSERT_EQUAL_UINT32(2, fake.erases);
+  TEST_ASSERT_FALSE(st.service());
+  Sent a = send(st, 3);
+  TEST_ASSERT_EQUAL_UINT32(0, a.first);
+  TEST_ASSERT_EQUAL_UINT32(3, a.n);
+  TEST_ASSERT_FALSE(a.at_end);
+  expect_sent(st, 19, 3, 1);  // end of the sector
+  Sent c = send(st, 19);
+  TEST_ASSERT_EQUAL_UINT32(4, c.first);
+  TEST_ASSERT_EQUAL_UINT32(8, c.n);
+  TEST_ASSERT_TRUE(c.at_end);
+}
+
+void test_store_no_flash_when_keeping_up() {
+  FakeFlash<4, 4> fake;
+  Store st(&fake, kHistory);
+  push_range(st, 0, 8);
+  send(st, 19);
+  for (uint32_t i = 8; i < 208; ++i) {
+    st.push(i, make_sample(i));
+    send(st, 19);
+  }
+  TEST_ASSERT_EQUAL_UINT32(0, fake.erases);
+  TEST_ASSERT_EQUAL_UINT32(0, fake.writes);
+  TEST_ASSERT_FALSE(st.flash_active());
+}
+
+void test_store_flash_keeps_history_until_ram_has_it() {
+  FakeFlash<4, 4> fake;
+  Store st(&fake, kHistory);
+  push_range(st, 0, 12);
+  expect_sent(st, 19, 0, 4);
+  expect_sent(st, 2, 4, 2);  // cursor 6
+  // 4 and 5 are sent, but without them the ring would hold fewer than 3 sent
+  // samples, so they go to staging.
+  push_range(st, 12, 14);
+  TEST_ASSERT_TRUE(st.flash_active());
+  TEST_ASSERT_EQUAL_UINT32(0, st.oldest());
+  TEST_ASSERT_EQUAL_UINT32(8, st.backlog());
+  st.seek(1);
+  expect_sent(st, 19, 1, 3);
+  expect_sent(st, 19, 4, 2);  // staging
+  expect_sent(st, 19, 6, 8);  // cursor 14
+  push_range(st, 14, 15);
+  TEST_ASSERT_FALSE(st.flash_active());
+  TEST_ASSERT_EQUAL_UINT32(7, st.oldest());
+  TEST_ASSERT_EQUAL_UINT32(1, fake.writes);  // staging was never written
+  TEST_ASSERT_EQUAL_UINT32(0, st.take_lost());
+}
+
+void test_store_flash_log_forgotten_when_caught_up() {
+  FakeFlash<4, 4> fake;
+  Store st(&fake, kHistory);
+  push_range(st, 0, 12);
+  expect_sent(st, 19, 0, 4);
+  expect_sent(st, 19, 4, 8);  // cursor 12
+  push_range(st, 12, 13);
+  TEST_ASSERT_FALSE(st.flash_active());
+  TEST_ASSERT_EQUAL_UINT32(5, st.oldest());
+  TEST_ASSERT_EQUAL_UINT32(1, fake.writes);
+}
+
+void test_store_rewind_into_flash() {
+  FakeFlash<4, 4> fake;
+  Store st(&fake, kHistory);
+  push_range(st, 0, 12);
+  expect_sent(st, 19, 0, 4);
+  expect_sent(st, 19, 4, 8);
+  st.seek(2);
+  TEST_ASSERT_EQUAL_UINT32(10, st.backlog());
+  expect_sent(st, 19, 2, 2);
+  expect_sent(st, 19, 4, 8);
+}
+
+void test_store_flash_ring_full_loses_oldest() {
+  FakeFlash<4, 4> fake;
+  Store st(&fake, kHistory);
+  push_range(st, 0, 24);
+  TEST_ASSERT_EQUAL_UINT32(4, st.take_lost());
+  TEST_ASSERT_EQUAL_UINT32(4, st.oldest());
+  TEST_ASSERT_EQUAL_UINT32(20, st.backlog());
+  TEST_ASSERT_EQUAL_UINT32(4, fake.erases);
+  TEST_ASSERT_EQUAL_UINT32(4, fake.writes);
+  expect_sent(st, 19, 4, 4);  // cursor 8
+  TEST_ASSERT_TRUE(st.service());
+  TEST_ASSERT_EQUAL_UINT32(5, fake.erases);
+  push_range(st, 24, 28);  // the sector forgotten now (4..7) was sent
+  TEST_ASSERT_EQUAL_UINT32(0, st.take_lost());
+  TEST_ASSERT_EQUAL_UINT32(8, st.oldest());
+  push_range(st, 28, 32);
+  TEST_ASSERT_EQUAL_UINT32(4, st.take_lost());
+  TEST_ASSERT_EQUAL_UINT32(12, st.oldest());
+  TEST_ASSERT_EQUAL_UINT32(20, st.backlog());
+}
+
+void test_store_sent_samples_in_lost_sector_not_counted() {
+  FakeFlash<4, 4> fake;
+  Store st(&fake, kHistory);
+  push_range(st, 0, 12);
+  expect_sent(st, 2, 0, 2);
+  expect_sent(st, 2, 2, 2);  // cursor 4
+  push_range(st, 12, 24);
+  TEST_ASSERT_EQUAL_UINT32(0, st.take_lost());
+  TEST_ASSERT_EQUAL_UINT32(4, st.oldest());
+}
+
+void test_store_runs_exhausted_spills_run_to_flash() {
+  FakeFlash<4, 4> fake;
+  Store st(&fake, kHistory);
+  const uint32_t idx[] = {0, 1, 2, 3, 4, 10, 20, 30, 40};
+  push_list(st, idx, 9);
+  TEST_ASSERT_EQUAL_UINT32(0, st.take_lost());
+  TEST_ASSERT_EQUAL_UINT32(0, st.oldest());
+  TEST_ASSERT_EQUAL_UINT32(9, st.backlog());
+  TEST_ASSERT_TRUE(st.flash_active());
+  TEST_ASSERT_EQUAL_UINT32(1, fake.writes);
+  expect_sent(st, 19, 0, 4);
+  expect_sent(st, 19, 4, 1);
+  expect_sent(st, 19, 10, 1);
+  expect_sent(st, 19, 20, 1);
+  expect_sent(st, 19, 30, 1);
+  Sent last = send(st, 19);
+  TEST_ASSERT_EQUAL_UINT32(40, last.first);
+  TEST_ASSERT_EQUAL_UINT32(1, last.n);
+  TEST_ASSERT_TRUE(last.at_end);
+}
+
+void test_store_gap_closes_sector_early() {
+  FakeFlash<4, 4> fake;
+  Store st(&fake, kHistory);
+  const uint32_t idx[] = {0, 1, 2, 10, 11, 12, 13, 14, 15, 16, 17, 18};
+  push_list(st, idx, 12);
+  TEST_ASSERT_EQUAL_UINT32(1, fake.writes);
+  Sent a = send(st, 19);
+  TEST_ASSERT_EQUAL_UINT32(0, a.first);
+  TEST_ASSERT_EQUAL_UINT32(3, a.n);
+  TEST_ASSERT_FALSE(a.at_end);
+  expect_sent(st, 19, 10, 1);  // staging
+  expect_sent(st, 19, 11, 8);
+}
+
+void test_store_flash_failures_are_counted() {
+  {
+    FakeFlash<4, 4> fake;
+    Store st(&fake, kHistory);
+    fake.fail_next = 1;  // the first erase fails
+    push_range(st, 0, 12);
+    TEST_ASSERT_EQUAL_UINT32(4, st.take_lost());
+    TEST_ASSERT_EQUAL_UINT32(4, st.oldest());
+    TEST_ASSERT_FALSE(st.flash_active());
+    push_range(st, 12, 16);
+    TEST_ASSERT_EQUAL_UINT32(0, st.take_lost());
+    TEST_ASSERT_EQUAL_UINT32(1, fake.writes);
+    TEST_ASSERT_EQUAL_UINT32(4, st.oldest());
+  }
+  {
+    FakeFlash<4, 4> fake;
+    Store st(&fake, kHistory);
+    push_range(st, 0, 12);
+    fake.fail_next = 1;  // the read of sector 0..3 fails
+    expect_sent(st, 19, 4, 8);
+    TEST_ASSERT_EQUAL_UINT32(4, st.take_lost());
+    TEST_ASSERT_EQUAL_UINT32(12, st.cursor());
+  }
+}
+
+void test_store_clear_keeps_ring_position() {
+  FakeFlash<4, 4> fake;
+  Store st(&fake, kHistory);
+  push_range(st, 0, 12);
+  TEST_ASSERT_EQUAL_UINT32(0, fake.last_written);
+  st.clear();
+  push_range(st, 0, 12);
+  TEST_ASSERT_EQUAL_UINT32(2, fake.writes);
+  TEST_ASSERT_EQUAL_UINT32(1, fake.last_written);
+  TEST_ASSERT_EQUAL_UINT32(0, st.oldest());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_store_live);
@@ -191,5 +391,16 @@ int main(int, char**) {
   RUN_TEST(test_store_recovers_after_many_gaps);
   RUN_TEST(test_store_without_flash_counts_unsent_overflow);
   RUN_TEST(test_store_clear);
+  RUN_TEST(test_store_spills_to_flash);
+  RUN_TEST(test_store_no_flash_when_keeping_up);
+  RUN_TEST(test_store_flash_keeps_history_until_ram_has_it);
+  RUN_TEST(test_store_flash_log_forgotten_when_caught_up);
+  RUN_TEST(test_store_rewind_into_flash);
+  RUN_TEST(test_store_flash_ring_full_loses_oldest);
+  RUN_TEST(test_store_sent_samples_in_lost_sector_not_counted);
+  RUN_TEST(test_store_runs_exhausted_spills_run_to_flash);
+  RUN_TEST(test_store_gap_closes_sector_early);
+  RUN_TEST(test_store_flash_failures_are_counted);
+  RUN_TEST(test_store_clear_keeps_ring_position);
   return UNITY_END();
 }
