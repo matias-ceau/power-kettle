@@ -375,6 +375,50 @@ void test_store_reader_at_staging_reaches_the_ring() {
   TEST_ASSERT_EQUAL_UINT32(writes_after_10, fake.writes);
 }
 
+// The link can die before the box learns of it, so the newest "sent" samples may never
+// have arrived. While the cursor stands still (a drop) they leave the ring: they must
+// go to flash, not vanish, unless the ring still holds `history` sent samples.
+void test_store_sent_history_goes_to_flash_during_a_drop() {
+  FakeFlash<4, 4> fake;
+  Store st(&fake, kHistory);
+  push_range(st, 0, 8);
+  expect_sent(st, 19, 0, 8);  // cursor 8
+  push_range(st, 8, 13);      // 0..4 leave; the ring still holds 5, 6, 7 sent
+  TEST_ASSERT_FALSE(st.flash_active());
+  TEST_ASSERT_EQUAL_UINT32(5, st.oldest());
+  push_range(st, 13, 14);     // 5 leaves: without it only 2 sent samples would be held
+  TEST_ASSERT_TRUE(st.flash_active());
+  TEST_ASSERT_EQUAL_UINT32(5, st.oldest());
+  push_range(st, 14, 20);     // 6..11 leave; 5..8 fill a sector
+  TEST_ASSERT_EQUAL_UINT32(1, fake.writes);
+  TEST_ASSERT_EQUAL_UINT32(5, st.oldest());
+  TEST_ASSERT_EQUAL_UINT32(12, st.backlog());
+  st.seek(5);
+  TEST_ASSERT_EQUAL_UINT32(15, st.backlog());
+  expect_sent(st, 19, 5, 4);   // the sector
+  expect_sent(st, 19, 9, 11);  // staging 9..11, then the ring 12..19
+  TEST_ASSERT_EQUAL_UINT32(0, st.take_lost());
+}
+
+// With a backlog larger than ring - history the sent history no longer fits in RAM
+// beside it: flash starts before the ring is full of unsent samples.
+void test_store_flash_starts_when_history_no_longer_fits() {
+  FakeFlash<4, 4> fake;
+  Store st(&fake, kHistory);
+  push_range(st, 0, 8);
+  expect_sent(st, 19, 0, 8);  // cursor 8
+  push_range(st, 8, 13);      // 5 unsent = ring - history: the history still fits
+  TEST_ASSERT_FALSE(st.flash_active());
+  expect_sent(st, 1, 8, 1);   // cursor 9; ring 5..12
+  push_range(st, 13, 14);     // 5 leaves, 6, 7, 8 are the history
+  TEST_ASSERT_FALSE(st.flash_active());
+  TEST_ASSERT_EQUAL_UINT32(6, st.oldest());
+  push_range(st, 14, 15);     // 6 leaves: 7, 8 would be all the history
+  TEST_ASSERT_TRUE(st.flash_active());
+  TEST_ASSERT_EQUAL_UINT32(6, st.oldest());
+  TEST_ASSERT_EQUAL_UINT32(0, fake.writes);
+}
+
 void test_store_flash_failures_are_counted() {
   {
     FakeFlash<4, 4> fake;
@@ -433,6 +477,8 @@ int main(int, char**) {
   RUN_TEST(test_store_runs_exhausted_spills_run_to_flash);
   RUN_TEST(test_store_gap_closes_sector_early);
   RUN_TEST(test_store_reader_at_staging_reaches_the_ring);
+  RUN_TEST(test_store_sent_history_goes_to_flash_during_a_drop);
+  RUN_TEST(test_store_flash_starts_when_history_no_longer_fits);
   RUN_TEST(test_store_flash_failures_are_counted);
   RUN_TEST(test_store_clear_keeps_ring_position);
   return UNITY_END();

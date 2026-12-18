@@ -120,19 +120,75 @@ class SimBoxTest {
         assertEquals(400.0, run.rateHz, 0.01)
     }
 
+    /**
+     * The link dies before the box knows: its next [packets] IMU packets are sent but never
+     * arrive, and then it sees the drop.
+     */
+    private fun uncleanDrop(box: SimBox, packets: Int) {
+        box.dropNotifications = packets
+        var waited = 0
+        while (box.dropNotifications > 0 && waited < 1000) {
+            box.advance(5)
+            waited += 5
+        }
+        assertEquals(0, box.dropNotifications)
+        box.disconnect()
+    }
+
     @Test
     fun shortDropNeverTouchesFlash() {
+        // Flash starts once the unsent samples exceed the ring less the history: 10 s.
         val box = SimBox(source)
         val phone = TestPhone(box)
         phone.sync()
         box.advance(30_000)
         box.disconnect()
-        box.advance(10_000)
+        box.advance(5000)
         phone.sync()
         box.advance(30_000)
         assertOneCleanRun(box, phone)
         assertEquals(0, box.flashWrites)
         assertTrue(phone.buffers.none { it.flashActive })
+    }
+
+    @Test
+    fun fifteenSecondDropWritesFlashAndLosesNothing() {
+        val box = SimBox(source)
+        val phone = TestPhone(box)
+        phone.sync()
+        box.advance(30_000)
+        box.disconnect()
+        box.advance(15_000)
+        assertTrue(box.flashWrites > 0, "the sent history did not go to flash")
+        assertTrue(buffer(box).flashActive)
+        phone.sync()
+        box.advance(30_000)
+        assertOneCleanRun(box, phone)
+        assertEquals(0L, status(box).droppedSamples)
+    }
+
+    /** Ten packets are in the air when the link drops; the phone is back after [dropMs]. */
+    private fun packetsInTheAirThenDrop(dropMs: Long) {
+        val box = SimBox(source)
+        val phone = TestPhone(box)
+        phone.sync()
+        box.advance(30_000)
+        uncleanDrop(box, 10)
+        val missing = status(box).sampleIndex - phone.nextIndex
+        assertTrue(missing >= 190, "only $missing samples were in the air")
+        box.advance(dropMs)
+        phone.sync()
+        assertTrue(catchUp(box, 150) <= 150, "not caught up after a drop of $dropMs ms")
+        box.advance(5000)
+        assertOneCleanRun(box, phone)
+        assertEquals(0L, status(box).droppedSamples, "dropped after a drop of $dropMs ms")
+    }
+
+    @Test
+    fun packetsInTheAirSurviveADrop() {
+        packetsInTheAirThenDrop(21_000)
+        packetsInTheAirThenDrop(60_000)
+        packetsInTheAirThenDrop(480_000)
     }
 
     @Test

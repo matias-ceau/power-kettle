@@ -18,197 +18,197 @@ pkt 3 1 | 1 3 2 0 282
 buf | 0 7 0 0
 stat | 1 5 0
 add 30 | -
-buf | 2 7 5 30
+buf | 2 7 0 30
 stat | 1 35 0
 service | 1
-buf | 2 7 5 30
+buf | 2 7 0 30
 stat | 1 35 0
-pkt 5 1 | 2 5 5 0 1335
-buf | 2 7 5 25
+pkt 5 1 | 2 5 3 0 693
+buf | 2 7 0 27
 stat | 1 35 0
-pkt 5 1 | 3 10 3 0 1233
-buf | 2 7 5 22
+pkt 5 1 | 3 8 5 0 1875
+buf | 2 7 0 22
 stat | 1 35 0
-pkt 5 1 | 4 13 5 0 2775
-buf | 2 7 5 17
+pkt 5 1 | 4 13 3 0 1557
+buf | 2 7 0 19
 stat | 1 35 0
 lost | -
-buf | 3 7 5 17
+buf | 3 7 0 19
 stat | 1 35 0
 add 60 | -
-buf | 3 7 37 58
-stat | 1 95 19
+buf | 3 7 32 63
+stat | 1 95 16
 pkt 5 1 | -
-buf | 3 7 37 58
-stat | 1 95 19
+buf | 3 7 32 63
+stat | 1 95 16
 resume 30 | 1
-buf | 2 7 37 58
-stat | 1 95 19
-pkt 5 1 | 5 37 5 1 7095
-buf | 2 7 37 53
-stat | 1 95 19
-pkt 5 1 | 6 42 3 0 4689
-buf | 2 7 37 50
-stat | 1 95 19
-pkt 5 1 | 7 45 5 0 8535
-buf | 2 7 37 45
-stat | 1 95 19
-pkt 5 1 | 8 50 3 0 5553
-buf | 2 7 37 42
-stat | 1 95 19
-pkt 5 1 | 9 53 5 0 9975
-buf | 2 7 37 37
-stat | 1 95 19
-pkt 5 1 | 10 58 3 0 6417
-buf | 2 7 37 34
-stat | 1 95 19
-pkt 5 1 | 11 61 5 0 11415
-buf | 2 7 37 29
-stat | 1 95 19
-pkt 5 1 | 12 66 3 0 7281
-buf | 2 7 37 26
-stat | 1 95 19
-pkt 5 1 | 13 69 5 0 12855
-buf | 2 7 37 21
-stat | 1 95 19
-pkt 5 1 | 14 74 3 0 8145
-buf | 2 7 37 18
-stat | 1 95 19
-pkt 5 1 | 15 77 5 0 14295
-buf | 2 7 37 13
-stat | 1 95 19
-pkt 5 1 | 16 82 5 0 15195
-buf | 2 7 37 8
-stat | 1 95 19
-pkt 5 1 | 17 87 5 0 16095
-buf | 2 7 37 3
-stat | 1 95 19
-pkt 5 1 | 18 92 3 0 10089
-buf | 2 7 37 0
-stat | 1 95 19
+buf | 2 7 32 63
+stat | 1 95 16
+pkt 5 1 | 5 32 5 1 6195
+buf | 2 7 32 58
+stat | 1 95 16
+pkt 5 1 | 6 37 3 0 4149
+buf | 2 7 32 55
+stat | 1 95 16
+pkt 5 1 | 7 40 5 0 7635
+buf | 2 7 32 50
+stat | 1 95 16
+pkt 5 1 | 8 45 3 0 5013
+buf | 2 7 32 47
+stat | 1 95 16
+pkt 5 1 | 9 48 5 0 9075
+buf | 2 7 32 42
+stat | 1 95 16
+pkt 5 1 | 10 53 3 0 5877
+buf | 2 7 32 39
+stat | 1 95 16
+pkt 5 1 | 11 56 5 0 10515
+buf | 2 7 32 34
+stat | 1 95 16
+pkt 5 1 | 12 61 3 0 6741
+buf | 2 7 32 31
+stat | 1 95 16
+pkt 5 1 | 13 64 5 0 11955
+buf | 2 7 32 26
+stat | 1 95 16
+pkt 5 1 | 14 69 3 0 7605
+buf | 2 7 32 23
+stat | 1 95 16
+pkt 5 1 | 15 72 5 0 13395
+buf | 2 7 32 18
+stat | 1 95 16
+pkt 5 1 | 16 77 5 0 14295
+buf | 2 7 32 13
+stat | 1 95 16
+pkt 5 1 | 17 82 5 0 15195
+buf | 2 7 32 8
+stat | 1 95 16
+pkt 5 1 | 18 87 5 0 16095
+buf | 2 7 32 3
+stat | 1 95 16
+pkt 5 1 | 19 92 3 0 10089
+buf | 2 7 32 0
+stat | 1 95 16
 pkt 5 1 | -
-buf | 2 7 37 0
-stat | 1 95 19
+buf | 2 7 32 0
+stat | 1 95 16
 pkt 5 1 | -
-buf | 2 7 37 0
-stat | 1 95 19
+buf | 2 7 32 0
+stat | 1 95 16
 pkt 5 1 | -
-buf | 2 7 37 0
-stat | 1 95 19
+buf | 2 7 32 0
+stat | 1 95 16
 pkt 5 1 | -
-buf | 2 7 37 0
-stat | 1 95 19
+buf | 2 7 32 0
+stat | 1 95 16
 pkt 5 1 | -
-buf | 2 7 37 0
-stat | 1 95 19
+buf | 2 7 32 0
+stat | 1 95 16
 pkt 5 1 | -
-buf | 2 7 37 0
-stat | 1 95 19
+buf | 2 7 32 0
+stat | 1 95 16
 pkt 5 1 | -
-buf | 2 7 37 0
-stat | 1 95 19
+buf | 2 7 32 0
+stat | 1 95 16
 pkt 5 1 | -
-buf | 2 7 37 0
-stat | 1 95 19
+buf | 2 7 32 0
+stat | 1 95 16
 pkt 5 1 | -
-buf | 2 7 37 0
-stat | 1 95 19
+buf | 2 7 32 0
+stat | 1 95 16
 pkt 5 1 | -
-buf | 2 7 37 0
-stat | 1 95 19
+buf | 2 7 32 0
+stat | 1 95 16
 pkt 5 1 | -
-buf | 2 7 37 0
-stat | 1 95 19
+buf | 2 7 32 0
+stat | 1 95 16
 pkt 5 1 | -
-buf | 2 7 37 0
-stat | 1 95 19
+buf | 2 7 32 0
+stat | 1 95 16
 pkt 5 1 | -
-buf | 2 7 37 0
-stat | 1 95 19
+buf | 2 7 32 0
+stat | 1 95 16
 pkt 5 1 | -
-buf | 2 7 37 0
-stat | 1 95 19
+buf | 2 7 32 0
+stat | 1 95 16
 pkt 5 1 | -
-buf | 2 7 37 0
-stat | 1 95 19
-pkt 5 1 | -
-buf | 2 7 37 0
-stat | 1 95 19
+buf | 2 7 32 0
+stat | 1 95 16
 add 4 | -
 buf | 0 7 83 4
-stat | 1 99 19
-pkt 5 1 | 19 95 4 0 13956
+stat | 1 99 16
+pkt 5 1 | 20 95 4 0 13956
 buf | 0 7 83 0
-stat | 1 99 19
+stat | 1 99 16
 add 4 | -
 buf | 0 7 87 4
-stat | 1 103 19
-pkt 5 1 | 20 99 4 0 14532
+stat | 1 103 16
+pkt 5 1 | 21 99 4 0 14532
 buf | 0 7 87 0
-stat | 1 103 19
+stat | 1 103 16
 add 4 | -
 buf | 0 7 91 4
-stat | 1 107 19
-pkt 5 1 | 21 103 4 0 15108
+stat | 1 107 16
+pkt 5 1 | 22 103 4 0 15108
 buf | 0 7 91 0
-stat | 1 107 19
+stat | 1 107 16
 add 4 | -
 buf | 0 7 95 4
-stat | 1 111 19
-pkt 5 1 | 22 107 4 0 15684
+stat | 1 111 16
+pkt 5 1 | 23 107 4 0 15684
 buf | 0 7 95 0
-stat | 1 111 19
+stat | 1 111 16
 add 4 | -
 buf | 0 7 99 4
-stat | 1 115 19
-pkt 5 1 | 23 111 4 0 16260
+stat | 1 115 16
+pkt 5 1 | 24 111 4 0 16260
 buf | 0 7 99 0
-stat | 1 115 19
+stat | 1 115 16
 resume 105 | 1
 buf | 0 7 99 10
-stat | 1 115 19
-pkt 5 1 | 24 105 5 0 19335
+stat | 1 115 16
+pkt 5 1 | 25 105 5 0 19335
 buf | 0 7 99 5
-stat | 1 115 19
-pkt 5 1 | 25 110 5 0 20235
+stat | 1 115 16
+pkt 5 1 | 26 110 5 0 20235
 buf | 0 7 99 0
-stat | 1 115 19
+stat | 1 115 16
 pkt 5 1 | -
 buf | 0 7 99 0
-stat | 1 115 19
+stat | 1 115 16
 pkt 5 1 | -
 buf | 0 7 99 0
-stat | 1 115 19
+stat | 1 115 16
 skip 3 | -
 buf | 0 7 99 0
-stat | 1 118 22
+stat | 1 118 19
 add 4 | -
 buf | 0 7 103 4
-stat | 1 122 22
-pkt 5 1 | 26 118 4 1 17268
+stat | 1 122 19
+pkt 5 1 | 27 118 4 1 17268
 buf | 0 7 103 0
-stat | 1 122 22
+stat | 1 122 19
 pkt 5 1 | -
 buf | 0 7 103 0
-stat | 1 122 22
+stat | 1 122 19
 resume 100000 | 1
 buf | 0 7 103 0
-stat | 1 122 22
+stat | 1 122 19
 add 1 | -
 buf | 0 7 104 1
-stat | 1 123 22
-pkt 5 1 | 27 122 1 0 4407
+stat | 1 123 19
+pkt 5 1 | 28 122 1 0 4407
 buf | 0 7 104 0
-stat | 1 123 22
+stat | 1 123 19
 stop | -
 buf | 0 7 123 0
-stat | 0 123 22
+stat | 0 123 19
 add 3 | -
 buf | 0 7 123 0
-stat | 0 123 22
+stat | 0 123 19
 resume 0 | 0
 buf | 0 7 123 0
-stat | 0 123 22
+stat | 0 123 19
 start 9 | -
 buf | 0 9 0 0
 stat | 1 0 0
@@ -306,10 +306,10 @@ resume 49 | 1
 lost | -
 pkt 1 1 | -
 add 12 | -
-buf | 3 908 12 24
+buf | 3 908 16 24
 stat | 1 73 0
 add 2 | -
-buf | 3 908 12 26
+buf | 3 908 16 26
 add 11 | -
 lost | -
 service | 1
@@ -318,7 +318,7 @@ add 4 | -
 add 2 | -
 service | 1
 skip 1 | -
-buf | 3 908 36 44
+buf | 3 908 32 44
 stat | 1 94 1
 add 3 | -
 add 11 | -
@@ -326,14 +326,14 @@ resume 79 | 1
 add 9 | -
 pkt 1 0 | 1 79 1 1 2859
 skip 1 | -
-pkt 5 0 | 2 80 4 1 11796
+pkt 5 0 | 2 80 5 1 14835
 service | 1
 add 2 | -
-pkt 5 1 | 3 84 5 0 15555
-buf | 2 908 68 29
+pkt 5 1 | 3 85 3 0 9333
+buf | 2 908 64 30
 stat | 1 120 2
-buf | 2 908 68 29
-pkt 2 0 | 4 89 2 0 6474
+buf | 2 908 64 30
+pkt 2 0 | 4 88 2 0 6402
 lost | -
 pkt 4 0 | -
 add 10 | -
@@ -342,7 +342,7 @@ add 4 | -
 service | 1
 lost | -
 service | 0
-buf | 3 908 84 43
+buf | 3 908 80 44
 stat | 1 136 2
 pkt 2 0 | -
 pkt 4 1 | -
@@ -355,7 +355,7 @@ add 8 | -
 resume 137 | 1
 resume 143 | 1
 buf | 2 908 102 19
-stat | 1 166 16
+stat | 1 166 17
 pkt 2 0 | 5 143 2 1 10362
 add 10 | -
 lost | -
@@ -367,7 +367,7 @@ pkt 5 0 | -
 add 9 | -
 pkt 4 1 | -
 buf | 3 908 142 49
-stat | 1 198 16
+stat | 1 198 17
 resume 188 | 1
 pkt 3 1 | 6 188 3 0 20457
 resume 201 | 1
@@ -378,32 +378,32 @@ pkt 3 0 | -
 buf | 0 908 184 2
 buf | 0 908 184 2
 add 11 | -
-buf | 0 908 195 13
-stat | 1 211 16
+buf | 2 908 192 13
+stat | 1 211 17
 pkt 5 0 | 7 198 5 0 36075
 add 8 | -
 add 3 | -
-pkt 4 1 | 8 203 4 0 29508
+pkt 4 1 | 8 203 2 0 14682
 service | 1
 add 7 | -
 resume 204 | 1
 add 5 | -
-pkt 3 0 | 9 204 3 0 22185
+pkt 3 0 | 9 204 1 0 7359
 add 2 | -
-buf | 2 908 203 29
-stat | 1 236 16
+buf | 2 908 197 31
+stat | 1 236 17
 add 4 | -
-pkt 2 0 | 10 207 2 0 14970
+pkt 2 0 | 10 205 2 0 14826
 add 1 | -
 add 7 | -
-peek 2 1 | 11 209 2 0 15114
+peek 2 1 | 11 207 2 0 14970
 add 11 | -
-pkt 4 0 | 11 209 2 0 15114
-pkt 3 1 | 12 211 3 0 22941
-peek 1 0 | 13 214 1 0 7719
+pkt 4 0 | 11 207 4 0 30084
+pkt 3 1 | 12 211 2 0 15258
+peek 1 0 | 13 213 1 0 7683
 add 8 | -
-buf | 2 908 211 53
-stat | 1 267 16
+buf | 2 908 205 54
+stat | 1 267 17
 resume 235 | 1
 add 2 | -
 peek 2 1 | 13 235 2 0 16986
@@ -414,8 +414,8 @@ add 6 | -
 add 10 | -
 add 6 | -
 pkt 4 1 | -
-buf | 3 908 243 57
-stat | 1 300 24
+buf | 3 908 237 63
+stat | 1 300 19
 pkt 1 1 | -
 pkt 2 0 | -
 pkt 1 0 | -
@@ -426,10 +426,10 @@ resume 310 | 1
 pkt 2 0 | 13 310 2 1 22386
 pkt 2 1 | 14 312 2 0 22530
 pkt 1 1 | -
-buf | 2 908 251 0
-stat | 1 314 32
+buf | 2 908 253 0
+stat | 1 314 35
 service | 1
-buf | 2 908 251 0
+buf | 2 908 253 0
 service | 0
 pkt 4 1 | -
 pkt 3 0 | -
@@ -438,33 +438,33 @@ skip 2 | -
 add 5 | -
 add 2 | -
 pkt 1 1 | 15 314 1 1 11319
-buf | 2 908 314 18
-stat | 1 335 34
+buf | 2 908 308 18
+stat | 1 335 37
 add 10 | -
-pkt 4 1 | 16 315 4 0 45636
-pkt 5 0 | 17 319 3 0 34605
-pkt 3 0 | 18 322 3 0 34929
-pkt 2 1 | 19 325 1 0 11715
+pkt 4 1 | 16 315 1 0 11355
+pkt 5 0 | 17 316 5 0 57315
+pkt 3 0 | 18 321 3 0 34821
+pkt 2 1 | 19 324 2 0 23394
 pkt 2 1 | 20 328 2 0 23682
 resume 312 | 1
 resume 318 | 1
 pkt 4 1 | 21 318 4 0 46068
 pkt 2 1 | 22 322 2 0 23250
-buf | 2 908 314 19
-stat | 1 345 34
+buf | 2 908 308 19
+stat | 1 345 37
 service | 1
 add 1 | -
-buf | 2 908 314 20
+buf | 2 908 308 20
 add 7 | -
 resume 322 | 1
 pkt 1 1 | 23 322 1 0 11607
 add 4 | -
 add 1 | -
 add 11 | -
-pkt 4 0 | 24 323 3 0 35037
-buf | 2 908 314 41
-stat | 1 369 34
-pkt 1 0 | 25 328 1 0 11823
+pkt 4 0 | 24 323 1 0 11643
+buf | 2 908 316 43
+stat | 1 369 37
+pkt 1 0 | 25 324 1 0 11679
 add 10 | -
 add 2 | -
 add 7 | -
@@ -472,10 +472,10 @@ service | 1
 resume 350 | 1
 resume 355 | 1
 add 9 | -
-pkt 5 1 | 26 355 5 0 64335
+pkt 5 1 | 26 355 5 1 64335
 add 11 | -
 buf | 2 908 352 48
-stat | 1 408 34
+stat | 1 408 38
 pkt 3 1 | 27 360 3 0 39033
 pkt 2 1 | 28 363 2 0 26202
 pkt 1 0 | 29 365 1 0 13155
@@ -487,7 +487,7 @@ lost | -
 pkt 4 1 | -
 pkt 1 1 | -
 buf | 3 908 368 57
-stat | 1 425 36
+stat | 1 425 40
 pkt 2 0 | -
 pkt 4 0 | -
 peek 3 0 | -
@@ -499,7 +499,7 @@ pkt 3 0 | -
 add 8 | -
 pkt 4 0 | -
 buf | 3 908 384 56
-stat | 1 440 52
+stat | 1 440 56
 add 12 | -
 pkt 3 0 | -
 add 2 | -
@@ -511,7 +511,7 @@ add 12 | -
 peek 3 0 | -
 pkt 3 0 | -
 buf | 0 908 454 0
-stat | 0 454 60
+stat | 0 454 64
 add 12 | -
 add 10 | -
 pkt 4 0 | -
@@ -523,7 +523,7 @@ pkt 5 0 | -
 lost | -
 pkt 3 0 | -
 buf | 0 908 454 0
-stat | 0 454 60
+stat | 0 454 64
 pkt 2 1 | -
 skip 4 | -
 pkt 1 0 | -
@@ -535,7 +535,7 @@ pkt 5 1 | -
 skip 3 | -
 pkt 1 1 | -
 buf | 0 908 454 0
-stat | 0 454 60
+stat | 0 454 64
 lost | -
 add 12 | -
 add 3 | -
@@ -547,7 +547,7 @@ add 2 | -
 pkt 2 0 | -
 add 10 | -
 buf | 0 908 454 0
-stat | 0 454 60
+stat | 0 454 64
 pkt 1 0 | -
 add 12 | -
 lost | -
@@ -559,7 +559,7 @@ add 3 | -
 add 7 | -
 pkt 4 0 | -
 buf | 0 908 454 0
-stat | 0 454 60
+stat | 0 454 64
 pkt 4 0 | -
 add 9 | -
 service | 0
@@ -571,7 +571,7 @@ pkt 1 0 | -
 peek 1 0 | -
 buf | 0 908 454 0
 buf | 0 908 454 0
-stat | 0 454 60
+stat | 0 454 64
 stop | -
 stop | -
 add 6 | -
@@ -583,7 +583,7 @@ add 8 | -
 pkt 2 0 | -
 add 1 | -
 buf | 0 908 454 0
-stat | 0 454 60
+stat | 0 454 64
 skip 1 | -
 pkt 5 0 | -
 lost | -
@@ -595,7 +595,7 @@ stop | -
 pkt 4 1 | -
 pkt 3 1 | -
 buf | 0 908 454 0
-stat | 0 454 60
+stat | 0 454 64
 add 12 | -
 skip 3 | -
 add 3 | -
@@ -607,7 +607,7 @@ pkt 5 0 | -
 resume 453 | 0
 add 8 | -
 buf | 0 908 454 0
-stat | 0 454 60
+stat | 0 454 64
 pkt 3 0 | -
 resume 453 | 0
 add 1 | -
@@ -619,7 +619,7 @@ pkt 1 1 | -
 pkt 2 1 | -
 add 3 | -
 buf | 0 908 454 0
-stat | 0 454 60
+stat | 0 454 64
 buf | 0 908 454 0
 pkt 5 0 | -
 pkt 5 1 | -
@@ -631,7 +631,7 @@ add 4 | -
 lost | -
 service | 0
 buf | 0 908 454 0
-stat | 0 454 60
+stat | 0 454 64
 pkt 5 1 | -
 add 5 | -
 lost | -
@@ -643,7 +643,7 @@ add 8 | -
 peek 2 1 | -
 pkt 3 1 | -
 buf | 0 908 454 0
-stat | 0 454 60
+stat | 0 454 64
 add 1 | -
 add 2 | -
 lost | -
@@ -655,7 +655,7 @@ lost | -
 add 5 | -
 add 7 | -
 buf | 0 908 454 0
-stat | 0 454 60
+stat | 0 454 64
 pkt 4 1 | -
 add 3 | -
 pkt 3 1 | -
@@ -667,7 +667,7 @@ service | 0
 lost | -
 pkt 3 1 | -
 buf | 0 908 454 0
-stat | 0 454 60
+stat | 0 454 64
 add 1 | -
 add 8 | -
 add 4 | -
@@ -679,7 +679,7 @@ lost | -
 add 4 | -
 resume 441 | 0
 buf | 0 908 454 0
-stat | 0 454 60
+stat | 0 454 64
 add 11 | -
 pkt 3 1 | -
 pkt 5 0 | -
@@ -807,14 +807,14 @@ add 2 | -
 add 2 | -
 add 6 | -
 service | 1
-pkt 5 0 | 6 77 5 0 14295
+pkt 5 0 | 6 77 2 0 5610
 skip 2 | -
-peek 2 1 | 7 82 2 1 5970
-buf | 2 464 77 30
+peek 2 1 | 7 79 2 1 5754
+buf | 2 464 71 33
 stat | 1 116 18
-pkt 2 0 | 7 82 2 1 5970
-pkt 3 0 | 8 84 1 0 3039
-buf | 2 464 77 27
+pkt 2 0 | 7 79 2 1 5754
+pkt 3 0 | 8 81 3 0 8901
+buf | 2 464 71 28
 skip 2 | -
 add 9 | -
 resume 100 | 1
@@ -822,7 +822,7 @@ pkt 2 1 | 9 100 2 1 7266
 add 5 | -
 service | 1
 add 8 | -
-buf | 2 464 77 34
+buf | 2 464 79 34
 stat | 1 140 20
 pkt 4 0 | 10 102 1 0 3687
 skip 2 | -
@@ -918,7 +918,7 @@ add 5 | -
 peek 3 0 | -
 resume 71 | 1
 add 9 | -
-buf | 0 315 63 11
+buf | 2 315 62 11
 stat | 1 82 16
 stop | -
 lost | -

@@ -263,6 +263,54 @@ void test_core_buffer_fields() {
   TEST_ASSERT_EQUAL_UINT32(core.sample_index(), f.oldest_index);
 }
 
+// Packets the box counted as sent just before a drop never arrived ("in the air"):
+// the phone has 0..7, the box sent up to 15. After a drop of `drop` samples the phone
+// asks from 8 and must get every sample from there, none missing, none counted lost.
+static void in_the_air_then_drop(size_t drop) {
+  using S = SampleStore<16, 4, 8, 4>;
+  FakeFlash<8, 4> fake;
+  S st(&fake, 8);
+  BoxCore<S> core(st);
+  uint8_t out[kImuHeader + kMaxSamples * kSampleBytes];
+  core.start(7);
+  for (int k = 0; k < 4; ++k) {
+    for (int i = 0; i < 4; ++i) {
+      Sample s = make_sample(core.sample_index());
+      core.add(&s, 1);
+    }
+    TEST_ASSERT_EQUAL_UINT32(kImuHeader + 4 * kSampleBytes, core.next_packet(out, 4, true));
+    core.packet_sent();
+  }
+  core.link_lost();
+  for (size_t i = 0; i < drop; ++i) {
+    Sample s = make_sample(core.sample_index());
+    core.add(&s, 1);
+    if (i % 3 == 0) core.service();
+  }
+  TEST_ASSERT_TRUE(core.resume(8));
+  uint32_t next = 8;
+  for (;;) {
+    size_t len = core.next_packet(out, 4, true);
+    if (len == 0) break;
+    Packet p = decode(out);
+    TEST_ASSERT_EQUAL_UINT32(next, p.first);
+    TEST_ASSERT_EQUAL_UINT8(0, p.flags);
+    check_samples(out, p.first, p.n);
+    core.packet_sent();
+    next = p.first + p.n;
+  }
+  TEST_ASSERT_EQUAL_UINT32(16 + drop, next);
+  TEST_ASSERT_EQUAL_UINT32(0, core.dropped());
+}
+
+void test_core_packets_in_the_air_survive_a_drop() {
+  in_the_air_then_drop(4);   // everything still in the ring
+  in_the_air_then_drop(9);   // the first sent sample has to leave the ring
+  in_the_air_then_drop(17);  // just over a ring of new samples
+  in_the_air_then_drop(28);
+  in_the_air_then_drop(36);  // the flash ring nearly full
+}
+
 // The committed trace is a raw string starting with a newline after R"TRACE(.
 static const char kCommittedTrace[] =
 #include "box_trace.inc"
@@ -303,6 +351,7 @@ int main(int, char**) {
   RUN_TEST(test_core_store_loss_counts);
   RUN_TEST(test_core_restart_run);
   RUN_TEST(test_core_buffer_fields);
+  RUN_TEST(test_core_packets_in_the_air_survive_a_drop);
   RUN_TEST(test_trace_matches_committed_file);
   return UNITY_END();
 }

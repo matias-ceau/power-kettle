@@ -20,7 +20,9 @@ struct FlashDev {
 // sent. N RAM samples, K index runs in RAM, S flash sectors, C samples per sector.
 //
 // The cursor is a sample index: a sample is "sent" when its index is below it.
-// Sent samples stay held (as history) until the room is needed for new ones.
+// Sent samples stay held as history. With a flash device a sent sample is given up
+// only while the ring holds `history` newer sent ones (or when the flash ring is
+// full or fails); with none, as soon as the room is needed for new samples.
 template <size_t N, size_t K, size_t S, size_t C>
 class SampleStore {
   static_assert(C <= 0xFFFF, "a directory entry counts samples in 16 bits");
@@ -189,11 +191,13 @@ class SampleStore {
   }
 
   // Removes the ring's oldest sample `e` and decides where it goes:
-  // - flash log empty: discarded if sent (the ring is the history), else staged;
-  // - flash log active: if `e` is sent and the ring still holds `history` sent
-  //   samples without it, the whole flash log is forgotten and `e` discarded;
-  //   otherwise `e` is staged.
-  // With no flash device an unsent `e` is counted lost.
+  // - `e` is sent and the ring still holds `history` sent samples without it: `e` is
+  //   discarded, and with it the whole flash log if it is active (it only holds
+  //   older samples, all sent);
+  // - otherwise `e` is staged for flash. That covers every unsent sample, and also a
+  //   sent one the ring cannot spare: while the cursor stands still (a drop) the
+  //   newest sent samples may never have arrived, so they are kept like unsent ones.
+  // With no flash device `e` is simply dropped, and counted lost if unsent.
   void evict_oldest() {
     uint32_t e = runs_.front_first();
     Sample s;
@@ -205,12 +209,8 @@ class SampleStore {
       if (!sent) ++lost_;
       return;
     }
-    if (!flash_active()) {
-      if (!sent) stage(e, s);
-      return;
-    }
     if (sent && sent_in_ring() >= history_) {
-      forget_flash_log();
+      if (flash_active()) forget_flash_log();
       return;
     }
     stage(e, s);

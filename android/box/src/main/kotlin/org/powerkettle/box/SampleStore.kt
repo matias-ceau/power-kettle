@@ -263,7 +263,14 @@ class SampleStore(
         return total
     }
 
-    /** Removes the ring's oldest sample and decides where it goes (see the store rules). */
+    /**
+     * Removes the ring's oldest sample `e` and decides where it goes:
+     * - `e` is sent and the ring still holds [history] sent samples without it: `e` is discarded,
+     *   and with it the whole flash log if it is active (it only holds older samples, all sent);
+     * - otherwise `e` is staged for flash. That covers every unsent sample, and also a sent one
+     *   the ring cannot spare: while the cursor stands still (a drop) the newest sent samples
+     *   may never have arrived, so they are kept like unsent ones.
+     */
     private fun evictOldest() {
         val e = if (runN > 0) runFirst[runHead] else 0L
         val pos = ringHead * 6
@@ -274,12 +281,8 @@ class SampleStore(
         }
         consumeRun()
         val sent = e < cursor
-        if (!flashActive()) {
-            if (!sent) stage(e, s)
-            return
-        }
         if (sent && sentInRing() >= history) {
-            forgetFlashLog()
+            if (flashActive()) forgetFlashLog()
             return
         }
         stage(e, s)
