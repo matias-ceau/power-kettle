@@ -1,12 +1,16 @@
 #include <unity.h>
 
 #include <cstdint>
+#include <cstdlib>
+#include <cstdio>
 #include <cstring>
+#include <string>
 
 #include "box_core.h"
 #include "fake_flash.h"
 #include "proto.h"
 #include "sample_store.h"
+#include "trace.h"
 
 using namespace pk;
 
@@ -259,7 +263,36 @@ void test_core_buffer_fields() {
   TEST_ASSERT_EQUAL_UINT32(core.sample_index(), f.oldest_index);
 }
 
+// The committed trace is a raw string starting with a newline after R"TRACE(.
+static const char kCommittedTrace[] =
+#include "box_trace.inc"
+    ;
+
+void test_trace_matches_committed_file() {
+  std::string expect(kCommittedTrace);
+  std::string got = "\n" + trace::run_trace();
+  if (expect == got) return;
+  size_t a = 0, b = 0;
+  for (int line = 1;; ++line) {
+    size_t ea = expect.find('\n', a), eb = got.find('\n', b);
+    std::string la = expect.substr(a, ea == std::string::npos ? std::string::npos : ea - a);
+    std::string lb = got.substr(b, eb == std::string::npos ? std::string::npos : eb - b);
+    if (la != lb || ea == std::string::npos || eb == std::string::npos) {
+      char msg[512];
+      snprintf(msg, sizeof msg, "trace differs at line %d: committed \"%s\", got \"%s\"", line,
+               la.c_str(), lb.c_str());
+      TEST_FAIL_MESSAGE(msg);
+    }
+    a = ea + 1;
+    b = eb + 1;
+  }
+}
+
 int main(int, char**) {
+  if (getenv("PK_TRACE_FILL") != nullptr) {
+    printf("R\"TRACE(\n%s)TRACE\"\n", trace::run_trace().c_str());
+    return 0;
+  }
   UNITY_BEGIN();
   RUN_TEST(test_core_start_and_packets);
   RUN_TEST(test_core_link_lost_then_resume);
@@ -270,5 +303,6 @@ int main(int, char**) {
   RUN_TEST(test_core_store_loss_counts);
   RUN_TEST(test_core_restart_run);
   RUN_TEST(test_core_buffer_fields);
+  RUN_TEST(test_trace_matches_committed_file);
   return UNITY_END();
 }
