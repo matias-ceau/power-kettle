@@ -14,7 +14,7 @@ import kotlinx.serialization.json.JsonObject
  * certain; [LiveAnalyser.finish] returns the batch result ([analyseRun] on everything fed), which
  * is authoritative (live events are a preview of it).
  *
- * In short: all samples are kept, scaled as they arrive. Until the first still window is found
+ * In short: the samples are scaled as they arrive. Until the first still window is found
  * (searched incrementally) nothing else happens; from then on the accelerometer is also corrected
  * by g / |g measured|. Whenever PROCESS_EVERY_S of new data has arrived, [motionStages] is re-run
  * on a window from a checkpoint to the newest sample. The window's orientation starts from the
@@ -26,6 +26,13 @@ import kotlinx.serialization.json.JsonObject
  * has left; with no rep pending, MAX_WINDOW_S before the newest sample inside a hand-held static
  * window. Every checkpoint is a valid sample with no invalid sample within GAP_INTERP_MAX_S plus
  * the gap guards (+2) on either side.
+ *
+ * Memory: the raw rows received are all kept (12 bytes each: [finish]'s input), the scaled rows
+ * only from the current window start on (less the margin [clean] reads before it), or all of them
+ * until the run is calibrated; rows before a checkpoint are never processed again. Buffers grow
+ * by at most GROWTH_STEP rows at a time and never shrink: after a long window (a long floor rest)
+ * or a late or failed calibration (every row is kept until then) the scaled buffers keep the size
+ * they reached, bounded by that window or by the rows before the calibration.
  *
  * Events, in this order: [CalibrationEvent] once; per set [SetStart] (just before its first rep),
  * a [RepEvent] per rep as soon as its top is confirmed (lockout: a hand-held static window at
@@ -50,7 +57,8 @@ const val CONTEXT_S = 2.0 // the window starts this long before the pending low 
 const val MAX_WINDOW_S = 6.0 // a window inside a long hand-held hold is cut to this length
 const val DESCENT_MIN_MS = 0.5 // m/s: falling speed that confirms a swing top
 const val LOCKOUT_CONFIRM_S = 0.15 // a lockout still going on confirms a top once it lasts this long
-private const val INITIAL_CAPACITY = 4096
+private const val INITIAL_CAPACITY = 4096 // rows of a buffer's first allocation
+private const val GROWTH_STEP = 1 shl 16 // rows a buffer grows by at most (doubling below that)
 private const val MAX_ROWS = Int.MAX_VALUE / 6 // rows the buffers can hold (6 int16 per row)
 
 /**
@@ -203,13 +211,16 @@ class LiveAnalyser(
     private var first: Long? = null // sensor sample index of row 0
     private var lastFirst = 0L // highest first index fed
     private var n = 0 // rows received (gaps included)
+    private var raw = ShortArray(0) // the rows received, packed (no rows for gaps)
+    private var rawRows = 0
+    // scaled rows [base, n) at buffer row (row - base); rows past n: NaN / false
+    private var base = 0
     private var cap = 0
-    private var raw = ShortArray(0)
-    private var present = BooleanArray(0)
     private var acc = DoubleArray(0)
     private var gyro = DoubleArray(0)
     private var valid = BooleanArray(0)
     private var sat = BooleanArray(0)
+    private var finished = false
     private val gaps = ArrayList<Pair<Long, Long>>()
     private val tickEvery = max(1, ceil(PROCESS_EVERY_S * rateHz).toInt())
     private var lastTick = 0 // rows at the last tick
@@ -231,6 +242,14 @@ class LiveAnalyser(
     private var inSet = false
     private var nSets = 0
     private var setReps = ArrayList<Rep>()
+    private val quietRuns = HashMap<Long, Boolean>() // (first row shl 32 or end row) of an ended static run -> tremorQuiet
+    private val twiddles = FftTwiddles() // the tremor FFT's tables, kept while the length does not change
+
+    /**
+     * Tests: called with (the lockout height on its own segment, the height from the whole
+     * window's integration) whenever the window computes the first ([Window.heightOf]).
+     */
+    internal var heightCheck: ((Double, Double) -> Unit)? = null
 
     /** Tilt corrections after a gap per window (the tests force 0, as Python's monkeypatch). */
     internal var gapTiltMaxIter = GAP_TILT_MAX_ITER
@@ -239,12 +258,21 @@ class LiveAnalyser(
     internal val windowStart: Int get() = w0
     internal val windowRows: Int get() = n - w0
 
+    /** Rows a buffer's first allocation holds (tests force small buffers). */
+    internal var initialRows = INITIAL_CAPACITY
+
+    /** First scaled row kept, rows the scaled buffers hold and raw rows held (tests). */
+    internal val scaledFrom: Int get() = base
+    internal val scaledCapacity: Int get() = cap
+    internal val rawCapacity: Int get() = raw.size / 6
+
     // -------------------------------------------------------------------------------- input
     /**
      * Adds consecutive samples ([raw]: int16 n x 6, row-major: acc xyz, gyro xyz counts) starting
      * at sensor sample index [firstIndex]; returns the new events.
      */
     fun feed(firstIndex: Long, raw: ShortArray): List<LiveEvent> {
+        check(!finished) { "finish() was called: start a new LiveAnalyser" }
         require(raw.size % 6 == 0) { "raw must have shape (n, 6), got ${raw.size} values" }
         if (raw.isEmpty()) return emptyList()
         val events = ArrayList<LiveEvent>()
@@ -273,12 +301,13 @@ class LiveAnalyser(
         }
         val r0 = row0.toInt()
         val rows = r0 + len
+        growRaw(rawRows + len)
         grow(rows)
         val imu = scaleRun(Run(LongArray(len) { index + it }, data, emptyList(), emptyList(), rateHz, accRangeG, gyroRangeDps))
-        System.arraycopy(data, 0, this.raw, 6 * r0, 6 * len)
+        System.arraycopy(data, 0, this.raw, 6 * rawRows, 6 * len)
+        rawRows += len
         for (k in 0 until len) {
-            val i = r0 + k
-            present[i] = true
+            val i = r0 + k - base
             valid[i] = true
             sat[i] = imu.saturated[k]
             for (j in 0 until 3) {
@@ -305,7 +334,9 @@ class LiveAnalyser(
     /**
      * [analyseRun] on every sample fed (throws like it): the end-of-session preview, analysed with
      * the rate given to the constructor (nominal or the app's estimate: the analyser sees no
-     * statuses) and with the live buffers still alive.
+     * statuses). It ends the feeding ([feed] then throws IllegalStateException; finish() may be
+     * called again): the scaled buffers are released first, and the raw rows are handed to the
+     * analysis as they are (one copy only if their buffer is larger than the rows held).
      *
      * Not the stored session result: that is
      * `analyseSession(toRecording(readRawLog(file, allowTruncatedTail = true)))` on the saved
@@ -314,32 +345,82 @@ class LiveAnalyser(
      */
     fun finish(): SessionResult {
         val f0 = first ?: throw IllegalArgumentException("no samples fed")
-        var count = 0 // two passes over primitive arrays: no per-sample object
-        for (i in 0 until n) if (present[i]) count++
-        val index = LongArray(count)
-        val out = ShortArray(6 * count)
-        var k = 0
-        for (i in 0 until n) {
-            if (!present[i]) continue
-            index[k] = f0 + i
-            System.arraycopy(raw, 6 * i, out, 6 * k, 6)
-            k++
-        }
-        val run = Run(index, out, gaps.toList(), emptyList(), rateHz, accRangeG, gyroRangeDps, rateEstimated = rateEstimated)
-        return analyseRun(run, bell, cfg, priorCalib = priorCalib)
+        finished = true
+        base = n
+        cap = 0
+        acc = DoubleArray(0)
+        gyro = DoubleArray(0)
+        valid = BooleanArray(0)
+        sat = BooleanArray(0)
+        if (raw.size != 6 * rawRows) raw = raw.copyOf(6 * rawRows)
+        return analyseRun(finishedRun(f0), bell, cfg, priorCalib = priorCalib)
     }
 
-    private fun grow(rows: Int) {
+    /** The [Run] of the rows received (sample indices from the gaps: every row of [0, n) outside them). */
+    private fun finishedRun(f0: Long): Run {
+        val index = LongArray(rawRows)
+        var k = 0
+        var next = f0 // the next sample index received
+        for ((lastBefore, firstAfter) in gaps) {
+            while (next <= lastBefore) index[k++] = next++
+            next = firstAfter
+        }
+        while (k < rawRows) index[k++] = next++
+        return Run(index, raw, gaps.toList(), emptyList(), rateHz, accRangeG, gyroRangeDps, rateEstimated = rateEstimated)
+    }
+
+    /** Room in the raw buffer for [rows] rows: it doubles, by GROWTH_STEP rows at most. */
+    private fun growRaw(rows: Int) {
+        val cap = raw.size / 6
         if (rows <= cap) return
-        val c = min(MAX_ROWS, max(rows, max(2 * cap, INITIAL_CAPACITY)))
-        raw = raw.copyOf(6 * c)
-        present = present.copyOf(c)
-        acc = acc.copyOf(3 * c).also { java.util.Arrays.fill(it, 3 * n, 3 * c, Double.NaN) }
-        gyro = gyro.copyOf(3 * c).also { java.util.Arrays.fill(it, 3 * n, 3 * c, Double.NaN) }
+        raw = raw.copyOf(6 * min(MAX_ROWS, max(rows, cap + min(max(cap, initialRows), GROWTH_STEP))))
+    }
+
+    /**
+     * Room in the scaled buffers for rows up to [rows]: drops the rows before [keepFrom] first
+     * (moving the rest to the buffers' start), then grows them (by at most GROWTH_STEP rows) to
+     * half as much again as the rows in use, so that the rows kept are moved once per half of
+     * them received at most.
+     */
+    private fun grow(rows: Int) {
+        if (rows - base <= cap) return
+        val keep = keepFrom()
+        if (keep > base) {
+            val m = n - keep // rows kept
+            System.arraycopy(acc, 3 * (keep - base), acc, 0, 3 * m)
+            System.arraycopy(gyro, 3 * (keep - base), gyro, 0, 3 * m)
+            System.arraycopy(valid, keep - base, valid, 0, m)
+            System.arraycopy(sat, keep - base, sat, 0, m)
+            java.util.Arrays.fill(acc, 3 * m, 3 * cap, Double.NaN)
+            java.util.Arrays.fill(gyro, 3 * m, 3 * cap, Double.NaN)
+            java.util.Arrays.fill(valid, m, cap, false)
+            java.util.Arrays.fill(sat, m, cap, false)
+            base = keep
+        }
+        val used = rows - base
+        val want = used + used / 2
+        if (cap >= want) return
+        val c = min(MAX_ROWS, max(used, min(max(want, initialRows), cap + GROWTH_STEP)))
+        acc = acc.copyOf(3 * c).also { java.util.Arrays.fill(it, 3 * cap, 3 * c, Double.NaN) }
+        gyro = gyro.copyOf(3 * c).also { java.util.Arrays.fill(it, 3 * cap, 3 * c, Double.NaN) }
         valid = valid.copyOf(c)
         sat = sat.copyOf(c)
         cap = c
     }
+
+    /**
+     * The first row that can still be read: 0 until calibrated (the still window search and
+     * [calibrate] read from row 0), [n] once calibration failed (nothing is processed), else the
+     * window start less the rows [clean] reads before it.
+     */
+    private fun keepFrom(): Int = when {
+        failed -> n
+        calib == null -> 0
+        else -> max(base, min(n, w0 - cleanMargin))
+    }
+
+    /** Rows [clean] looks at on either side of a row: an orientation gap bridge and its gap guards. */
+    private val cleanMargin = ceil(GAP_INTERP_MAX_S * rateHz).toInt() + GAP_GUARD_SAMPLES + 2
 
     /**
      * Invalidates the samples next to each gap, as [scaleRun] does (also those of a gap whose
@@ -352,16 +433,21 @@ class LiveAnalyser(
             val lo = max(0L, lastBefore - f0 - (GAP_GUARD_SAMPLES - 1)).toInt()
             val hi = min(n.toLong(), firstAfter - f0 + GAP_GUARD_SAMPLES).toInt()
             if (hi <= row0 - GAP_GUARD_SAMPLES) break
-            for (i in lo until hi) valid[i] = false
+            for (i in max(lo, base) until hi) valid[i - base] = false // rows before base are never read
         }
     }
 
     /** Rows [lo, hi) as [ImuData] (copies; t on the session clock, as in [scaleRun]). */
-    private fun imu(lo: Int, hi: Int) = ImuData(
-        DoubleArray(hi - lo) { (lo + it).toDouble() / rateHz }, Mat(hi - lo, 3, acc.copyOfRange(3 * lo, 3 * hi)),
-        Mat(hi - lo, 3, gyro.copyOfRange(3 * lo, 3 * hi)), valid.copyOfRange(lo, hi), sat.copyOfRange(lo, hi),
-        rateHz, first!! + lo,
-    )
+    private fun imu(lo: Int, hi: Int): ImuData {
+        check(lo >= base) { "row $lo was dropped (rows kept from $base)" }
+        val a = lo - base
+        val b = hi - base
+        return ImuData(
+            DoubleArray(hi - lo) { (lo + it).toDouble() / rateHz }, Mat(hi - lo, 3, acc.copyOfRange(3 * a, 3 * b)),
+            Mat(hi - lo, 3, gyro.copyOfRange(3 * a, 3 * b)), valid.copyOfRange(a, b), sat.copyOfRange(a, b),
+            rateHz, first!! + lo,
+        )
+    }
 
     // ------------------------------------------------------------------------- processing
     private fun tick(): List<LiveEvent> {
@@ -397,7 +483,7 @@ class LiveAnalyser(
         if (priorCalib != null) c = withMounting(c, priorCalib)
         calib = c
         accK = G / c.gMeasured // as analyseRun (correctAccScale)
-        for (i in 0 until 3 * n) acc[i] *= accK
+        for (i in 0 until 3 * (n - base)) acc[i] *= accK
         return listOf(CalibrationEvent(true, c.warnings + preCalibrationWarning(c, rateHz)))
     }
 
@@ -406,9 +492,15 @@ class LiveAnalyser(
         val imu = imu(w0, n)
         val c = carry
         val cal = calib!!.let { if (c == null) it else it.copy(q0 = c.q, gyroBias = c.bias, still = 0..0) }
-        val m = motionStagesWith(imu, cal, bell, cfg, c?.forward, c?.motion, c?.suspect ?: false, gapTiltMaxIter)
+        val m = motionStagesWith(
+            imu, cal, bell, cfg, c?.forward, c?.motion, c?.suspect ?: false, gapTiltMaxIter,
+            quiet = { a, b -> quietRun(imu, w0 + a, w0 + b) },
+        )
         // local row -> its stretch piece's forward (in a rest: the stretch after it)
-        val win = Window(w0, imu, cal, m, { i -> (m.stretches.firstOrNull { i < it.s1 } ?: m.stretches.last()).forward }, bell.massKg)
+        val win = Window(
+            w0, imu, cal, m, { i -> (m.stretches.firstOrNull { i < it.s1 } ?: m.stretches.last()).forward }, bell.massKg,
+            heightCheck,
+        )
         val anchors = m.anchors.map { Anchor(it.i0 + w0, it.i1 + w0, it.kind) }
         val events = advance(win, anchors)
 
@@ -416,6 +508,25 @@ class LiveAnalyser(
         resting = low == null && last != null && last.kind == AnchorKind.REST && last.i1 == n - 1
         moveCheckpoint(win)
         return events
+    }
+
+    /**
+     * Whether the static run of rows [a, b) (global; [imu] holds the window's rows from w0 on) is
+     * quiet enough for a rest ([tremorQuiet]): it reads the accelerometer rows alone, which do not
+     * change once received and scaled, so a run that has ended (before the window's last row)
+     * keeps its decision for the later windows that hold it; those of runs starting before the
+     * window start are dropped.
+     */
+    private fun quietRun(imu: ImuData, a: Int, b: Int): Boolean {
+        val key = a.toLong() shl 32 or b.toLong()
+        quietRuns[key]?.let { return it }
+        val acfg = cfg.anchors
+        val quiet = tremorQuiet(imu.acc.slice(a - w0, b - w0), imu.fs, acfg.tremorBand, acfg.tremorRmsMax, twiddles)
+        if (b < n) {
+            quietRuns.keys.removeIf { (it shr 32).toInt() < w0 }
+            quietRuns[key] = quiet
+        }
+        return quiet
     }
 
     /** Walks the anchors past those dealt with, emitting events (see the file comment). */
@@ -501,7 +612,7 @@ class LiveAnalyser(
     private fun moveCheckpoint(win: Window) {
         val w0 = win.w0
         val m = win.m
-        val static = staticMask(win.imu)
+        val static = m.static ?: staticMask(win.imu)
         val clean = clean(w0)
         var target = 0 // local row; 0 keeps the window start
         val ref = (low ?: (n - 1)) - Math.rint(CONTEXT_S * rateHz).toInt() - w0
@@ -542,11 +653,12 @@ class LiveAnalyser(
      * the orientation still across the gap); false where those rows are not all received yet.
      */
     private fun clean(w0: Int): BooleanArray {
-        val r = ceil(GAP_INTERP_MAX_S * rateHz).toInt() + GAP_GUARD_SAMPLES + 2
+        val r = cleanMargin
         val lo = max(0, w0 - r)
+        check(lo >= base) { "row $lo was dropped (rows kept from $base)" }
         val size = n - lo
         val bad = IntArray(size + 1)
-        for (i in 0 until size) bad[i + 1] = bad[i] + if (valid[lo + i]) 0 else 1
+        for (i in 0 until size) bad[i + 1] = bad[i] + if (valid[lo + i - base]) 0 else 1
         return BooleanArray(n - w0) { k ->
             val row = w0 + k
             val a = max(row - r, 0) - lo
@@ -564,6 +676,7 @@ private class Window(
     val m: Motion,
     val forwardAt: (Int) -> DoubleArray, // local row -> its stretch's forward (θ plane)
     val massKg: Double,
+    val heightCheck: ((Double, Double) -> Unit)? = null,
 ) {
     /** [frameRows] on the window's stretches. */
     fun frameRows(from: Int, low: Int, to: Int): IntRange = frameRows(m.stretches, from, low, to)
@@ -591,6 +704,26 @@ private class Window(
     }
 
     /**
+     * The height of [top] over the low at local row [low] (z at the top's middle row less z at the
+     * low) of the position [withTop] integrates. When the low (the window's last anchor) is
+     * followed directly by [top] and no earlier anchor reaches the low, the low is the position's
+     * last restart before the top's middle row and the velocity there is that of the one segment
+     * low -> top: so it is integrated on rows [low, middle] alone, with the same anchors and the
+     * same operations (as `heightOver` in Reps.kt does); otherwise from [withTop].
+     */
+    fun heightOf(low: Int, top: Anchor): Double {
+        val mid = (top.i0 + top.i1) / 2
+        val alone = top.i0 > low && m.anchors.all { it.i1 < low || (it.kind == AnchorKind.LOW && it.i0 == low && it.i1 == low) }
+        if (!alone) return withTop(low, top).let { it.pos[mid, 2] - it.pos[low, 2] }
+        val a = listOf(Anchor(0, 0, AnchorKind.LOW), Anchor(top.i0 - low, top.i1 - low, top.kind))
+        val t = imu.t.copyOfRange(low, mid + 1)
+        val pos = segmentPosition(segmentVelocity(m.kin.aCom.slice(low, mid + 1), t, a), t, a)
+        val h = pos[mid - low, 2] - pos[0, 2]
+        heightCheck?.invoke(h, withTop(low, top).let { it.pos[mid, 2] - it.pos[low, 2] })
+        return h
+    }
+
+    /**
      * (top anchor, (v, pos, P) with it) confirmed after the low at local row [low] (the window's
      * last anchor), or null (rules in the file comment).
      */
@@ -598,8 +731,8 @@ private class Window(
         val acfg = cfg.anchors
         val n = imu.t.size
         val top = confirmTop(
-            low, n, staticWindows(imu, acfg).second, imu.fs, acfg, m.kin.aCom, imu.t,
-            height = { top -> withTop(low, top).let { it.pos[(top.i0 + top.i1) / 2, 2] - it.pos[low, 2] } },
+            low, n, m.heldWins ?: staticWindows(imu, acfg).second, imu.fs, acfg, m.kin.aCom, imu.t,
+            height = { top -> heightOf(low, top) },
             tilt = { stretchTilt(m.q, calib, m.stretches, low, n) },
         ) ?: return null
         return top to withTop(low, top)

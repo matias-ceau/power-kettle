@@ -14,8 +14,8 @@ data class StageTiming(val stage: String, val ms: Double)
 
 /**
  * Wall-clock time of the live analyser, milliseconds: its `feed` calls (percentiles per feed,
- * nearest rank, and their sum), then its `finish()` (the end-of-session batch on everything fed,
- * with the live buffers still alive).
+ * nearest rank, and their sum), then its `finish()` (the end-of-session batch on everything fed;
+ * the analyser releases its scaled buffers first and keeps only the raw rows).
  */
 data class LiveTiming(
     val feeds: Int, val p50Ms: Double, val p99Ms: Double, val maxMs: Double, val totalMs: Double, val finishMs: Double,

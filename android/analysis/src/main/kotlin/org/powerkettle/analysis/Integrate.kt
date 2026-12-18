@@ -62,12 +62,20 @@ private fun edgeSamples(fs: Double) = Math.rint(REST_EDGE_S * fs).toInt()
  * segment (its rest edges included) that holds any NaN acceleration, and before the first / after
  * the last anchor.
  */
-fun segmentVelocity(aCom: Mat, t: DoubleArray, anchors: List<Anchor>): Mat {
+fun segmentVelocity(aCom: Mat, t: DoubleArray, anchors: List<Anchor>): Mat = segmentVelocityFrom(aCom, t, anchors, 0)
+
+/**
+ * Columns [firstCol] to 2 of [segmentVelocity] ((N, 3 - firstCol)): each column is integrated on
+ * its own (a segment is NaN when any of the three columns of [aCom] is not finite there), so
+ * firstCol 2 gives the vertical velocity alone, as the full computation would.
+ */
+internal fun segmentVelocityFrom(aCom: Mat, t: DoubleArray, anchors: List<Anchor>, firstCol: Int): Mat {
     val n = aCom.rows
-    val v = Mat.nan(n, 3)
+    val w = 3 - firstCol
+    val v = Mat.nan(n, w)
     val m = edgeSamples(sampleRate(t))
     val sorted = anchors.sorted()
-    for (a in sorted) java.util.Arrays.fill(v.data, 3 * a.i0, 3 * minOf(a.i1 + 1, n), 0.0)
+    for (a in sorted) java.util.Arrays.fill(v.data, w * a.i0, w * minOf(a.i1 + 1, n), 0.0)
     val acc = DoubleArray(3)
     for (k in 0 until sorted.size - 1) {
         val s = coreEnd(sorted[k], m)
@@ -76,26 +84,24 @@ fun segmentVelocity(aCom: Mat, t: DoubleArray, anchors: List<Anchor>): Mat {
         var finite = true
         for (i in 3 * s until 3 * (e + 1)) if (!aCom.data[i].isFinite()) { finite = false; break }
         if (!finite) {
-            java.util.Arrays.fill(v.data, 3 * (s + 1), 3 * e, Double.NaN) // its rest edges too
+            java.util.Arrays.fill(v.data, w * (s + 1), w * e, Double.NaN) // its rest edges too
             continue
         }
         // raw[-1]: the whole-segment integral, summed in the same order as the cumulative one below
         acc.fill(0.0)
         for (i in s until e) {
             val dt = t[i + 1] - t[i]
-            for (j in 0 until 3) acc[j] += 0.5 * (aCom[i + 1, j] + aCom[i, j]) * dt
+            for (j in firstCol until 3) acc[j] += 0.5 * (aCom[i + 1, j] + aCom[i, j]) * dt
         }
-        val total0 = acc[0]; val total1 = acc[1]; val total2 = acc[2]
+        val total = acc.copyOf()
         val span = t[e] - t[s]
         acc.fill(0.0)
         for (i in s until e) {
             val dt = t[i + 1] - t[i]
-            for (j in 0 until 3) acc[j] += 0.5 * (aCom[i + 1, j] + aCom[i, j]) * dt
+            for (j in firstCol until 3) acc[j] += 0.5 * (aCom[i + 1, j] + aCom[i, j]) * dt
             if (i + 1 < e) {
                 val ramp = (t[i + 1] - t[s]) / span
-                v[i + 1, 0] = acc[0] - ramp * total0
-                v[i + 1, 1] = acc[1] - ramp * total1
-                v[i + 1, 2] = acc[2] - ramp * total2
+                for (j in firstCol until 3) v[i + 1, j - firstCol] = acc[j] - ramp * total[j]
             }
         }
     }
@@ -105,7 +111,8 @@ fun segmentVelocity(aCom: Mat, t: DoubleArray, anchors: List<Anchor>): Mat {
 /**
  * (N, 3) relative COM position, m: trapezoid integral of [v], restarting at 0 at every low anchor
  * and at the end of every rest core. NaN before the first restart and from a NaN velocity to the
- * next restart.
+ * next restart. Each column is integrated on its own: a [v] of fewer columns (one: the vertical
+ * velocity of [segmentVelocityFrom]) gives those columns of the position.
  */
 fun segmentPosition(v: Mat, t: DoubleArray, anchors: List<Anchor>): Mat {
     val n = v.rows
@@ -115,15 +122,16 @@ fun segmentPosition(v: Mat, t: DoubleArray, anchors: List<Anchor>): Mat {
         if (a.kind == AnchorKind.LOW) restarts.add(a.i0)
         else if (a.kind == AnchorKind.REST) restarts.add(coreEnd(a, m))
     }
-    val pos = Mat.nan(n, 3)
+    val w = v.cols
+    val pos = Mat.nan(n, w)
     val list = restarts.toIntArray()
     for (k in list.indices) {
         val s = list[k]
         val e = if (k + 1 < list.size) list[k + 1] else n - 1
-        pos[s, 0] = 0.0; pos[s, 1] = 0.0; pos[s, 2] = 0.0
+        for (j in 0 until w) pos[s, j] = 0.0
         for (i in s until e) {
             val dt = t[i + 1] - t[i]
-            for (j in 0 until 3) pos[i + 1, j] = pos[i, j] + 0.5 * (v[i + 1, j] + v[i, j]) * dt
+            for (j in 0 until w) pos[i + 1, j] = pos[i, j] + 0.5 * (v[i + 1, j] + v[i, j]) * dt
         }
     }
     return pos

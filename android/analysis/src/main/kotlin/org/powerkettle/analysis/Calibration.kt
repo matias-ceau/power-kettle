@@ -89,8 +89,27 @@ private fun finiteRow(m: Mat, i: Int): Boolean = m[i, 0].isFinite() && m[i, 1].i
  * a run too short to hold one).
  */
 fun findStillWindow(imu: ImuData, cfg: CalibrationConfig = CalibrationConfig()): IntRange {
-    val nNeed = ceil(cfg.stillSeconds * imu.fs - 1e-9).toInt()
     val n = imu.t.size
+    // Searched in the first STILL_SEARCH_FIRST_ROWS rows, then (none there) in the whole run: every
+    // window that fits in a prefix gets the same verdict there as in the whole run (the moving
+    // means' cumulative sums and the sliding extrema's blocks of w rows run from row 0, so a
+    // window's values read only rows up to its end), so the first window found in the prefix is
+    // the first of the run. A run without a still window there (a late one, or none: a reconnect
+    // seeded from the previous run's calibration) costs the prefix on top of the whole run.
+    stillWindowIn(imu, cfg, min(n, STILL_SEARCH_FIRST_ROWS))?.let { return it }
+    if (n > STILL_SEARCH_FIRST_ROWS) stillWindowIn(imu, cfg, n)?.let { return it }
+    throw CalibrationError(
+        "no still window of ${pyFixed(cfg.stillSeconds, 1)} s found (|gyro| < ${pyStr(cfg.gyroStillMax)} rad/s, " +
+            "|acc| steady within ${pyFixed(100 * cfg.accStillTol, 0)} %): start the recording with the bell " +
+            "standing still on the floor")
+}
+
+private const val STILL_SEARCH_FIRST_ROWS = 1 shl 14 // rows [findStillWindow] searches first (41 s at 400 Hz)
+
+/** The first still window of [findStillWindow] that lies in rows [0, len) of [imu]; null if none. */
+private fun stillWindowIn(imu: ImuData, cfg: CalibrationConfig, len: Int): IntRange? {
+    val nNeed = ceil(cfg.stillSeconds * imu.fs - 1e-9).toInt()
+    val n = len
     val k = max(1, Math.rint(SMOOTH_SECONDS * imu.fs).toInt())
     if (n >= nNeed && nNeed >= k) {
         val okSample = DoubleArray(n) { if (imu.valid[it] && finiteRow(imu.acc, it) && finiteRow(imu.gyro, it)) 1.0 else 0.0 }
@@ -116,10 +135,7 @@ fun findStillWindow(imu: ImuData, cfg: CalibrationConfig = CalibrationConfig()):
             }
         }
     }
-    throw CalibrationError(
-        "no still window of ${pyFixed(cfg.stillSeconds, 1)} s found (|gyro| < ${pyStr(cfg.gyroStillMax)} rad/s, " +
-            "|acc| steady within ${pyFixed(100 * cfg.accStillTol, 0)} %): start the recording with the bell " +
-            "standing still on the floor")
+    return null
 }
 
 /**

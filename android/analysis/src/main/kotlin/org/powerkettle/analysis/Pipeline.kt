@@ -138,44 +138,66 @@ class Motion(
     val suspect: BooleanArray,
     /** A suspect gap region reaches the last sample (more data may still correct it). */
     val suspectOpen: Boolean = false,
+    /** The [staticMask] of the data (null: not kept). */
+    internal val static: BooleanArray? = null,
+    /** The hand-held windows of [staticWindows] (null: not kept). */
+    internal val heldWins: List<IntRange>? = null,
+)
+
+/**
+ * What the motion stages read of the data alone, not of the orientation, computed once for every
+ * pass of the chain: the [static] mask, the [staticWindows] (rests, hand-held) [wins], the stretch
+ * splits [cuts] ([gapCuts]) and the unbridged gap [regions] ([gapRegions]).
+ */
+private class StaticData(imu: ImuData, calib: Calibration, cfg: AnalysisConfig, quiet: ((Int, Int) -> Boolean)? = null) {
+    val static = staticMask(imu)
+    val wins = staticWindows(imu, cfg.anchors, static, quiet)
+    val regions = gapRegions(imu, min(calib.still.first, imu.t.size - 1), static)
+    // gapCuts reads the regions at s0 = min(max(still.first, 0), n - 1): the same s0 when still.first >= 0
+    val cuts = gapCuts(imu, calib, static, if (calib.still.first >= 0) regions else null)
+}
+
+/** One pass of [motionStagesWith]'s chain, up to the refined anchors (all a tilt iteration reads). */
+private class StagesPass(
+    val q: Mat, val bias: Mat, val kin: Kinematics, val raw: List<Anchor>, val stretches: List<Stretch>, val anchors: List<Anchor>,
 )
 
 private fun stages(
-    imu: ImuData, calib: Calibration, bell: BellProfile, cfg: AnalysisConfig,
-    forward0: DoubleArray?, motion0: StretchMotion?, resets: Map<Int, DoubleArray>?,
-): Motion {
-    val o = estimateOrientation(imu, calib, resets = resets)
-    val kin = comAcceleration(imu, o.q, calib, o.bias)
-    val (raw, stretches) = detectAnchorsAndForwards(imu, o.q, kin, calib, cfg.anchors, forward0, motion0)
-    val anchors = refinedAnchors(kin, imu, raw, cfg.anchors)
-    val v = segmentVelocity(kin.aCom, imu.t, anchors)
-    val pos = segmentPosition(v, imu.t, anchors)
-    return Motion(o.q, o.bias, kin, raw, stretches, anchors, v, pos, power(kin.aCom, v, bell.massKg), BooleanArray(imu.t.size))
+    imu: ImuData, calib: Calibration, cfg: AnalysisConfig, sd: StaticData, forward0: DoubleArray?, motion0: StretchMotion?,
+    o: Pair<Mat, BiasSteps>,
+): StagesPass {
+    val (q, biasSteps) = o
+    val bias = biasSteps.toMat(imu.t.size)
+    val kin = comAcceleration(imu, q, calib, bias)
+    val (raw, stretches) = detectAnchorsCore(
+        imu, q, kin.aCom, kin.omegaW, kin.fNorm, calib, cfg.anchors, forward0, motion0, sd.static, sd.wins, sd.cuts,
+    )
+    return StagesPass(q, bias, kin, raw, stretches, refinedAnchors(kin.aCom, imu.t, raw, cfg.anchors))
 }
 
 /**
- * [refineRests] on the position integrated on the [raw] anchors. A function of its own so that
- * velocity and position on the raw anchors are garbage before the chain integrates again (a
- * 30-minute run's (N, 3) arrays are 17 MB each).
+ * [refineRests] on the position integrated on the [raw] anchors: its vertical column alone, the
+ * only one it reads (each column is integrated on its own, so the heights are those of the full
+ * integration), and garbage before the chain integrates again.
  */
-private fun refinedAnchors(kin: Kinematics, imu: ImuData, raw: List<Anchor>, acfg: AnchorConfig): List<Anchor> {
-    val v = segmentVelocity(kin.aCom, imu.t, raw)
-    return refineRests(raw, segmentPosition(v, imu.t, raw), acfg)
-}
+private fun refinedAnchors(aCom: Mat, t: DoubleArray, raw: List<Anchor>, acfg: AnchorConfig): List<Anchor> =
+    refineRestsCol(raw, segmentPosition(segmentVelocityFrom(aCom, t, raw, 2), t, raw), 0, acfg)
 
 /**
  * Adds to [resets] the corrected orientation at the restart of each region of [regions] whose
- * tilt correction on [m] is at least GAP_TILT_STEP_DEG; true if any was added. A function of its
- * own so that no local of the caller's frame holds [m] while the chain re-runs.
+ * tilt correction on the chain's [q], [aCom] and [anchors] is at least GAP_TILT_STEP_DEG; true if
+ * any was added. [aCom] and [anchors] may be null when every region is closed by a static window
+ * ([closedWindow]): the estimate then reads [q] and the measured acceleration only.
  */
 private fun addTiltResets(
-    m: Motion, imu: ImuData, static: BooleanArray, regions: List<Triple<Int, Int, Int>>, resets: MutableMap<Int, DoubleArray>,
+    q: Mat, aCom: Mat?, anchors: List<Anchor>?, imu: ImuData, static: BooleanArray, regions: List<Triple<Int, Int, Int>>,
+    resets: MutableMap<Int, DoubleArray>,
 ): Boolean {
     var changed = false
     for ((restart, lo, hi) in regions) {
-        val (c, angle) = tiltCorrection(m, imu, static, restart, lo, hi)
+        val (c, angle) = tiltCorrection(q, aCom, anchors, imu, static, restart, lo, hi)
         if (angle >= GAP_TILT_STEP_DEG) { // false for NaN
-            resets[restart] = Quat.mul(c, m.q.row(restart))
+            resets[restart] = Quat.mul(c, q.row(restart))
             changed = true
         }
     }
@@ -186,35 +208,49 @@ private val IDENTITY = doubleArrayOf(1.0, 0.0, 0.0, 0.0)
 private val Z = doubleArrayOf(0.0, 0.0, 1.0)
 
 /**
- * (world rotation undoing the tilt error of the gap region [lo, hi), its angle in degrees),
- * (identity, NaN) without an estimate. The error E is constant over the region, so it is read
- * where it shows best: in the static window that ends the region (forward: starting at hi;
- * backward: ending at lo), as the angle between the mean measured specific force turned to the
- * world over its first GAP_TILT_STATIC_S and z; in a region still open, from the mean a_com over
- * its anchored segments ([anchoredMeanAcceleration]: g (E z - z)) if they last GAP_TILT_MIN_S.
+ * The rows of the static window that closes the gap region ([restart], [lo], [hi]) whose tilt
+ * error [tiltCorrection] reads there: forward, the window starting at [hi]; backward, the one
+ * ending at [lo]; at most GAP_TILT_STATIC_S of it. Null for a region still open (no such window).
+ * It depends on the [static] mask alone, never on the orientation.
  */
-private fun tiltCorrection(m: Motion, imu: ImuData, static: BooleanArray, restart: Int, lo: Int, hi: Int): Pair<DoubleArray, Double> {
-    val n = imu.t.size
-    val k = max(1, Math.rint(GAP_TILT_STATIC_S * imu.fs).toInt())
-    var from = -1
-    var until = -1
+private fun closedWindow(static: BooleanArray, fs: Double, restart: Int, lo: Int, hi: Int): IntRange? {
+    val n = static.size
+    val k = max(1, Math.rint(GAP_TILT_STATIC_S * fs).toInt())
     if (restart == lo && hi < n) { // forward region closed by a static window at hi
         var j = 0
         while (hi + j < n && static[hi + j]) j++
         val argmin = if (hi + j == n) 0 else j // np.argmin(static[hi:]): the first False, 0 if none
-        from = hi
-        until = hi + min(k, if (argmin != 0) argmin else n - hi)
+        return hi until hi + min(k, if (argmin != 0) argmin else n - hi)
     } else if (restart != lo && lo > 0) { // backward region closed by a static window ending at lo
         var last = lo - 1
         while (last >= 0 && static[last]) last--
-        from = max(lo - k, last + 1)
-        until = lo
+        return max(lo - k, last + 1) until lo
     }
+    return null
+}
+
+/**
+ * (world rotation undoing the tilt error of the gap region [lo, hi), its angle in degrees),
+ * (identity, NaN) without an estimate, from the chain's [q], [aCom] and (refined) [anchors]. The
+ * error E is constant over the region, so it is read where it shows best: in the static window
+ * that ends the region ([closedWindow]; forward: starting at hi; backward: ending at lo), as the
+ * angle between the mean measured specific force turned to the world over its first
+ * GAP_TILT_STATIC_S and z ([aCom] and [anchors] are not read); in a region still open, from the
+ * mean a_com over its anchored segments ([anchoredMeanAcceleration]: g (E z - z)) if they last
+ * GAP_TILT_MIN_S.
+ */
+private fun tiltCorrection(
+    q: Mat, aCom: Mat?, anchors: List<Anchor>?, imu: ImuData, static: BooleanArray, restart: Int, lo: Int, hi: Int,
+): Pair<DoubleArray, Double> {
+    val n = imu.t.size
+    val win = closedWindow(static, imu.fs, restart, lo, hi)
     val ez: DoubleArray
-    if (from >= 0) {
-        ez = nanmean(Quat.rotate(m.q.slice(from, until), imu.acc.slice(from, until)), 0, until - from) // E z, as the estimate turns measured "up"
+    if (win != null) {
+        val from = win.first
+        val until = win.last + 1
+        ez = nanmean(Quat.rotate(q.slice(from, until), imu.acc.slice(from, until)), 0, until - from) // E z, as the estimate turns measured "up"
     } else {
-        val (mean, dur) = anchoredMeanAcceleration(m.kin.aCom, imu.t, m.anchors, lo, min(hi, n - 1))
+        val (mean, dur) = anchoredMeanAcceleration(aCom!!, imu.t, anchors!!, lo, min(hi, n - 1))
         if (dur < GAP_TILT_MIN_S) return IDENTITY.copyOf() to Double.NaN
         ez = DoubleArray(3) { Z[it] + mean[it] / G } // E z (unnormalised)
     }
@@ -242,37 +278,208 @@ fun motionStages(
     forward0: DoubleArray? = null, motion0: StretchMotion? = null, suspect0: Boolean = false,
 ): Motion = motionStagesWith(imu, calib, bell, cfg, forward0, motion0, suspect0, GAP_TILT_MAX_ITER)
 
-/** [motionStages] with at most [gapTiltMaxIter] tilt corrections (the tests force 0). */
+/**
+ * [motionStages] with at most [gapTiltMaxIter] tilt corrections (the tests force 0); [quiet] as in
+ * [staticWindows] (live analysis); [probe]: tests. Velocity, position and power are integrated
+ * once, on the final pass (a tilt iteration does not read them).
+ */
 internal fun motionStagesWith(
     imu: ImuData, calib: Calibration, bell: BellProfile, cfg: AnalysisConfig,
     forward0: DoubleArray?, motion0: StretchMotion?, suspect0: Boolean, gapTiltMaxIter: Int,
+    quiet: ((Int, Int) -> Boolean)? = null, probe: TiltProbe? = null,
 ): Motion {
-    var mOrNull: Motion? = stages(imu, calib, bell, cfg, forward0, motion0, null)
     val n = imu.t.size
-    val static = staticMask(imu)
-    val regions = gapRegions(imu, min(calib.still.first, n - 1), static)
-    val resets = LinkedHashMap<Int, DoubleArray>()
-    for (iter in 0 until if (regions.isNotEmpty()) gapTiltMaxIter else 0) {
-        if (!addTiltResets(mOrNull!!, imu, static, regions, resets)) break
-        // Drop the previous chain's arrays before re-running it: two Motions of a 30-minute run
-        // (~140 MB each) are not alive at once.
-        mOrNull = null
-        mOrNull = stages(imu, calib, bell, cfg, forward0, motion0, resets)
+    val sd = StaticData(imu, calib, cfg, quiet)
+    val static = sd.static
+    val m = tiltCorrected(
+        imu, sd, gapTiltMaxIter, prepare = { OrientationPrep(imu, calib, static) },
+        run = { o -> stages(imu, calib, cfg, sd, forward0, motion0, o) }, probe = probe,
+    ) { c, resets -> addTiltResets(c.q, c.kin.aCom, c.anchors, imu, static, sd.regions, resets) }
+    val v = segmentVelocity(m.kin.aCom, imu.t, m.anchors)
+    val pos = segmentPosition(v, imu.t, m.anchors)
+    val p = power(m.kin.aCom, v, bell.massKg)
+    val suspect = BooleanArray(n)
+    val open = markSuspect(suspect, m.q, m.kin.aCom, m.anchors, m.stretches, imu, static, sd.regions)
+    if (suspect0) {
+        val firstStatic = static.indexOfFirst { it }
+        java.util.Arrays.fill(suspect, 0, if (firstStatic >= 0) firstStatic else n, true)
     }
-    val m = mOrNull!!
+    return Motion(
+        m.q, m.bias, m.kin, m.raw, m.stretches, m.anchors, v, pos, p, suspect, open, static = static, heldWins = sd.wins.second,
+    )
+}
+
+/**
+ * Test hooks of [tiltCorrected]: [fullChain] forces the chain per iteration (as a region still
+ * open does), [onResets] sees the resets after each iteration that added any.
+ */
+internal class TiltProbe(val fullChain: Boolean = false, val onResets: (Map<Int, DoubleArray>) -> Unit = {})
+
+/**
+ * The chain [run] on the orientation ([prepare], then [OrientationPrep.integrate] with the
+ * orientation resets, none at first), re-run with tilt corrections after the unbridged gaps of
+ * [sd]'s regions while [addResets] adds any, at most [maxIter] times.
+ *
+ * When every region is closed by a static window ([closedWindow]), an estimate reads the
+ * orientation (at the region's restart and over that window) and the measured acceleration only,
+ * so the iterations re-estimate the orientation alone ([closedRegionsOrientation]) and the chain
+ * runs once, on the orientation integrated with the final resets: the resets are those the full
+ * chain would add at each iteration, and the chain the one it would end with. A region still open
+ * (its estimate needs the chain's anchors) keeps the full chain per iteration.
+ *
+ * Not inline: the lambdas' parameters would be locals of the caller's frame, keeping a dropped
+ * chain alive.
+ */
+private fun <C : Any> tiltCorrected(
+    imu: ImuData, sd: StaticData, maxIter: Int, prepare: () -> OrientationPrep, run: (Pair<Mat, BiasSteps>) -> C,
+    probe: TiltProbe? = null, addResets: (C, MutableMap<Int, DoubleArray>) -> Boolean,
+): C {
+    val regions = sd.regions
+    val iterations = if (regions.isNotEmpty()) maxIter else 0
+    val resets = LinkedHashMap<Int, DoubleArray>()
+    val windows = regions.map { (restart, lo, hi) -> closedWindow(sd.static, imu.fs, restart, lo, hi) }
+    if (probe?.fullChain != true && windows.all { it != null }) {
+        // The prepared data (its 17 MB gyro array for 30 minutes) is made inside, so it is garbage
+        // once that returns: an argument evaluated here could be spilled to a local of this frame
+        // (Kotlin does so before an inline lambda argument) and stay alive while the chain runs.
+        val closed = windows.map { it!! }
+        return run(closedRegionsOrientation(prepare, imu, sd.static, regions, closed, iterations, resets, probe))
+    }
+    var chain: C? = run(prepare().integrate(null))
+    for (iter in 0 until iterations) {
+        if (!addResets(chain!!, resets)) break
+        probe?.onResets?.invoke(resets)
+        // Drop the previous chain's arrays before re-running it: two chains of a 30-minute run
+        // are not alive at once.
+        chain = null
+        chain = run(prepare().integrate(resets))
+    }
+    return chain!!
+}
+
+/**
+ * The orientation-only iterations of [tiltCorrected] (every region closed by its static window
+ * [windows]), on the data [prepare] gives: each integrates again only the rows its estimates read (the region's restart and
+ * window, [OrientationPrep.integrateRows]), into the first pass's array; the orientation on the
+ * final [resets] (every row) is returned.
+ */
+private fun closedRegionsOrientation(
+    prepare: () -> OrientationPrep, imu: ImuData, static: BooleanArray, regions: List<Triple<Int, Int, Int>>, windows: List<IntRange>,
+    iterations: Int, resets: MutableMap<Int, DoubleArray>, probe: TiltProbe?,
+): Pair<Mat, BiasSteps> {
+    val prep = prepare()
+    val o = prep.integrate(null)
+    val rows = regions.mapIndexed { k, (restart, _, _) -> min(restart, windows[k].first)..max(restart, windows[k].last) }
+    var added = false
+    for (iter in 0 until iterations) {
+        if (!addTiltResets(o.first, null, null, imu, static, regions, resets)) break
+        probe?.onResets?.invoke(resets)
+        added = true
+        for (r in rows) prep.integrateRows(o.first, resets, r.first, r.last)
+    }
+    if (added) prep.integrate(resets, into = o.first) // every row, on the final resets
+    return o
+}
+
+/**
+ * Marks in [suspect] the samples of the gap regions whose tilt error is not corrected (no
+ * estimate, or GAP_TILT_RESIDUAL_DEG left on the final chain [q], [aCom], [anchors]) and those of
+ * the [stretches] pieces whose θ plane is the hint read across a gap; true if a region left
+ * suspect reaches the last sample.
+ */
+private fun markSuspect(
+    suspect: BooleanArray, q: Mat, aCom: Mat, anchors: List<Anchor>, stretches: List<Stretch>, imu: ImuData,
+    static: BooleanArray, regions: List<Triple<Int, Int, Int>>,
+): Boolean {
+    val n = imu.t.size
     var open = false
     for ((restart, lo, hi) in regions) {
-        if (!(tiltCorrection(m, imu, static, restart, lo, hi).second < GAP_TILT_RESIDUAL_DEG)) {
-            java.util.Arrays.fill(m.suspect, lo, hi, true)
+        if (!(tiltCorrection(q, aCom, anchors, imu, static, restart, lo, hi).second < GAP_TILT_RESIDUAL_DEG)) {
+            java.util.Arrays.fill(suspect, lo, hi, true)
             open = open || hi == n
         }
     }
-    for (st in m.stretches) if (st.hintAcrossGap) java.util.Arrays.fill(m.suspect, st.s0, st.s1, true)
-    if (suspect0) {
-        val firstStatic = static.indexOfFirst { it }
-        java.util.Arrays.fill(m.suspect, 0, if (firstStatic >= 0) firstStatic else n, true)
-    }
-    return Motion(m.q, m.bias, m.kin, m.rawAnchors, m.stretches, m.anchors, m.v, m.pos, m.P, m.suspect, open)
+    for (st in stretches) if (st.hintAcrossGap) java.util.Arrays.fill(suspect, st.s0, st.s1, true)
+    return open
+}
+
+/** One run of the batch's chain ([batchMotion]): what the motion stages keep for the rest of it. */
+private class BatchPass(
+    val q: Mat, val omegaW: Mat, val aCom: Mat, val raw: List<Anchor>, val stretches: List<Stretch>, val anchors: List<Anchor>,
+)
+
+/**
+ * The motion stages of [stages] for the batch, lean: no working-bias, alpha or |f| array, and no
+ * velocity / position / power (integrated once, after the put-down tops, in [batchResult]).
+ */
+private fun batchPass(imu: ImuData, calib: Calibration, cfg: AnalysisConfig, sd: StaticData, o: Pair<Mat, BiasSteps>): BatchPass {
+    val (q, bias) = o
+    val omegaW = worldOmega(imu, q, bias)
+    val aCom = comAccelerationFrom(imu, q, calib, omegaW, null)
+    val (raw, stretches) = detectAnchorsCore(imu, q, aCom, omegaW, null, calib, cfg.anchors, null, null, sd.static, sd.wins, sd.cuts)
+    return BatchPass(q, omegaW, aCom, raw, stretches, refinedAnchors(aCom, imu.t, raw, cfg.anchors))
+}
+
+/**
+ * The orientation resets of the batch's gap tilt correction ([tiltCorrected]) after each iteration
+ * that added any (tests): [fullChain] true re-runs the chain per iteration, false lets
+ * [tiltCorrected] choose (the orientation alone when every region is closed).
+ */
+internal fun gapTiltResets(imu: ImuData, calib: Calibration, cfg: AnalysisConfig, fullChain: Boolean): List<Map<Int, DoubleArray>> {
+    val sd = StaticData(imu, calib, cfg)
+    val out = ArrayList<Map<Int, DoubleArray>>()
+    tiltCorrected(
+        imu, sd, GAP_TILT_MAX_ITER, prepare = { OrientationPrep(imu, calib, sd.static) },
+        run = { o -> batchPass(imu, calib, cfg, sd, o) },
+        probe = TiltProbe(fullChain) { r -> out.add(r.mapValues { it.value.copyOf() }) },
+    ) { c, resets -> addTiltResets(c.q, c.aCom, c.anchors, imu, sd.static, sd.regions, resets) }
+    return out
+}
+
+/** Whether every unbridged gap region of [imu] is closed by a static window (tests: the orientation-only iteration applies). */
+internal fun gapRegionsClosed(imu: ImuData, calib: Calibration, cfg: AnalysisConfig): Boolean {
+    val sd = StaticData(imu, calib, cfg)
+    return sd.regions.all { (restart, lo, hi) -> closedWindow(sd.static, imu.fs, restart, lo, hi) != null }
+}
+
+/**
+ * What the batch needs of a run after the motion stages: the sample times [t] (rate [fs]), the
+ * [valid] and [saturated] masks and [firstIndex] of its [ImuData] (not its accelerometer and gyro),
+ * the orientation [q], [aCom], the chain's [stretches] and refined [anchors], the [suspect] mask,
+ * the hand-held static windows [heldWins] and, per set, the pieces of its stretch ([setPieces],
+ * [setStretches]).
+ */
+private class BatchMotion(
+    val t: DoubleArray, val valid: BooleanArray, val saturated: BooleanArray, val fs: Double, val firstIndex: Long,
+    val q: Mat, val aCom: Mat, val stretches: List<Stretch>, val anchors: List<Anchor>, val suspect: BooleanArray,
+    val heldWins: List<IntRange>, val setPieces: List<List<Stretch>>,
+)
+
+/**
+ * [motionStages] for [analyseRun] (no forward0 / motion0 / suspect0), keeping only what the rest of
+ * the batch reads ([BatchMotion]): the arrays that only the stages need (working bias, omegaW,
+ * alpha, |f|, the accelerometer and gyro) are garbage once it returns. The static mask, static
+ * windows and gap cuts are computed once ([StaticData]), the stretches per set are the chain's own
+ * unless a rest was re-labelled ([setStretchesCore]).
+ */
+private fun batchMotion(imu: ImuData, calib: Calibration, cfg: AnalysisConfig): BatchMotion {
+    val n = imu.t.size
+    val sd = StaticData(imu, calib, cfg)
+    val static = sd.static
+    val regions = sd.regions
+    val p = tiltCorrected(
+        imu, sd, GAP_TILT_MAX_ITER, prepare = { OrientationPrep(imu, calib, static) },
+        run = { o -> batchPass(imu, calib, cfg, sd, o) },
+    ) { c, resets -> addTiltResets(c.q, c.aCom, c.anchors, imu, static, regions, resets) }
+    val suspect = BooleanArray(n)
+    markSuspect(suspect, p.q, p.aCom, p.anchors, p.stretches, imu, static, regions)
+    val heldWins = sd.wins.second
+    val pieces = setStretchesCore(
+        p.q, calib, p.anchors, cfg.anchors, imu, p.aCom, p.omegaW, static, heldWins, p.raw to p.stretches, sd.cuts,
+    )
+    return BatchMotion(
+        imu.t, imu.valid, imu.saturated, imu.fs, imu.firstIndex, p.q, p.aCom, p.stretches, p.anchors, suspect, heldWins, pieces,
+    )
 }
 
 /** (sample index, text) per phone-time marker (see the file comment); empty without packet times. */
@@ -349,20 +556,32 @@ fun analyseRun(
 
 /**
  * [analyseRun], calling [lap] with each stage's name as it finishes: "scaleRun", "calibrateRun",
- * "motionStages", "buildSets+paths+metrics" (the speed check times these).
+ * "motionStages", "buildSets+paths+metrics" (the speed check times these; velocity, position and
+ * power are integrated in the last, once the put-down tops are known).
  */
 internal fun analyseRunTimed(
     run: Run, bell: BellProfile, cfg: AnalysisConfig, labels: Map<Long, RepLabel>?, priorCalib: Calibration?,
     lap: (String) -> Unit,
 ): SessionResult {
     require(run.n > 0) { "cannot analyse an empty run" }
-    // the scaled data is not kept in a local of this frame: calibrateRun returns it with the
-    // accelerometer corrected (a copy), so the uncorrected one is garbage during the motion stages
-    val (calib, imu, warnings) = calibrateRun(scaleRunTimed(run, lap), bell, cfg.calibration, priorCalib)
+    val (calib, m, warnings) = calibratedMotion(run, bell, cfg, priorCalib, lap)
+    lap("motionStages") // here: the scaled data is garbage once calibratedMotion has returned
     if (!run.rateEstimated) warnings.add(WARN_NOMINAL_RATE)
+    return batchResult(m, calib, warnings, cfg, labels, bell).also { lap("buildSets+paths+metrics") }
+}
+
+/**
+ * Scale, calibrate and the motion stages of [analyseRun] ([lap] after the first two). The scaled
+ * data lives in this frame only: [calibrateRun] returns it with the accelerometer corrected (a
+ * copy, so the uncorrected one is garbage during the motion stages), and only the parts
+ * [BatchMotion] keeps outlive it.
+ */
+private fun calibratedMotion(
+    run: Run, bell: BellProfile, cfg: AnalysisConfig, priorCalib: Calibration?, lap: (String) -> Unit,
+): Triple<Calibration, BatchMotion, MutableList<String>> {
+    val (calib, imu, warnings) = calibrateRun(scaleRunTimed(run, lap), bell, cfg.calibration, priorCalib)
     lap("calibrateRun")
-    val m = motionStages(imu, calib, bell, cfg).also { lap("motionStages") }
-    return sessionResult(imu, calib, m, warnings, cfg, labels, bell).also { lap("buildSets+paths+metrics") }
+    return Triple(calib, batchMotion(imu, calib, cfg), warnings)
 }
 
 private fun scaleRunTimed(run: Run, lap: (String) -> Unit): ImuData {
@@ -371,17 +590,33 @@ private fun scaleRunTimed(run: Run, lap: (String) -> Unit): ImuData {
     return imu
 }
 
-/** The rest of [analyseRun] after [motionStages]: sets, labels, paths and metrics. */
+/** The rest of [analyseRun] after [motionStages] (a [Motion] of [imu]): sets, labels, paths and metrics. */
 internal fun sessionResult(
     imu: ImuData, calib: Calibration, m: Motion, warnings: List<String>, cfg: AnalysisConfig, labels: Map<Long, RepLabel>?,
     bell: BellProfile,
 ): SessionResult {
-    val pd = withPutDownTops(imu, calib, m, bell.massKg, cfg.anchors) // algorithm 2: a final rep put down from the top counts
-    val sets = buildSets(pd.anchors, imu, m.q, calib, pd.v, pd.pos, pd.p, cfg.classifier, m.suspect)
-    if (!labels.isNullOrEmpty()) applyLabels(sets.flatMap { it.reps }, labels, imu.firstIndex, imu.fs)
+    val bm = BatchMotion(
+        imu.t, imu.valid, imu.saturated, imu.fs, imu.firstIndex, m.q, m.kin.aCom, m.stretches, m.anchors, m.suspect,
+        staticWindows(imu, cfg.anchors).second, setStretches(m.q, calib, m.anchors, cfg.anchors, imu, m.kin),
+    )
+    return batchResult(bm, calib, warnings, cfg, labels, bell)
+}
+
+/** Sets, labels, paths and metrics of a run from its [BatchMotion]. */
+private fun batchResult(
+    m: BatchMotion, calib: Calibration, warnings: List<String>, cfg: AnalysisConfig, labels: Map<Long, RepLabel>?,
+    bell: BellProfile,
+): SessionResult {
+    val t = m.t
+    // algorithm 2: a final rep put down from the top counts
+    val anchors = withTops(m.anchors, putDownTops(t, m.fs, calib, m.q, m.aCom, m.anchors, m.stretches, cfg.anchors) { m.heldWins })
+    val v = segmentVelocity(m.aCom, t, anchors)
+    val pos = segmentPosition(v, t, anchors)
+    val sets = buildSets(anchors, t, m.valid, m.saturated, m.q, calib, v, pos, power(m.aCom, v, bell.massKg), cfg.classifier, m.suspect)
+    if (!labels.isNullOrEmpty()) applyLabels(sets.flatMap { it.reps }, labels, m.firstIndex, m.fs)
 
     val bounds = segmentSets(m.anchors) // one per run of non-rest anchors, as setStretches
-    val stretches = setStretches(m.q, calib, m.anchors, cfg.anchors, imu, m.kin)
+    val stretches = m.setPieces
     for (s in sets) {
         val k = bounds.indexOf(s.iStart to s.iEnd)
         check(k >= 0) { "set (${s.iStart}, ${s.iEnd}) is not a run of anchors" }
@@ -389,16 +624,15 @@ internal fun sessionResult(
         // set (the heading differs on either side), each rep in the frame of its low's piece
         val pieces = stretches[k].filter { it.s1 > s.iStart && it.s0 <= s.iEnd }.ifEmpty { stretches[k].take(1) }
         val frames = pieces.map { p ->
-            if (pieces.size == 1) athleteForward(pd.v, s.iStart..s.iEnd, p.forward)
-            else athleteForward(pd.v, max(s.iStart, p.s0)..min(s.iEnd, p.s1 - 1), p.forward)
+            if (pieces.size == 1) athleteForward(v, s.iStart..s.iEnd, p.forward)
+            else athleteForward(v, max(s.iStart, p.s0)..min(s.iEnd, p.s1 - 1), p.forward)
         }
         for (r in s.reps) {
             val fwd = frames[max(0, pieces.indexOfLast { it.s0 <= r.iLow })]
-            r.path = repPath(pd.pos, RepSegment(r.iLow, r.iTop, r.iTopEnd, r.iEnd), fwd, fs = imu.fs)
+            r.path = repPath(pos, RepSegment(r.iLow, r.iTop, r.iTopEnd, r.iEnd), fwd, fs = m.fs)
         }
     }
 
-    val t = imu.t
     val duration = if (t.isNotEmpty()) t[t.size - 1] - t[0] else 0.0
     return SessionResult(
         calib = calib, sets = sets, metrics = sessionMetrics(sets, duration, cfg.powerFloorW), durationS = duration,

@@ -3,6 +3,7 @@ package org.powerkettle.analysis
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -91,6 +92,7 @@ internal fun bandPowerDirect(resid: DoubleArray, fs: Double, lo: Double, hi: Dou
  */
 internal class BandPowerPlan(
     private val n: Int, fs: Double, lo: Double, hi: Double, forceChirp: Boolean = false, forceDirect: Boolean = false,
+    twiddles: FftTwiddles? = null,
 ) {
     private val k0: Int
     private val b: Int // number of bins; 0: none
@@ -119,8 +121,9 @@ internal class BandPowerPlan(
                 cr[idx] = cos(ang)
                 ci[idx] = sin(ang)
             }
-            cosT = DoubleArray(m / 2) { cos(2.0 * PI * it / m) }
-            sinT = DoubleArray(m / 2) { sin(2.0 * PI * it / m) }
+            val tw = (twiddles ?: FftTwiddles()).of(m)
+            cosT = tw.first
+            sinT = tw.second
             fft(cr, ci, cosT, sinT, false)
             ar = DoubleArray(m)
             ai = DoubleArray(m)
@@ -133,28 +136,45 @@ internal class BandPowerPlan(
         return if (chirp) chirpPower(resid) else directPower(resid)
     }
 
+    /**
+     * cos / sin of the angle `2 pi j / n` of every residue j = k i mod n of the direct DFT, made
+     * once per plan (the plan's signals share them): each term reads the value its own cos / sin
+     * call would return for that angle, so the sums are those of computing it per term.
+     */
+    private val dftCos: DoubleArray by lazy(LazyThreadSafetyMode.NONE) { DoubleArray(n) { cos(2.0 * PI * it.toLong() / n) } }
+    private val dftSin: DoubleArray by lazy(LazyThreadSafetyMode.NONE) { DoubleArray(n) { sin(2.0 * PI * it.toLong() / n) } }
+
     private fun directPower(resid: DoubleArray): Double {
+        val cs = dftCos
+        val sn = dftSin
         var total = 0.0
         for (k in k0 until k0 + b) {
             var re = 0.0
             var im = 0.0
+            var j = 0 // k*i mod n keeps the angle in [0, 2 pi), so sin/cos stay accurate for long windows
             for (i in 0 until n) {
-                // k*i mod n keeps the angle in [0, 2 pi), so sin/cos stay accurate for long windows
-                val ang = 2.0 * PI * ((k.toLong() * i) % n) / n
-                re += resid[i] * cos(ang)
-                im -= resid[i] * sin(ang)
+                re += resid[i] * cs[j]
+                im -= resid[i] * sn[j]
+                j += k
+                if (j >= n) j -= n // k < n (a bin below fs / 2), so one subtraction
             }
             total += re * re + im * im
         }
         return total
     }
 
+    /** cos / sin of the input chirp's angle at every sample, made once per plan (its signals share them). */
+    private val chirpCos: DoubleArray by lazy(LazyThreadSafetyMode.NONE) { DoubleArray(n) { cos(chirpAngle(it)) } }
+    private val chirpSin: DoubleArray by lazy(LazyThreadSafetyMode.NONE) { DoubleArray(n) { sin(chirpAngle(it)) } }
+
+    private fun chirpAngle(j: Int): Double = PI * ((j.toLong() * j + 2L * j * k0) % (2L * n)) / n
+
     private fun chirpPower(resid: DoubleArray): Double {
-        val twoN = 2L * n
+        val cs = chirpCos
+        val sn = chirpSin
         for (j in 0 until n) {
-            val ang = PI * ((j.toLong() * j + 2L * j * k0) % twoN) / n
-            ar[j] = resid[j] * cos(ang)
-            ai[j] = -resid[j] * sin(ang)
+            ar[j] = resid[j] * cs[j]
+            ai[j] = -resid[j] * sn[j]
         }
         java.util.Arrays.fill(ar, n, m, 0.0)
         java.util.Arrays.fill(ai, n, m, 0.0)
@@ -164,7 +184,7 @@ internal class BandPowerPlan(
             ai[k] = ar[k] * ci[k] + ai[k] * cr[k]
             ar[k] = re
         }
-        fft(ar, ai, cosT, sinT, true)
+        fft(ar, ai, cosT, sinT, true, outputs = b) // only the b bins are read
         var total = 0.0
         for (k in 0 until b) total += ar[k] * ar[k] + ai[k] * ai[k]
         return total / (m.toDouble() * m) // the inverse FFT is unscaled
@@ -172,8 +192,38 @@ internal class BandPowerPlan(
 }
 
 
-/** In-place radix-2 complex FFT of a power-of-two length (`e^{-2 pi i jk/m}`; [inverse]: `e^{+...}`, unscaled). */
-private fun fft(re: DoubleArray, im: DoubleArray, cosT: DoubleArray, sinT: DoubleArray, inverse: Boolean) {
+/**
+ * The FFT's twiddle tables (cos / sin of 2 pi j / m, j < m / 2) of the last length asked for, kept
+ * for the next plan of that length: a static run growing tick after tick in a live window keeps
+ * its FFT length (a power of two) for many ticks. The same expression as made anew, so the same
+ * values. One owner at a time (not thread-safe): a [LiveAnalyser], or one [staticWindows] call.
+ */
+internal class FftTwiddles {
+    private var m = -1
+    private var tables: Pair<DoubleArray, DoubleArray> = DoubleArray(0) to DoubleArray(0)
+
+    /** (cos, sin) tables of length [m] / 2 (read only). */
+    fun of(m: Int): Pair<DoubleArray, DoubleArray> {
+        if (m != this.m) {
+            tables = DoubleArray(m / 2) { cos(2.0 * PI * it / m) } to DoubleArray(m / 2) { sin(2.0 * PI * it / m) }
+            this.m = m
+        }
+        return tables
+    }
+}
+
+/**
+ * In-place radix-2 complex FFT of a power-of-two length (`e^{-2 pi i jk/m}`; [inverse]: `e^{+...}`, unscaled).
+ *
+ * [outputs]: only elements [0, outputs) of the result are wanted (the others are left unspecified).
+ * The butterfly at offset k of a stage of length L writes offsets k and k + L/2 of its block from
+ * offset k of its two half-blocks, so the first `outputs` elements need, at every stage, only the
+ * butterflies at offsets k < min(L/2, outputs) of every block: those are computed exactly as in
+ * the full transform (same inputs, same operations), the others skipped.
+ */
+internal fun fft(
+    re: DoubleArray, im: DoubleArray, cosT: DoubleArray, sinT: DoubleArray, inverse: Boolean, outputs: Int = re.size,
+) {
     val m = re.size
     var j = 0
     for (i in 1 until m) { // bit-reversal permutation
@@ -189,8 +239,9 @@ private fun fft(re: DoubleArray, im: DoubleArray, cosT: DoubleArray, sinT: Doubl
     while (len <= m) {
         val half = len shr 1
         val step = m / len
+        val ks = min(half, outputs)
         for (s in 0 until m step len) {
-            for (k in 0 until half) {
+            for (k in 0 until ks) {
                 val wr = cosT[k * step]
                 val wi = if (inverse) sinT[k * step] else -sinT[k * step]
                 val p = s + k

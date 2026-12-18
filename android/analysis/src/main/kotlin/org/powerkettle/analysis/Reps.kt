@@ -82,37 +82,55 @@ class PutDownTops(val anchors: List<Anchor>, val v: Mat, val pos: Mat, val p: Do
  * [massKg]: the bell's mass, for the power.
  */
 fun withPutDownTops(imu: ImuData, calib: Calibration, m: Motion, massKg: Double, cfg: AnchorConfig = AnchorConfig()): PutDownTops {
-    val sorted = m.anchors.sorted()
+    val anchors = withTops(m.anchors, putDownTops(imu.t, imu.fs, calib, m.q, m.kin.aCom, m.anchors, m.stretches, cfg) {
+        staticWindows(imu, cfg).second
+    })
+    if (anchors === m.anchors) return PutDownTops(m.anchors, m.v, m.pos, m.P)
+    val v = segmentVelocity(m.kin.aCom, imu.t, anchors)
+    return PutDownTops(anchors, v, segmentPosition(v, imu.t, anchors), power(m.kin.aCom, v, massKg))
+}
+
+/** [anchors] itself without [tops], else both, sorted (the anchors of [withPutDownTops]). */
+internal fun withTops(anchors: List<Anchor>, tops: List<Anchor>): List<Anchor> =
+    if (tops.isEmpty()) anchors else (anchors.sorted() + tops).sorted()
+
+/**
+ * The put-down tops of [withPutDownTops], from the sample times [t] (rate [fs]), [quats], [aCom],
+ * the [anchors] and [stretches] of the motion stages and the hand-held static windows ([heldWins],
+ * called once, when first needed).
+ */
+internal fun putDownTops(
+    t: DoubleArray, fs: Double, calib: Calibration, quats: Mat, aCom: Mat, anchors: List<Anchor>, stretches: List<Stretch>,
+    cfg: AnchorConfig, heldWins: () -> List<IntRange>,
+): List<Anchor> {
+    val sorted = anchors.sorted()
     val tops = ArrayList<Anchor>()
     var held: List<IntRange>? = null
     for (k in 0 until sorted.size - 1) {
         val lo = sorted[k]
         val rest = sorted[k + 1]
         if (lo.kind != AnchorKind.LOW || rest.kind != AnchorKind.REST) continue
-        val windows = (held ?: staticWindows(imu, cfg).second.also { held = it }).filter { it.first > lo.i0 && it.first < rest.i0 }
-        val st = m.stretches.firstOrNull { lo.i0 >= it.s0 && lo.i0 < it.s1 }
-        val th = if (st != null && rest.i0 - lo.i0 > MIN_TOP_SPAN) stretchTilt(m.q, calib, m.stretches, lo.i0, rest.i0) else null
+        val windows = (held ?: heldWins().also { held = it }).filter { it.first > lo.i0 && it.first < rest.i0 }
+        val st = stretches.firstOrNull { lo.i0 >= it.s0 && lo.i0 < it.s1 }
+        val th = if (st != null && rest.i0 - lo.i0 > MIN_TOP_SPAN) stretchTilt(quats, calib, stretches, lo.i0, rest.i0) else null
         if (windows.isEmpty() && (th == null || !risesBy(th, Math.toRadians(cfg.prominenceDeg)))) continue // no top can be confirmed
         val failed = HashMap<Int, Int>() // window start -> clipped end of its last failed height test
-        val stride = Math.rint(RETRY_HEIGHT_S * imu.fs).toInt()
+        val stride = Math.rint(RETRY_HEIGHT_S * fs).toInt()
         val top = (lo.i0 + 2..rest.i0).firstNotNullOfOrNull { n ->
             confirmTop(
-                lo.i0, n, windows, imu.fs, cfg, m.kin.aCom, imu.t,
+                lo.i0, n, windows, fs, cfg, aCom, t,
                 height = { cand ->
                     val last = failed[cand.i0]
-                    if (cand.kind != AnchorKind.TOP_LOCKOUT) heightOver(imu, m, lo, rest, cand)
+                    if (cand.kind != AnchorKind.TOP_LOCKOUT) heightOver(t, fs, aCom, lo, rest, cand)
                     else if (last != null && cand.i1 - last < stride) Double.NaN // retried only every RETRY_HEIGHT_S
-                    else heightOver(imu, m, lo, rest, cand).also { if (!(it >= cfg.floorMaxHeightM)) failed[cand.i0] = cand.i1 }
+                    else heightOver(t, fs, aCom, lo, rest, cand).also { if (!(it >= cfg.floorMaxHeightM)) failed[cand.i0] = cand.i1 }
                 },
                 tilt = { th?.copyOf(n - lo.i0) ?: DoubleArray(0) },
             )
         }
         if (top != null) tops.add(top)
     }
-    if (tops.isEmpty()) return PutDownTops(m.anchors, m.v, m.pos, m.P)
-    val anchors = (sorted + tops).sorted()
-    val v = segmentVelocity(m.kin.aCom, imu.t, anchors)
-    return PutDownTops(anchors, v, segmentPosition(v, imu.t, anchors), power(m.kin.aCom, v, massKg))
+    return tops
 }
 
 private const val MIN_TOP_SPAN = 3 // rows between a low and its rest for θ to hold a minimum and a rise
@@ -133,15 +151,15 @@ private fun risesBy(th: DoubleArray, min: Double): Boolean {
  * Height of the top [cand] over the low [lo] (z at its middle row), integrated over rows from the
  * low to the start of [rest] only, with the low, the top and the rest as zero-velocity anchors.
  */
-private fun heightOver(imu: ImuData, m: Motion, lo: Anchor, rest: Anchor, cand: Anchor): Double {
+private fun heightOver(tAll: DoubleArray, fs: Double, aCom: Mat, lo: Anchor, rest: Anchor, cand: Anchor): Double {
     val s = lo.i0
-    val edge = Math.rint(REST_EDGE_S * imu.fs).toInt()
+    val edge = Math.rint(REST_EDGE_S * fs).toInt()
     val e = minOf(rest.i1, rest.i0 + 2 * edge + 2) // enough of the rest for its core to start where it does
     val a = listOf(
         Anchor(0, 0, AnchorKind.LOW), Anchor(cand.i0 - s, cand.i1 - s, cand.kind), Anchor(rest.i0 - s, e - s, AnchorKind.REST),
     )
-    val t = imu.t.copyOfRange(s, e + 1)
-    val v = segmentVelocity(m.kin.aCom.slice(s, e + 1), t, a)
+    val t = tAll.copyOfRange(s, e + 1)
+    val v = segmentVelocity(aCom.slice(s, e + 1), t, a)
     val pos = segmentPosition(v, t, a)
     return pos[(cand.i0 + cand.i1) / 2 - s, 2]
 }
@@ -277,11 +295,16 @@ fun repMetrics(
 fun buildSets(
     anchors: List<Anchor>, imu: ImuData, quats: Mat, calib: Calibration, v: Mat, pos: Mat, P: DoubleArray,
     cfg: ClassifierConfig = ClassifierConfig(), suspect: BooleanArray? = null,
+): List<SetResult> = buildSets(anchors, imu.t, imu.valid, imu.saturated, quats, calib, v, pos, P, cfg, suspect)
+
+/** [buildSets] from the sample times [t] and the [valid] and [saturated] masks of the [ImuData]. */
+internal fun buildSets(
+    anchors: List<Anchor>, t: DoubleArray, valid: BooleanArray, saturated: BooleanArray, quats: Mat, calib: Calibration,
+    v: Mat, pos: Mat, P: DoubleArray, cfg: ClassifierConfig, suspect: BooleanArray?,
 ): List<SetResult> {
-    val t = imu.t
     val reps = ArrayList<Rep>()
     for (seg in segmentReps(anchors, t.size)) {
-        val m = repMetrics(seg, t, v, pos, P, imu.valid, imu.saturated, suspect)
+        val m = repMetrics(seg, t, v, pos, P, valid, saturated, suspect)
         val feats = repFeatures(seg, quats, calib, pos, t)
         val c = classify(feats, cfg)
         val flags = m.flags

@@ -5,6 +5,7 @@ import android.app.ActivityManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
@@ -100,12 +101,14 @@ class BenchActivity : Activity() {
 
     /**
      * The phone's heap limits: the standard app heap (memoryClass), the heap with largeHeap
-     * (largeMemoryClass; this app asks for it), and the heap this process got.
+     * (largeMemoryClass), and the heap this process got: the "large" build asks for largeHeap,
+     * the "normal" build runs in the standard heap.
      */
     private fun memoryLine(): String {
         val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val large = applicationInfo.flags and ApplicationInfo.FLAG_LARGE_HEAP != 0
         return "memory class ${am.memoryClass} MB, large memory class ${am.largeMemoryClass} MB, " +
-            "this app (largeHeap) ${Runtime.getRuntime().maxMemory() / MB} MB"
+            "this app (${if (large) "largeHeap" else "normal heap"}) ${Runtime.getRuntime().maxMemory() / MB} MB"
     }
 
     /** Runs [work] on the clip in a background thread, unless a run is already going. */

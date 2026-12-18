@@ -105,7 +105,26 @@ class Stretch(
  * (n, 3), combined over the three axes: each axis is linearly detrended and Hann-tapered, and the
  * band power is read from the DFT and corrected for the taper's power loss.
  */
-fun tremorRms(acc: Mat, fs: Double, band: Pair<Double, Double>): Double {
+fun tremorRms(acc: Mat, fs: Double, band: Pair<Double, Double>): Double =
+    tremorRmsUntil(acc, fs, band, Double.POSITIVE_INFINITY, null)
+
+/**
+ * `tremorRms(acc, fs, band) <= max` (a static window quiet enough for a rest), stopping after the
+ * first axis whose running RMS already exceeds [max]. Equal to the comparison for every input:
+ * each axis adds a band power that is a sum of squares (>= 0) or NaN; while no NaN has appeared,
+ * the IEEE sum of non-negative terms never decreases (a + b >= a for b >= 0 under round to
+ * nearest), and the RMS taken of it (x 2, / n^2, / (w2 / n) with w2 > 0, sqrt: each correctly
+ * rounded and monotone) never decreases either. So a running RMS > max implies a full RMS >= it
+ * > max, or a NaN full RMS: "not quiet" both ways. A NaN running RMS never exceeds max, so a NaN
+ * goes on to the full value, which is NaN, and NaN <= max is false; +inf exceeds any finite max,
+ * as the full +inf or NaN fails it; a NaN [max] is never exceeded, so the full value decides.
+ * [twiddles]: the FFT tables' cache of the caller (null: made anew).
+ */
+internal fun tremorQuiet(acc: Mat, fs: Double, band: Pair<Double, Double>, max: Double, twiddles: FftTwiddles? = null): Boolean =
+    tremorRmsUntil(acc, fs, band, max, twiddles) <= max
+
+/** [tremorRms], or the running RMS after the first axis where it exceeds [stop] (see [tremorQuiet]). */
+private fun tremorRmsUntil(acc: Mat, fs: Double, band: Pair<Double, Double>, stop: Double, twiddles: FftTwiddles?): Double {
     val n = acc.rows
     if (n < 3) return 0.0
     val x = DoubleArray(n) { it.toDouble() }
@@ -114,13 +133,15 @@ fun tremorRms(acc: Mat, fs: Double, band: Pair<Double, Double>): Double {
     for (v in w) w2 += v * v
     val y = DoubleArray(n)
     val resid = DoubleArray(n)
-    val plan = BandPowerPlan(n, fs, band.first, band.second) // one plan for the three axes
+    val plan = BandPowerPlan(n, fs, band.first, band.second, twiddles = twiddles) // one plan for the three axes
     var total = 0.0
     for (c in 0 until acc.cols) {
         for (i in 0 until n) y[i] = acc.data[i * acc.cols + c]
         val (slope, icpt) = polyfitLine(x, y)
         for (i in 0 until n) resid[i] = (y[i] - (x[i] * slope + icpt)) * w[i]
         total += plan.power(resid)
+        val rms = sqrt(2.0 * total / (n.toDouble() * n) / (w2 / n))
+        if (rms > stop) return rms
     }
     return sqrt(2.0 * total / (n.toDouble() * n) / (w2 / n))
 }
@@ -249,9 +270,12 @@ private fun peakSign(th: DoubleArray, aFwd: DoubleArray, held: BooleanArray, hel
     return 0
 }
 
-/** Motion sums over rows [from, until) of the session-level [up] (world bell-up), [omegaW] and [valid], plus [prior]. */
+/**
+ * Motion sums over rows [from, until) of the session-level [omegaW] and [valid] and of [up] (world
+ * bell-up, whose row 0 is row [upRow0]), plus [prior].
+ */
 private fun motionSumsRange(
-    up: Mat, omegaW: Mat, valid: BooleanArray, from: Int, until: Int, prior: StretchMotion?,
+    up: Mat, upRow0: Int, omegaW: Mat, valid: BooleanArray, from: Int, until: Int, prior: StretchMotion?,
 ): StretchMotion {
     var sxx = 0.0
     var sxy = 0.0
@@ -261,10 +285,11 @@ private fun motionSumsRange(
     val w = omegaW.data
     for (i in from until until) {
         val o = 3 * i
-        if (!valid[i] || !(u[o].isFinite() && u[o + 1].isFinite() && u[o + 2].isFinite())) continue
-        sxx += u[o] * u[o]
-        sxy += u[o] * u[o + 1]
-        syy += u[o + 1] * u[o + 1]
+        val ou = 3 * (i - upRow0)
+        if (!valid[i] || !(u[ou].isFinite() && u[ou + 1].isFinite() && u[ou + 2].isFinite())) continue
+        sxx += u[ou] * u[ou]
+        sxy += u[ou] * u[ou + 1]
+        syy += u[ou + 1] * u[ou + 1]
         if (sqrt(w[o] * w[o] + w[o + 1] * w[o + 1] + w[o + 2] * w[o + 2]) > MOTION_OMEGA_MIN) fast++ // NaN: not fast
     }
     if (prior == null) return StretchMotion(doubleArrayOf(sxx, sxy, sxy, syy), fast, null)
@@ -277,7 +302,7 @@ private fun motionSumsRange(
  * of [prior] (an earlier part of the same stretch, whose sign decision is kept).
  */
 fun motionSums(quats: Mat, calib: Calibration, omegaW: Mat, valid: BooleanArray, prior: StretchMotion? = null): StretchMotion =
-    motionSumsRange(Quat.rotate(quats, calib.upS), omegaW, valid, 0, quats.rows, prior)
+    motionSumsRange(Quat.rotate(quats, calib.upS), 0, omegaW, valid, 0, quats.rows, prior)
 
 /** The principal axis of the 2x2 [uu] (`np.linalg.eigh`'s last eigenvector) as a horizontal 3-vector; its sign is arbitrary. */
 internal fun principalAxis(uu: DoubleArray): DoubleArray {
@@ -285,19 +310,22 @@ internal fun principalAxis(uu: DoubleArray): DoubleArray {
     return doubleArrayOf(vecs[0][1], vecs[1][1], 0.0)
 }
 
-/** [motionForward] over rows [from, until) of session-level arrays ([up] = world bell-up). */
+/**
+ * [motionForward] over rows [from, until) of session-level arrays ([aCom], [omegaW], [valid],
+ * [held]; [up] = world bell-up, whose row 0 is row [upRow0]).
+ */
 private fun motionForwardRange(
-    up: Mat, kin: Kinematics, valid: BooleanArray, held: BooleanArray, from: Int, until: Int, hint: DoubleArray,
-    minProm: Double, prior: StretchMotion?, axisOf: (DoubleArray) -> DoubleArray,
+    up: Mat, upRow0: Int, aCom: Mat, omegaW: Mat, valid: BooleanArray, held: BooleanArray, from: Int, until: Int,
+    hint: DoubleArray, minProm: Double, prior: StretchMotion?, axisOf: (DoubleArray) -> DoubleArray,
 ): Pair<DoubleArray, StretchMotion> {
-    var m = motionSumsRange(up, kin.omegaW, valid, from, until, prior)
+    var m = motionSumsRange(up, upRow0, omegaW, valid, from, until, prior)
     val h = horizontal(hint)
     if (m.moving < MOTION_MIN_SAMPLES) return h to m
     val f = axisOf(m.uu)
     if (m.signRef == null) {
-        val th = tilt(up, f, from, until)
+        val th = tilt(up, f, from - upRow0, until - upRow0)
         for (i in th.indices) if (!valid[from + i]) th[i] = Double.NaN
-        val a = kin.aCom.data
+        val a = aCom.data
         val aFwd = DoubleArray(until - from) {
             val o = 3 * (from + it)
             a[o] * f[0] + a[o + 1] * f[1] + a[o + 2] * f[2]
@@ -325,7 +353,9 @@ internal fun motionForward(
     quats: Mat, calib: Calibration, kin: Kinematics, valid: BooleanArray, held: BooleanArray, hint: DoubleArray,
     minProm: Double, prior: StretchMotion?, axisOf: (DoubleArray) -> DoubleArray,
 ): Pair<DoubleArray, StretchMotion> =
-    motionForwardRange(Quat.rotate(quats, calib.upS), kin, valid, held, 0, quats.rows, hint, minProm, prior, axisOf)
+    motionForwardRange(
+        Quat.rotate(quats, calib.upS), 0, kin.aCom, kin.omegaW, valid, held, 0, quats.rows, hint, minProm, prior, axisOf,
+    )
 
 /** Hand-held static windows widened by HELD_MARGIN_S (the θ maximum of a lockout plateau can fall a few samples outside). */
 private fun heldMask(n: Int, fs: Double, heldWins: List<IntRange>): BooleanArray {
@@ -347,15 +377,18 @@ internal class GapCut(val at: Int, val a: Int, val b: Int)
  * The [GapCut]s of [imu] (with the calibration window's start and [static], as the orientation),
  * sorted. A region lies after the calibration window start s0 when its restart does (restart = b >
  * a > s0); one before it has restart = a - 1 < s0. (`restart == lo` does not tell them apart: a
- * backward region whose only non-static row is a - 1 has lo == restart too.)
+ * backward region whose only non-static row is a - 1 has lo == restart too.) [regions]: the
+ * [gapRegions] of [imu] at that s0, if the caller has them.
  */
-internal fun gapCuts(imu: ImuData, calib: Calibration, static: BooleanArray): List<GapCut> {
+internal fun gapCuts(
+    imu: ImuData, calib: Calibration, static: BooleanArray, regions: List<Triple<Int, Int, Int>>? = null,
+): List<GapCut> {
     val n = imu.t.size
     if (n == 0) return emptyList()
     val g = imu.gyro.data
     fun ok(i: Int) = imu.valid[i] && g[3 * i].isFinite() && g[3 * i + 1].isFinite() && g[3 * i + 2].isFinite()
     val s0 = min(max(calib.still.first, 0), n - 1)
-    return gapRegions(imu, s0, static).map { (restart, _, hi) ->
+    return (regions ?: gapRegions(imu, s0, static)).map { (restart, _, hi) ->
         if (restart > s0) { // after the calibration window: the gap ends at the restart
             var a = restart
             while (a > 0 && !ok(a - 1)) a--
@@ -368,8 +401,12 @@ internal fun gapCuts(imu: ImuData, calib: Calibration, static: BooleanArray): Li
     }.sortedBy { it.at }
 }
 
-private fun stretchForwardsUp(
-    imu: ImuData, up: Mat, quats: Mat, kin: Kinematics, calib: Calibration, rests: List<IntRange>, held: BooleanArray,
+/**
+ * [stretchForwards] from session-level [aCom] and [omegaW]; world bell-up is computed per stretch
+ * between rests (a whole-run array of it is 17 MB for a 30-minute run).
+ */
+private fun stretchForwardsCore(
+    imu: ImuData, quats: Mat, aCom: Mat, omegaW: Mat, calib: Calibration, rests: List<IntRange>, held: BooleanArray,
     cfg: AnchorConfig, forward0: DoubleArray?, motion0: StretchMotion?, cuts: List<GapCut>,
 ): List<Stretch> {
     val (first, chain) = forwardChain(quats, calib, rests, cfg.forwardUprightMaxDeg, forward0)
@@ -383,6 +420,7 @@ private fun stretchForwardsUp(
         // (live) the window's first row
         val hintRow = if (k > 0) rests[k - 1].last else if (forward0 != null) 0 else calib.still.first
         val inside = cuts.filter { s0 < it.at && it.at < s1 }
+        val up = Quat.rotate(quats, calib.upS, s0, max(s0, s1))
         for (j in 0..inside.size) {
             val p0 = if (j == 0) s0 else inside[j - 1].at
             val p1 = if (j == inside.size) s1 else inside[j].at
@@ -390,7 +428,7 @@ private fun stretchForwardsUp(
             // the prominence of the θ maxima next to it, and with it the sign decision
             val from = if (j == 0) p0 else min(max(p0, inside[j - 1].b), p1)
             val until = if (j == inside.size) p1 else max(min(p1, inside[j].a), from)
-            val (fwd, motion) = motionForwardRange(up, kin, imu.valid, held, from, until, hint, minProm,
+            val (fwd, motion) = motionForwardRange(up, s0, aCom, omegaW, imu.valid, held, from, until, hint, minProm,
                 if (k == 0 && p0 == 0) motion0 else null, ::principalAxis)
             val fromHint = motion.moving < MOTION_MIN_SAMPLES || motion.signRef == null
             val across = cuts.any { (hintRow < it.at && it.at <= p0) || (p0 < it.at && it.at <= hintRow) }
@@ -410,9 +448,8 @@ private fun stretchForwardsUp(
 fun stretchForwards(
     imu: ImuData, quats: Mat, kin: Kinematics, calib: Calibration, rests: List<IntRange>, held: BooleanArray,
     cfg: AnchorConfig, forward0: DoubleArray? = null, motion0: StretchMotion? = null,
-): List<Stretch> = stretchForwardsUp(
-    imu, Quat.rotate(quats, calib.upS), quats, kin, calib, rests, held, cfg, forward0, motion0,
-    gapCuts(imu, calib, staticMask(imu)),
+): List<Stretch> = stretchForwardsCore(
+    imu, quats, kin.aCom, kin.omegaW, calib, rests, held, cfg, forward0, motion0, gapCuts(imu, calib, staticMask(imu)),
 )
 
 /**
@@ -421,7 +458,7 @@ fun stretchForwards(
  * when it continues the stretch after an unbridged gap ([Stretch.afterGap]).
  */
 internal fun stretchTilt(quats: Mat, calib: Calibration, stretches: List<Stretch>, from: Int, until: Int): DoubleArray =
-    stretchTiltUp(Quat.rotate(quats.slice(from, until), calib.upS), from, stretches, from, until)
+    stretchTiltUp(Quat.rotate(quats, calib.upS, from, until), from, stretches, from, until)
 
 /** [stretchTilt] from world bell-up [up], whose row 0 is sample [upRow0]. */
 private fun stretchTiltUp(up: Mat, upRow0: Int, stretches: List<Stretch>, from: Int, until: Int): DoubleArray {
@@ -463,11 +500,35 @@ fun setForwards(
 internal fun setStretches(
     quats: Mat, calib: Calibration, anchors: List<Anchor>, cfg: AnchorConfig, imu: ImuData, kin: Kinematics,
 ): List<List<Stretch>> {
+    val static = staticMask(imu)
+    return setStretchesCore(quats, calib, anchors, cfg, imu, kin.aCom, kin.omegaW, static, staticWindows(imu, cfg, static).second)
+}
+
+/**
+ * [setStretches] from session-level [aCom], [omegaW], the [static] mask and the hand-held windows
+ * [heldWins] of [imu]. [chain]: the stretches that [detectAnchorsAndForwards] found on the same
+ * data (no forward0 / motion0), or null: where [anchors] hold the same rests as the anchors they
+ * came with (no rest re-labelled by [refineRests]), they are the stretches this would compute, and
+ * are used as they are. [cuts]: the [gapCuts] of [imu] (null: computed).
+ */
+internal fun setStretchesCore(
+    quats: Mat, calib: Calibration, anchors: List<Anchor>, cfg: AnchorConfig, imu: ImuData, aCom: Mat, omegaW: Mat,
+    static: BooleanArray, heldWins: List<IntRange>, chain: Pair<List<Anchor>, List<Stretch>>? = null,
+    cuts: List<GapCut>? = null,
+): List<List<Stretch>> {
     val sorted = anchors.sorted()
     val rests = sorted.filter { it.kind == AnchorKind.REST }.map { it.i0..it.i1 }
-    val heldWins = staticWindows(imu, cfg).second
+    val chainRests = chain?.first?.sorted()?.filter { it.kind == AnchorKind.REST }?.map { it.i0..it.i1 }
+    val stretches = if (chain != null && chainRests == rests) {
+        chain.second
+    } else {
+        stretchForwardsCore(
+            imu, quats, aCom, omegaW, calib, rests, heldMask(imu.t.size, imu.fs, heldWins), cfg, null, null,
+            cuts ?: gapCuts(imu, calib, static),
+        )
+    }
     val groups = ArrayList<List<Stretch>>()
-    for (st in stretchForwards(imu, quats, kin, calib, rests, heldMask(imu.t.size, imu.fs, heldWins), cfg)) {
+    for (st in stretches) {
         if (st.afterGap) groups[groups.size - 1] = groups.last() + st else groups.add(listOf(st))
     }
     return perSet(sorted, groups)
@@ -493,8 +554,17 @@ private fun <T> perSet(sorted: List<Anchor>, perStretch: List<T>): List<T> {
 /** Static runs `a until b` of at least staticMinS, split into (rests, hand-held windows). */
 fun staticWindows(imu: ImuData, cfg: AnchorConfig): Pair<List<IntRange>, List<IntRange>> = staticWindows(imu, cfg, staticMask(imu))
 
-/** [staticWindows] from the [static] mask of [imu]. */
-private fun staticWindows(imu: ImuData, cfg: AnchorConfig, static: BooleanArray): Pair<List<IntRange>, List<IntRange>> {
+/**
+ * [staticWindows] from the [static] mask of [imu]; [quiet] decides whether the static run [a, b)
+ * is quiet enough for a rest ([tremorQuiet]; null: decided here; live analysis keeps the decisions
+ * on the runs it has already seen).
+ */
+internal fun staticWindows(
+    imu: ImuData, cfg: AnchorConfig, static: BooleanArray, quiet: ((Int, Int) -> Boolean)? = null,
+): Pair<List<IntRange>, List<IntRange>> {
+    // No FFT table cache here: in the batch its tables outlive their plan, get promoted, and raised
+    // the smallest heap live + finish() fits by one step (152 -> 156 MB). The live analyser passes
+    // [quiet] and keeps its own tables.
     val need = max(1, ceil(cfg.staticMinS * imu.fs - 1e-9).toInt())
     val needRest = ceil(cfg.restMinS * imu.fs - 1e-9).toInt()
     val rests = ArrayList<IntRange>()
@@ -504,8 +574,10 @@ private fun staticWindows(imu: ImuData, cfg: AnchorConfig, static: BooleanArray)
         val a = starts[r]
         val b = stops[r]
         if (b - a < need) continue
-        val quiet = tremorRms(imu.acc.slice(a, b), imu.fs, cfg.tremorBand) <= cfg.tremorRmsMax
-        (if (quiet && b - a >= needRest) rests else held).add(a until b)
+        // a window shorter than restMinS is hand-held whatever its tremor: the RMS is not needed
+        val rest = b - a >= needRest &&
+            (quiet?.invoke(a, b) ?: tremorQuiet(imu.acc.slice(a, b), imu.fs, cfg.tremorBand, cfg.tremorRmsMax))
+        (if (rest) rests else held).add(a until b)
     }
     return rests to held
 }
@@ -513,14 +585,26 @@ private fun staticWindows(imu: ImuData, cfg: AnchorConfig, static: BooleanArray)
 /**
  * (N,): the max |f| over the valid samples within ±[half] samples reaches [fMin] (false where that
  * neighbourhood holds no valid sample), so one invalid (gap-guard) sample at a backswing apex does
- * not drop the low.
+ * not drop the low. |f| is [fNorm], or (null) that of each row of [acc] as [comAcceleration]
+ * computes it. A maximum reaches fMin exactly when one of its values does, so this counts the
+ * qualifying samples in a sliding window (no whole-run double arrays).
  */
-private fun fGate(fNorm: DoubleArray, valid: BooleanArray, half: Int, fMin: Double): BooleanArray {
-    val n = fNorm.size
-    val padded = DoubleArray(n + 2 * half) { Double.NEGATIVE_INFINITY }
-    for (i in 0 until n) if (valid[i] && fNorm[i].isFinite()) padded[half + i] = fNorm[i]
-    val mx = slidingMax(padded, 2 * half + 1)
-    return BooleanArray(n) { mx[it] >= fMin }
+private fun fGate(fNorm: DoubleArray?, acc: Mat, valid: BooleanArray, half: Int, fMin: Double): BooleanArray {
+    val n = valid.size
+    val a = acc.data
+    val hit = BooleanArray(n) { i ->
+        val f = fNorm?.get(i) ?: sqrt(a[3 * i] * a[3 * i] + a[3 * i + 1] * a[3 * i + 1] + a[3 * i + 2] * a[3 * i + 2])
+        valid[i] && f.isFinite() && f >= fMin
+    }
+    val out = BooleanArray(n)
+    var count = 0 // hits in rows [i - half, i + half]
+    for (j in 0 until min(half, n)) if (hit[j]) count++
+    for (i in 0 until n) {
+        if (i + half < n && hit[i + half]) count++
+        if (i - half - 1 >= 0 && hit[i - half - 1]) count--
+        out[i] = count > 0
+    }
+    return out
 }
 
 /** Indices into [th] of the local maxima of θ that are not hand-held, pass the |f| gate and stand out by [minProm] ([fOk] / [held] read at `from + i`). */
@@ -556,14 +640,25 @@ fun detectAnchors(
 fun detectAnchorsAndForwards(
     imu: ImuData, quats: Mat, kin: Kinematics, calib: Calibration, cfg: AnchorConfig = AnchorConfig(),
     forward0: DoubleArray? = null, motion0: StretchMotion? = null,
+): Pair<List<Anchor>, List<Stretch>> =
+    detectAnchorsCore(imu, quats, kin.aCom, kin.omegaW, kin.fNorm, calib, cfg, forward0, motion0, staticMask(imu))
+
+/**
+ * [detectAnchorsAndForwards] from session-level [aCom], [omegaW] and [fNorm] (null: |f| of
+ * `imu.acc`, computed as [comAcceleration] does), the [static] mask of [imu], its [staticWindows]
+ * [wins] and its [gapCuts] [cuts] (they depend on the data alone, not on the orientation: the
+ * motion stages compute them once for every pass of the chain).
+ */
+internal fun detectAnchorsCore(
+    imu: ImuData, quats: Mat, aCom: Mat, omegaW: Mat, fNorm: DoubleArray?, calib: Calibration, cfg: AnchorConfig,
+    forward0: DoubleArray?, motion0: StretchMotion?, static: BooleanArray,
+    wins: Pair<List<IntRange>, List<IntRange>> = staticWindows(imu, cfg, static), cuts: List<GapCut> = gapCuts(imu, calib, static),
 ): Pair<List<Anchor>, List<Stretch>> {
     val n = imu.t.size
-    val static = staticMask(imu)
-    val (rests, heldWins) = staticWindows(imu, cfg, static)
+    val (rests, heldWins) = wins
     val held = heldMask(n, imu.fs, heldWins)
-    val fOk = fGate(kin.fNorm, imu.valid, max(0, Math.rint(LOW_GATE_HALF_S * imu.fs).toInt()), cfg.lowMinFG * G)
-    val up = Quat.rotate(quats, calib.upS)
-    val stretches = stretchForwardsUp(imu, up, quats, kin, calib, rests, held, cfg, forward0, motion0, gapCuts(imu, calib, static))
+    val fOk = fGate(fNorm, imu.acc, imu.valid, max(0, Math.rint(LOW_GATE_HALF_S * imu.fs).toInt()), cfg.lowMinFG * G)
+    val stretches = stretchForwardsCore(imu, quats, aCom, omegaW, calib, rests, held, cfg, forward0, motion0, cuts)
 
     val anchors = ArrayList<Anchor>()
     for (r in rests) anchors.add(Anchor(r.first, r.last, AnchorKind.REST))
@@ -576,7 +671,7 @@ fun detectAnchorsAndForwards(
         val s1 = stretches[e - 1].s1
         p = e
         if (s1 - s0 < 3) continue
-        val th = stretchTiltUp(up, 0, stretches, s0, s1)
+        val th = stretchTiltUp(Quat.rotate(quats, calib.upS, s0, s1), s0, stretches, s0, s1)
         val ls = lows(th, fOk, held, s0, minProm)
         for (i in ls) anchors.add(Anchor(s0 + i, s0 + i, AnchorKind.LOW))
         for (k in 0 until ls.size - 1) {
@@ -609,16 +704,20 @@ fun detectAnchorsAndForwards(
  * each low). A rest whose set has no low before it, or whose height is NaN, stays a rest. Returns a
  * new sorted list; callers then re-run segmentVelocity / segmentPosition once on the result.
  */
-fun refineRests(anchors: List<Anchor>, pos: Mat, cfg: AnchorConfig = AnchorConfig()): List<Anchor> {
+fun refineRests(anchors: List<Anchor>, pos: Mat, cfg: AnchorConfig = AnchorConfig()): List<Anchor> =
+    refineRestsCol(anchors, pos, 2, cfg)
+
+/** [refineRests] with the height read from column [zCol] of [pos] (0 for the vertical position alone). */
+internal fun refineRestsCol(anchors: List<Anchor>, pos: Mat, zCol: Int, cfg: AnchorConfig): List<Anchor> {
     val out = ArrayList<Anchor>()
     var base: Double? = null // height of the current position origin above the set's low
     for (a in anchors.sorted()) {
         if (a.kind == AnchorKind.LOW) {
-            base = -pos[a.i0, 2] // 0 for segmentPosition (it restarts at lows)
+            base = -pos[a.i0, zCol] // 0 for segmentPosition (it restarts at lows)
         } else if (a.kind == AnchorKind.REST) {
             val b = base
             if (b != null) {
-                val height = b + pos[(a.i0 + a.i1) / 2, 2]
+                val height = b + pos[(a.i0 + a.i1) / 2, zCol]
                 if (height >= cfg.floorMaxHeightM) { // false for NaN
                     out.add(Anchor(a.i0, a.i1, AnchorKind.TOP_LOCKOUT))
                     base = height // segmentPosition restarted at 0 at this rest's core end

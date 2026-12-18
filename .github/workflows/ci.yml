@@ -50,8 +50,11 @@ jobs:
           cache-read-only: false
       - run: ./gradlew :analysis:test :cli:test
         working-directory: android
-      # the 30-minute timings (batch, batch with gaps, live) in a 512 MB heap
+      # the 30-minute timings (batch, batch with gaps, live) in the phone's standard 256 MB heap
       - run: ./gradlew :analysis:slowTest
+        working-directory: android
+      # memory guard: each 30-minute case in its own JVM, ~10 % above its smallest passing heap
+      - run: ./gradlew :analysis:heapCheck
         working-directory: android
 
   bench-apk:
@@ -76,7 +79,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: powerkettle-bench-apk
-          path: android/bench/build/outputs/apk/debug/bench-debug.apk
+          # bench-large-debug.apk (large heap: speed) and bench-normal-debug.apk (standard heap)
+          path: android/bench/build/outputs/apk/*/debug/*.apk
 
   firmware:
     runs-on: ubuntu-latest
