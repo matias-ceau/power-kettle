@@ -18,11 +18,11 @@
 - The web record page (`app/`) is not edited and keeps working: it sends `start` on reconnect and gets a new run from index 0.
 - The Python package (`powerkettle/`, `tests/*.py`) is a frozen reference: not edited. The `.pkraw` format does not change.
 - `start`: new run from index 0, buffers cleared. `stop`: ends the stream, buffers cleared.
-- Flash is written only when unsent samples no longer fit in RAM (a drop, or a backlog still being sent). With no backlog the stream never touches flash.
-- Capacity: at least 8 minutes of unsent samples in total. Sent samples stay available for `resume` for at least 10 s.
-- Loss is never silent: every lost sample is counted in the status `dropped` field and shows as a jump in `first_index`.
+- Flash is written only when the unsent samples and the last 10 s of sent ones no longer fit in RAM together (a drop of more than about 10 s, or such a backlog still being sent). With less backlog the stream never touches flash.
+- Capacity: at least 8 minutes of unsent samples in total. Sent samples stay available for `resume` for at least 10 s, also through a drop: they go to flash with the unsent ones (packets in the air when the link breaks were sent but never arrived, and the phone asks for them again).
+- Loss is never silent: every lost sample is counted in the status `dropped` field and shows as a jump in `first_index`. A sent sample the box no longer holds is counted when a `resume` asks for it.
 - The flash ring is invalid at boot (nothing is recovered from it after a restart).
-- Sizes on the box (decided here): RAM ring 8000 samples (20 s, 96 KB), 16 index runs, flash ring 672 sectors of 4096 bytes holding 340 samples each (228,480 samples, 9.5 min), history 4000 samples (10 s), abandon a stream that has waited 30 minutes for `resume` or `start`.
+- Sizes on the box (decided here): RAM ring 8000 samples (20 s, 96 KB), 16 index runs, flash ring 672 sectors of 4096 bytes holding 340 samples each (671 closed sectors at most: 228,140 samples, 9.5 min), history 4000 samples (10 s, and always less than the RAM ring), abandon a stream that has waited 30 minutes for `resume` or `start`.
 - Commands to verify: `cd firmware && pio test -e native`, `cd firmware && pio run -e c3`, `cd android && ./gradlew :analysis:test :box:test`. All three work in this container.
 
 ## Design decisions (read before any task)
@@ -45,8 +45,8 @@
 
 **Stream rules** (`BoxCore`):
 
-- On link loss during a stream the box keeps sampling with the same indices and becomes `waiting`: it sends nothing until `resume` or `start`. (Packets in the air at the drop are lost; only the phone knows what it has.)
-- `resume(i)` while streaming: the send cursor becomes `i`, limited to the next sample index; sending restarts from the first held sample at or after it. While not streaming it changes nothing (the status and buffer notifications that follow every command tell the phone to send `start`).
+- On link loss during a stream the box keeps sampling with the same indices and becomes `waiting`: it sends nothing until `resume` or `start`. (Packets in the air at the drop are lost; only the phone knows what it has.) A stream is sent only to the connection whose `start` or `resume` was applied; a command written on a connection that has ended is dropped.
+- `resume(i)` while streaming: the send cursor becomes `i`, limited to the next sample index; sending restarts from the first held sample at or after it. Sent samples at or after `i` that are no longer held are counted in `dropped` then. While not streaming it changes nothing (the status and buffer notifications that follow every command tell the phone to send `start`).
 - The cursor is a **sample index**, not a buffer position. "Sent" means `index < cursor`.
 - `seq` counts packets sent in the run (u16, wraps); it does not restart at `resume`.
 - IMU `flags` bit0 is set on the first packet after any loss, as today.
@@ -55,15 +55,14 @@
 
 - A flash sector holds one run of consecutive indices, at most `C` samples; a directory in RAM gives each sector's first index and count. Nothing but samples is written to flash.
 - `push` first makes room, then stores the sample. Room for the index run: while the sample does not continue the newest run and all `K` runs are in use, the ring's oldest sample is removed (so the oldest run goes, whole). Room for the sample: if the ring is then full, its oldest sample is removed. Each removed sample `e` is handled the same way:
-  1. flash log empty and `e` sent: `e` is discarded (the ring is the history);
-  2. flash log empty and `e` unsent: `e` goes to staging (the flash log becomes active);
-  3. flash log active, `e` sent, and the ring would still hold at least `history` sent samples after `e`: the whole flash log is forgotten and `e` is discarded;
-  4. flash log active otherwise: `e` goes to staging.
+  1. `e` is sent and the ring still holds at least `history` sent samples without it: `e` is discarded, and with it the whole flash log if one is active (it then holds only older sent samples);
+  2. otherwise `e` goes to staging, sent or not (the flash log becomes active). So the last `history` sent samples are kept through a drop, in flash once the ring has no room for them.
 - Staging takes `e` if it is empty or `e` continues its run and it has room; otherwise it is flushed first. It is also flushed as soon as it is full.
 - Flush: erase the write sector unless it was erased ahead, write the staged samples, record the directory entry. If the ring then holds `S` sectors, the oldest sector is forgotten and its unsent samples are counted lost. If erase or write fails, the staged unsent samples are counted lost. Staging is empty afterwards in every case.
+- Sent samples that are given up (discarded by rule 1 with the flash log, in a forgotten or failed sector, or pushed out with no flash device) are not counted then. The store remembers them as up to `K` runs of indices (touching runs are joined; with more, the run with the lowest indices is forgotten). `seek(i)` counts the remembered samples at or after `i` as lost and forgets them, so each is counted once.
 - `service()` erases the write sector ahead when the flash log is active and it is not erased yet; at most one erase per call.
 - Forgetting the flash log keeps the write position (wear goes round the ring) and whether that sector is erased.
-- With no flash device (null), an unsent sample pushed out of RAM is counted lost at once.
+- With no flash device (null), an unsent sample pushed out of RAM is counted lost at once, and a sent one is remembered as given up.
 - A pushed sample is always stored. (Sent samples stay in the ring as history, so runs are freed only by removing samples: refusing the new sample instead would refuse every later one too.)
 - `peek` returns consecutive samples from one part of the log (one flash sector, the staging sector, or one index run of the ring), with one exception: a run that continues from the staging sector into the ring is read across that boundary, up to `max`. (While the ring is full of unsent samples every new sample moves the ring's oldest into staging; a reader held at the staging boundary would only ever get what was staged since its last packet, and would never reach the ring.)
 - A flash read failure in `peek` counts that sector's unsent samples lost and moves the cursor past the sector.
@@ -151,7 +150,7 @@ private val goldenBuffer = byteArrayOf(0x01, 0x03, 0, 0, 0x78, 0x56, 0x34, 0x12,
 ```
 
 - [ ] **Step 5:** Run `cd android && ./gradlew :analysis:test --tests '*ProtocolTest*'`. Expected: compile error. Implement in `Protocol.kt` (`BUFFER_UUID = "f3a10005-6c1e-4b8e-9d2a-5e7c0b4a1d00"`). Run again. Expected: PASS.
-- [ ] **Step 6:** Write `docs/hardware/ble-protocol.md`: the service and its four characteristics with UUIDs, the IMU packet, the status (28 bytes, from `proto.h`), the buffer table above, the five commands with their bytes, and the reconnect sequence for a client that keeps a run alive: connect, subscribe, read status and buffer; if the status says streaming and `run_id` is the client's own, send `resume(next index it needs)`, otherwise send `start` and read `run_id` from the next buffer notification. One paragraph each on what `waiting`, `oldest_index` and `backlog` mean for the client, and one on speed: the client asks for ATT MTU 247 and a high connection priority, and can heal a jump in `first_index` while connected by sending `resume` (the box keeps at least 10 s of sent samples).
+- [ ] **Step 6:** Write `docs/hardware/ble-protocol.md`: the service and its four characteristics with UUIDs, the IMU packet, the status (28 bytes, from `proto.h`), the buffer table above, the five commands with their bytes, and the reconnect sequence for a client that keeps a run alive: connect, subscribe, read status and buffer; if the status says streaming and `run_id` is the client's own, send `resume(next index it needs)`, otherwise read the buffer, send `start` and take as the new `run_id` the first buffer value that differs from the one read (a notification made just before the box applied `start` can arrive after the write). The rules a client follows after `resume` (which packet is the answer, a gap that cannot be filled, writing `resume` again, what is never written to the file) are part of this document. One paragraph each on what `waiting`, `oldest_index` and `backlog` mean for the client, and one on speed: the client asks for ATT MTU 247 and a high connection priority, and can heal a jump in `first_index` while connected by sending `resume` (the box keeps at least 10 s of sent samples).
 - [ ] **Step 7: Commit** (`proto: resume command and buffer characteristic`).
 
 ### Task 2: `SampleStore`, RAM tier
@@ -316,7 +315,7 @@ Operations and their result text (numbers in decimal, single spaces; an empty re
 | `start R` | `core.start(R)` | `-` |
 | `stop` | `core.stop()` | `-` |
 | `lost` | `core.link_lost()` | `-` |
-| `resume I` | `core.resume(I)` | `1` or `0` |
+| `resume I` | `core.resume(I)` | `1` or `0`, then `dropped` |
 | `skip N` | `core.skip(N)` | `-` |
 | `add N` | `core.add` of N samples; sample with index `i` has `v[k] = (i * 6 + k) % 32768` | `-` |
 | `pkt M P` | `next_packet(out, M, P)`, then `packet_sent()` if it returned a packet | `-` or `seq first n flags sum`, `sum` = sum of the packet's sample values as u32 |
@@ -326,11 +325,11 @@ Operations and their result text (numbers in decimal, single spaces; an empty re
 | `stat` | | `streaming sample_index dropped` |
 
 - [ ] **Step 1:** In `trace.h` write `std::string run_trace()`: it builds the operation list, runs it on a fresh core, and returns the full `.inc` text. The list is a fixed scenario followed by generated operations:
-  - Scenario, in this order, each followed by `buf` and `stat`: `resume 0`; `start 7`; `add 5`; `pkt 3 0`; `pkt 3 0`; `pkt 3 1`; `add 30` (spills); `service`; `pkt 5 1` ×3; `lost`; `add 60` (flash ring overflows); `pkt 5 1`; `resume 30`; `pkt 5 1` ×30 (catch-up to the end); `add 4` then `pkt 5 1`, five times (flash log forgotten); `resume 105` (rewind in RAM); `pkt 5 1` ×4; `skip 3`; `add 4`; `pkt 5 1` ×2; `resume 100000`; `add 1`; `pkt 5 1`; `stop`; `add 3`; `resume 0`; `start 9`; `add 2`; `peek 5 1`; `peek 5 1`; `pkt 5 1`.
+  - Scenario, in this order, each followed by `buf` and `stat`: `resume 0`; `start 7`; `add 5`; `pkt 3 0`; `pkt 3 0`; `pkt 3 1`; `add 30` (spills); `service`; `pkt 5 1` ×3; `lost`; `add 60` (flash ring overflows); `pkt 5 1`; `resume 30`; `pkt 5 1` ×30 (catch-up to the end); `add 4` then `pkt 5 1`, five times (flash log forgotten); `resume 105` (rewind in RAM); `pkt 5 1` ×4; `skip 3`; `add 4`; `pkt 5 1` ×2; `resume 100000`; `add 1`; `pkt 5 1`; `stop`; `add 3`; `resume 0`; `start 9`; `add 2`; `peek 5 1`; `peek 5 1`; `pkt 5 1`; `add 40`; `pkt 5 1` ×8; `add 2`; `resume 20` twice (sent samples that are gone are counted, once); `pkt 5 1`; `resume 10`; `pkt 5 1`.
   - Then 600 generated operations from `lcg = lcg * 1664525 + 1013904223` (u32, seed 12345), each draw being `lcg >> 8`: `r = draw % 100`; `r < 40`: `add (1 + draw % 12)`; `< 70`: `pkt (1 + draw % 5) (draw % 2)`; `< 75`: `peek` with the same two draws; `< 80`: `service`; `< 84`: `lost`; `< 90`: `resume` of `sample_index − draw % 40` (0 if that is negative), plus `draw % 5` when a further `draw % 4 == 0`; `< 93`: `skip (1 + draw % 4)`; `< 94`: `stop`; `< 96`: `start (1 + draw % 1000)`; otherwise `buf`. After every tenth generated operation add `buf` and `stat`.
 - [ ] **Step 2:** In `test_main.cpp`: before `UNITY_BEGIN`, if the environment variable `PK_TRACE_FILL` is set, print `run_trace()` to stdout and return 0. Add `test_trace_matches_committed_file`: `TEST_ASSERT_EQUAL_STRING(kCommittedTrace, run_trace().c_str())` where `kCommittedTrace` is `#include "box_trace.inc"`. Create `box_trace.inc` holding an empty raw string.
 - [ ] **Step 3:** Run `pio test -e native -f test_core`. Expected: `test_trace_matches_committed_file` FAILS (the committed file is empty).
-- [ ] **Step 4:** Fill the file: `PK_TRACE_FILL=1 .pio/build/native/program > test/test_core/box_trace.inc`, then run the test again. Expected: PASS. Check these lines of the scenario (worked out by hand from the rules): the first `pkt 3 0` reads `0 0 3 0` plus the sum, the second `-`, the third (`pkt 3 1`) `1 3 2 0`; after `add 30` the `buf` is `2 7 5 30`; after `add 60` the `buf` is `3 7 37 58` and the `stat` is `1 95 19`; the `pkt 5 1` right after it is `-` (waiting); the first packet after `resume 30` is `5 37 5 1`; after the fifth `add 4` the `buf` is `0 7 99 4`; the packet with seq 15 during that catch-up is `15 77 5 0` (it reads staging then the ring); the first packet after `resume 105` is `24 105 5 0`; the packet after `skip 3` and `add 4` is `26 118 4 1`; after `resume 100000` and `add 1` it is `27 122 1 0`; after `stop` the `buf` is `0 7 123 0`; the last three lines' results are `0 0 2 0` each (two `peek`, one `pkt`). If one of these does not hold, the bug is in Tasks 2–4: fix it there with a failing unit test first, then refill.
+- [ ] **Step 4:** Fill the file: `PK_TRACE_FILL=1 .pio/build/native/program > test/test_core/box_trace.inc`, then run the test again. Expected: PASS. Check these lines of the scenario (worked out by hand from the rules): the first `pkt 3 0` reads `0 0 3 0` plus the sum, the second `-`, the third (`pkt 3 1`) `1 3 2 0`; after `add 30` the `buf` is `2 7 0 30` (the sent samples 0..4 are kept: the ring cannot hold the history); after `add 60` the `buf` is `3 7 32 63` and the `stat` is `1 95 16`; the `pkt 5 1` right after it is `-` (waiting); `resume 30` reads `1 16` and the first packet after it is `5 32 5 1`; after the fifth `add 4` the `buf` is `0 7 99 4`; the packet with seq 16 during that catch-up is `16 77 5 0` (it reads staging then the ring); `resume 105` reads `1 16` and the first packet after it is `25 105 5 0`; the packet after `skip 3` and `add 4` is `27 118 4 1`; after `resume 100000` and `add 1` it is `28 122 1 0`; after `stop` the `buf` is `0 7 123 0`; the two `peek` and the `pkt` after `start 9` read `0 0 2 0` each; after `add 40` the `buf` is `2 9 0 40`, and after the eight packets and `add 2` it is `0 9 28 10` (the flash log with samples 0..27 was forgotten); both `resume 20` read `1 8` (samples 20..27 counted once) and the packet after them is `9 28 5 1`; `resume 10` reads `1 18` and the packet after it is `10 28 5 1`. If one of these does not hold, the bug is in Tasks 2–4: fix it there with a failing unit test first, then refill.
 - [ ] **Step 5: Commit** (`core: trace of operations for parity with the simulator`).
 
 ### Task 6: Firmware integration
@@ -357,18 +356,19 @@ coredump, data, coredump, 0x3F0000, 0x10000,
   The offsets of the bootloader, table, `otadata` and `app0` are the default ones, so `scripts/merge_bin.sh` and the flasher manifest (already one full image at offset 0) need no change.
 - [ ] **Step 2:** `config.h`: remove `kRingSamples`; add `kRamSamples = 8000`, `kSegments = 16`, `kFlashSectors = 672`, `kSectorSamples = 340`, `kHistorySamples = 4000`, `kAbandonMs = 30 * 60 * 1000`, `kUuidBuffer = PK_UUID(5)`; `kMaxPacketsPerLoop = 8`.
 - [ ] **Step 3:** `flash_ring.cpp`: `erase` = `esp_partition_erase_range(part, sector * 4096, 4096)`, `write` = `esp_partition_write(part, sector * 4096, s, count * 12)`, `read` = `esp_partition_read(part, sector * 4096 + offset * 12, out, count * 12)`; each returns `err == ESP_OK`; `static_assert(sizeof(pk::Sample) == 12)`.
-- [ ] **Step 4:** `ble_link`: add the `buffer` characteristic (read + notify, initial value 16 zero bytes) and `send_buffer` (same pattern as `send_status`); `take_disconnected()` backed by a `std::atomic<bool>` set in `onDisconnect`.
+- [ ] **Step 4:** `ble_link`: add the `buffer` characteristic (read + notify, initial value 16 zero bytes) and `send_buffer` (same pattern as `send_status`; both return false when somebody is connected and the notification could not be queued). Connections are numbered from 1: `connection()` gives the number of the live one (0 when nobody is connected, a `std::atomic` written in `onConnect` and `onDisconnect`), the command handler gets the number of the connection the command was written on, and `send_imu` takes the number of the connection to send to.
 - [ ] **Step 5:** `main.cpp`: replace `ring`, `segments`, `streaming`, `seq`, `sample_index`, `dropped`, `overflow_pending` with a `PartitionFlash`, the store and a `BoxCore`. Behaviour to implement:
   - `setup()`: `flash.begin()`; build the store with `&flash`, or with `nullptr` when `begin()` failed. Log one line: `[flash] pkring: 672 sectors` or `[flash] no pkring partition: RAM buffer only (reflash the full image)`. After `ble.begin`, log `[boot] free heap %u` (`ESP.getFreeHeap()`).
   - `start`: as today (flush FIFO, timers) and `core.start(id)` with `id = esp_random()`, replaced by 1 if it is 0.
   - `stop`, `set_config`: `core.stop()` where `streaming = false` was set.
   - `resume`: `core.resume(c.next_index)`; log the index and the result.
-  - Link loss: `if (ble.take_disconnected()) { core.link_lost(); waiting_since_ms = now; }`. The "link lost: streaming stopped" branch is removed.
+  - Commands: each is queued with its connection number and applied in the loop only if that is still the live connection; `start` and `resume` record it as the stream's connection.
+  - Link loss: at the start of each pass and before each command, when the core is streaming and not waiting and the stream's connection is not the live one: `core.link_lost(); waiting_since_ms = now;` (so the time is set only when the stream begins to wait). The "link lost: streaming stopped" branch is removed.
   - Abandon: `core.waiting()` and `now − waiting_since_ms >= kAbandonMs`, connected or not: `core.stop()`, log `[ble] no resume for 30 min: stream stopped`. (A client that is connected but silent must not keep the flash ring turning.)
   - Sensor: read whenever `core.streaming()` (connected or not); `read_imu()` calls `core.skip(lost)` and `core.add(frames, n)` and keeps its time bookkeeping (`prev_read_us`, `time_us`) as it is; `resume_stream_after_reinit()` calls `core.skip(lost)`.
   - Flash erase: call `core.service()` only in a loop pass that has just read the sensor FIFO (the FIFO is empty then, so a sector erase has the whole 200 ms).
-  - Sending: when connected, up to `kMaxPacketsPerLoop` times: `len = core.next_packet(pkt, ble.max_samples(), now − last_send_ms >= kSendMaxAgeMs)`; stop at 0; `ble.send_imu`; on success `core.packet_sent()` and `last_send_ms = now`, on failure stop.
-  - Status: `f.flags` bit0 from `core.streaming()`, `dropped` and `sample_index` from the core; after `ble.send_status`, encode `core.buffer_fields()` and `ble.send_buffer`.
+  - Sending: to the stream's connection, and only when no status or buffer notification is owed, up to `kMaxPacketsPerLoop` times: `len = core.next_packet(pkt, ble.max_samples(), now − last_send_ms >= kSendMaxAgeMs)`; stop at 0; `ble.send_imu`; on success `core.packet_sent()` and `last_send_ms = now`, on failure stop.
+  - Status: `f.flags` bit0 from `core.streaming()`, `dropped` and `sample_index` from the core; after `ble.send_status`, encode `core.buffer_fields()` and `ble.send_buffer`. Both are due once a second and after every command, go out before the IMU packets of the pass, and stay owed until the Bluetooth stack has taken them. `platformio.ini` sets `CONFIG_BT_NIMBLE_MSYS1_BLOCK_COUNT=24` (the stack's buffer pool, 12 by default).
 - [ ] **Step 6:** Run `cd firmware && pio test -e native && pio run -e c3 && bash scripts/merge_bin.sh`. Expected: tests pass; the build prints `RAM:` at about 46 % (about 151,000 of 327,680 bytes) and `Flash:` under 45 % of 1,310,720; `merge_bin.sh` writes `merged.bin`. If `RAM:` is above 55 %, stop and report (the heap left for Bluetooth would be too small).
 - [ ] **Step 7:** Check the table inside the image: `python3 ~/.platformio/packages/framework-arduinoespressif32/tools/gen_esp32part.py .pio/build/c3/partitions.bin` prints the five rows of Step 1.
 - [ ] **Step 8:** Run `cd app && npm test`. Expected: PASS (the record page is untouched).
@@ -441,7 +441,8 @@ class SimBox(private val source: Run, val config: SimBoxConfig = SimBoxConfig(),
     val connected: Boolean
     fun connect(listener: Listener, mtu: Int = 247)   // IllegalStateException when already connected
     fun disconnect()                                   // link lost; the listener's onDisconnected runs
-    fun writeControl(bytes: ByteArray)                 // IllegalStateException when not connected
+    fun disconnectAfterLosing(packetsInTheAir: Int)    // the link dies now; the box sees it after that many more packets
+    fun writeControl(bytes: ByteArray)                 // queued for the next tick; IllegalStateException when not connected
     fun readStatus(): ByteArray
     fun readBuffer(): ByteArray
     fun advance(ms: Long)
@@ -449,27 +450,30 @@ class SimBox(private val source: Run, val config: SimBoxConfig = SimBoxConfig(),
     fun sensorLoss(frames: Int)                        // the next frames are lost in the sensor
     var packetsPerSecond: Int                          // link throughput, default 120
     var dropNotifications: Int                         // that many next IMU packets are sent but never arrive
+    var dropControlWrites: Int                         // that many next control writes never arrive
     val flashErases: Int; val flashWrites: Int
     val runStartRow: Long                              // source row of the current run's sample 0
 }
 ```
 
-Behaviour, in 5 ms ticks inside `advance`:
+Behaviour, in 5 ms ticks inside `advance`. Nothing happens inside a call from the client. Each tick runs in the order of the firmware loop: a link loss is taken in; the control writes queued since the last tick are applied (those from a connection that has ended are dropped); a stream whose connection is not the live one becomes `waiting`; rows; `service`; a due status and buffer notification; IMU packets.
 - Rows: the source position is `floor(time since the first start × source.rateHz)` and keeps moving whether or not a stream runs (a restart loses what passed). Past the last row the last row repeats. While streaming, the rows due in the tick go to `core.add`; frames set by `sensorLoss` go to `core.skip` instead and consume their rows.
 - `core.service()` once per tick.
 - Sending when connected: a budget grows by `packetsPerSecond × 0.005` per tick, capped at 4; while it is at least 1, `core.nextPacket(maxSamplesForMtu, time since the last send >= 50 ms)`; a packet costs 1, is delivered to the listener unless `dropNotifications > 0` (then that counter goes down), and `core.packetSent()` follows in both cases.
-- Status and buffer: built on every read; notified every `statusPeriodMs` and right after every command when connected. Status: flags bit0 streaming, battery 3900 mV, `odrHz`, the source's ranges, temperature raw 0, `dropped`, `sample_index`, `time_us = run start + sample_index × 1e6 / source.rateHz`.
+- Status and buffer: built on every read; notified every `statusPeriodMs` and in the tick that applies a command, before that tick's IMU packets. Status: flags bit0 streaming, battery 3900 mV, `odrHz`, the source's ranges, temperature raw 0, `dropped`, `sample_index`, `time_us = run start + sample_index × 1e6 / source.rateHz`.
 - Commands: the five of `docs/hardware/ble-protocol.md`; `start` takes the run id from `Random(seed)` (never 0); invalid bytes are ignored but still answered with status and buffer.
-- `disconnect()` calls `core.linkLost()`; a stream that has been waiting for `abandonMs` is stopped, whether a client is connected or not.
+- After `disconnect()` the box calls `core.linkLost()` at its next tick; a stream that has been waiting for `abandonMs` is stopped, whether a client is connected or not. The time runs from when the stream began to wait; a later link loss does not restart it. `disconnectAfterLosing(n)`: until the box has sent `n` more IMU packets nothing arrives on either side (no packet, no notification, no control write); then it is a `disconnect()`.
 
-`TestPhone` (test source, the reference client): implements `Listener`; keeps `records: MutableList<RawRecord>` (IMU and status records with the sim time as `phoneMs`), `nextIndex`, `runId`. `sync(mtu = 247)`: connect, read status and buffer, then `resume(nextIndex)` if the status says streaming and the buffer's run id equals `runId`, else `startNewRun()`. `startNewRun()`: connect if needed, write `start`, set `nextIndex = 0`, take `runId` from the next buffer notification. `onImu` fails the test if a packet's first index is below `nextIndex`; with `healGaps = true`, a packet whose first index is above `nextIndex` is not recorded and `resume(nextIndex)` is written once per gap. `recording()` returns `toRecording(RawLog(meta, records))`.
+`TestPhone` (test source, the reference client): implements `Listener`; keeps `records: MutableList<RawRecord>` (IMU and status records with the sim time as `phoneMs`), `nextIndex`, `runId`. `sync(mtu = 247)`: connect, read status and buffer, then `resume(nextIndex)` if the status says streaming and the buffer's run id equals `runId`, else `startNewRun()`. `startNewRun()`: connect if needed, read the buffer, write `start`, set `nextIndex = 0`, and take as `runId` the first buffer notification whose run id differs from the one read; IMU packets until then are not recorded. It follows the client rules of `docs/hardware/ble-protocol.md`: after `resume` on a new connection the first IMU packet is the answer, and a `resume` is written again when a buffer notification still says `waiting` a second later; an answer that starts above `nextIndex` is recorded as a gap that is gone for good (`goneForGood`); a packet below `nextIndex` is never recorded, and fails the test unless a `resume` was written twice. With `healGaps = true`, a packet above `nextIndex` makes it write `resume(nextIndex)` and set aside what arrives until a packet goes back (starts below the end of the one before it); with no such packet after 2 s it writes `resume` once more, and 2 s later it keeps what was set aside and records the gap. `recording()` returns `toRecording(RawLog(meta, records))`.
 
 Test source for all tests: a synthetic `Run` of `rows` rows with `raw[r * 6 + k] = ((r * 6 + k) % 30000).toShort()`, `rateHz = 400.0`, ranges 16 g and 2000 dps. Helper `assertRowsMatch(run, source, offset)`: every sample of `run` with index `i` equals source row `offset + i`.
 
 - [ ] **Step 1: Write the failing tests** in `SimBoxTest.kt`:
 
   - `liveStreamIsOneRunWithoutGaps`: sync, advance 60 s: one run, no gaps, 24,000 samples ± 19, rows match, `flashErases == 0`, fitted rate within 0.01 Hz of 400.
-  - `shortDropNeverTouchesFlash`: 30 s live, disconnect, 10 s, sync, 30 s: one run, no gaps, rows match, `flashWrites == 0`, no buffer notification with bit1 set.
+  - `shortDropNeverTouchesFlash`: 30 s live, disconnect, 5 s, sync, 30 s: one run, no gaps, rows match, `flashWrites == 0`, no buffer notification with bit1 set.
+  - `fifteenSecondDropWritesFlashAndLosesNothing`: the same with 15 s: `flashWrites > 0` (the sent history went to flash), no gaps.
+  - `packetsInTheAirSurviveADrop`: 30 s live, the link dies with 10 packets in the air, then 21 s, 60 s or 480 s without a link, sync: one run, no gaps, `dropped == 0`.
   - `oneMinuteDropLosesNothing`: 30 s, drop 60 s, sync, advance 60 s: one run, no gaps, rows match, `flashWrites > 0`.
   - `eightMinuteDropLosesNothingAndCatchesUpWithinTwoMinutes`: 30 s, drop 480 s, sync, then advance in 1 s steps until the buffer's backlog is under 100: at most 120 steps; one run, no gaps, rows match, status `dropped == 0`.
   - `twelveMinuteDropShowsOneExplicitGap`: 30 s, drop 720 s, sync, advance 180 s: one run with one or two gaps (the sector being sent when the ring overwrites it makes a second, adjacent one); the gaps' total size equals the status `dropped`; rows match everywhere; at least 228,000 samples of the drop arrived.
@@ -483,6 +487,7 @@ Test source for all tests: a synthetic `Run` of `rows` rows with `raw[r * 6 + k]
   - `sensorLossIsAnExplicitGap`: 10 s, `sensorLoss(50)`, 10 s: one gap of 50 indices, status `dropped == 50`, rows match on both sides.
   - `smallMtuStillWorks`: `sync(mtu = 23)`, 5 s with `packetsPerSecond = 500`: every packet holds 1 sample, no gaps.
   - `writeWhenNotConnectedThrows`, `connectTwiceThrows`.
+  - The client rules and what the simulator must not forgive: a gap that cannot be filled is accepted and the phone follows the stream again (`sensorLoss(50)` with `healGaps`); a drop longer than the buffer ends with the missing samples equal to `dropped`; a new run is known by its changed run id even when `start` is lost; a control write takes effect at the next tick; a lost `resume` is written again (after a reconnect, and for a gap); a write from a connection that is gone is dropped; every packet on the wire has its own `seq`; a gap during catch-up is filled although packets were on their way; a gap is given up when the box never goes back; another drop while waiting does not restart the countdown, and the stream is still resumable just before the time is up; `set_config` stops the stream; invalid bytes are ignored but answered; `parseControl` reads each command and rejects wrong lengths and values; the history must be smaller than the ring.
 
 - [ ] **Step 2:** Run `./gradlew :box:test`. Expected: compile error. Implement `SimBox.kt` and `TestPhone.kt`. Run again. Expected: PASS, the whole `:box:test` under 60 s.
 - [ ] **Step 3: Commit** (`box: simulated box with drops, restarts and resume`).

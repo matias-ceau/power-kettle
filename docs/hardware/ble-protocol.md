@@ -71,15 +71,43 @@ sends nothing until it gets `resume` or `start`. It keeps sampling the whole
 time, with the same indices as before. A stream that has waited 30 minutes
 for `resume` or `start` is stopped by the box, whether or not a client is
 connected (so a hung app that stays connected cannot keep the flash turning).
-Every new link loss while waiting starts the 30 minutes again. `flash`
-means the box has had to move samples out of RAM into its flash memory,
-which only happens when unsent samples no longer fit in RAM.
+The 30 minutes run from the link loss that made the stream wait; a later
+connection that comes and goes without `resume` or `start` does not start
+them again.
+
+A stream is sent only to the connection whose `start` or `resume` the box
+applied. When that connection ends the stream waits, and a client that
+connects next gets no IMU packets until it writes `resume` or `start`.
+
+`flash` means the box has moved samples out of RAM into its flash memory.
+RAM holds 20 seconds of samples (8000). The box writes flash when the unsent
+samples and the last 10 seconds of sent ones no longer fit there together,
+that is when more than 10 seconds of samples are unsent: about 10 seconds
+into a link loss.
 
 `oldest_index` tells the client how far back it can ask. If the client asks
-`resume` for something older, the box sends from `oldest_index`; the gap shows
-up as a jump in `first_index`, and the lost samples are counted in `dropped`.
-If the client asks for something the box has not produced yet, it waits for
-that sample and sends nothing in the meantime.
+`resume` for something older, the box sends from the oldest sample it holds;
+the gap shows up as a jump in `first_index`. If the client asks for
+something the box has not produced yet, the box carries on with the next
+sample it produces.
+
+How much the box holds:
+
+- Samples it has not sent: 20 seconds in RAM and about 9.5 minutes more in
+  flash. Older ones are lost and counted in `dropped` at once.
+- Samples it has sent: at least the last 10 seconds (4000 samples), also
+  during a link loss and during the catch-up after it, because sent samples
+  that no longer fit in RAM go to flash with the unsent ones. This is what
+  lets a client ask again for packets that were on their way when the link
+  broke. The box holds less than that only after a link loss of more than
+  about 9 minutes (the flash is full and its oldest part is overwritten),
+  when a flash sector fails, or when the box has no flash partition (then
+  sent samples are held only as long as they stay in RAM).
+- Sent samples the box has given up are not counted when they go: the client
+  probably has them. They are counted in `dropped`, and flagged in the next
+  packet, when a `resume` asks for an index at or below them. The box
+  remembers 16 separate stretches of such samples; with more, the oldest
+  stretch is taken as received.
 
 `backlog` is how much the box still has to send. During catch-up after a
 `resume` it falls as the box sends; when it is near zero the client has caught up.
@@ -95,27 +123,86 @@ that sample and sends nothing in the meantime.
 | `resume` | `05` + u32 `next_index` (5 bytes) | Send again from sample `next_index`. Valid only as exactly 5 bytes; any other length is rejected. |
 
 Any other length or value is rejected. A status and a buffer notification
-follow every command.
+follow every command, and they are sent before any IMU packet the box sends
+after the command.
+
+The box applies a command a moment after the write, not inside it. A command
+written on a connection that has ended by then is dropped, so a write can be
+lost even though the phone reported it as done.
 
 `resume` only does something while a stream is running. The box sets its send
 position to `next_index` (no further than the next sample it will produce) and
-sends from the first sample it holds at or after that index. Sending
-`resume` twice is harmless. While no stream is running it changes nothing; the
-notifications that follow tell the client to send `start` instead.
+sends from the first sample it holds at or after that index. Sent samples at
+or after `next_index` that it no longer holds are counted in `dropped`.
+Writing `resume` twice loses nothing: the box may send the same samples
+twice, and nothing is counted twice. While no stream is running `resume`
+changes nothing; the notifications that follow tell the client to send
+`start` instead.
 
-## Reconnecting to a run that is still going
+## What a client does
+
+The client remembers two things about the run it records: its `run_id`, and
+the next index it needs (one past the last sample it stored).
+
+### Starting a run
+
+1. Read the buffer value and note its `run_id`.
+2. Write `start`, with response.
+3. The new run is the first buffer value, notified or read, whose `run_id`
+   differs from the one noted in step 1. Save that `run_id`; the next index
+   needed is 0. IMU packets that arrive before it belong to the old run and
+   are not stored. (A notification made just before the box applied `start`
+   can arrive after the write, so "the next notification" is not enough.)
+
+### Reconnecting to a run that is still going
 
 1. Connect and subscribe to the IMU stream, status and buffer.
 2. Read the status and the buffer.
-3. If the status says streaming and `run_id` is the one the client saved, send
-   `resume` with the next index the client needs (one past the last sample it
-   stored).
-4. Otherwise (not streaming, a different `run_id`, or `run_id` 0) send
-   `start`, and read the new `run_id` from the next buffer notification.
-5. About a second after sending `resume`, check the next buffer notification.
-   If it still says `waiting`, send `resume` again: a `resume` that arrives
-   at the same moment as a link loss can be lost. Sending it twice is
-   harmless.
+3. If the status says streaming and `run_id` is the one the client saved,
+   write `resume`, with response, with the next index it needs. Otherwise
+   (not streaming, a different `run_id`, or `run_id` 0) start a run as above.
+4. The first IMU packet that arrives is the answer to the `resume`: the box
+   sends none while it waits.
+5. If a buffer notification still says `waiting` one second after the
+   `resume` was written, write it again: the write was lost.
+6. If the notifications that follow the `resume` say not streaming, or carry
+   another `run_id`, the run ended in the meantime: start a run.
+
+### When the answer starts later than asked
+
+If the first packet after `resume(i)` has a `first_index` above `i`, the
+samples from `i` up to that `first_index` are gone for good. The client
+records the gap, carries on from that `first_index`, and never asks for them
+again. The box has counted them in `dropped`.
+
+### Repairing a gap while connected
+
+A jump in `first_index` on a live connection means packets were lost on the
+way, or samples were lost in the sensor. The client can ask for them again:
+
+1. Write `resume`, with response, with the next index it needs.
+2. Packets that were already on their way arrive first. They carry on where
+   the packet before them ended, or later. Set them aside.
+3. The answer is the first packet whose `first_index` is below the end
+   (`first_index + n`) of the packet before it: the stream went back. Drop
+   what was set aside (the box sends it again) and treat this packet as in
+   "When the answer starts later than asked".
+4. If the stream has not gone back two seconds after the `resume`, write it
+   once more. If it still has not gone back two seconds later, the box has
+   nothing to send again: keep what was set aside, record the gap before it
+   and carry on.
+
+### What goes into the file
+
+- A packet that starts below the next index the client needs holds samples
+  it already has (the box sends samples twice when `resume` was written
+  twice). It is never written to a `.pkraw` file: programs that read the
+  file begin a new run wherever `first_index` goes back. If such a packet
+  also carries newer samples, those are not stored either; the jump that
+  follows is repaired like any other.
+- A packet sent during a catch-up arrives long after its samples were
+  taken. The time of a sample comes from its index and the box time in the
+  status, never from when its packet arrived.
 
 ## Speed
 
@@ -123,8 +210,3 @@ Right after connecting, the client should ask for an ATT MTU of 247 and a high
 connection priority. The box fits up to 19 samples in a packet at that size;
 with the default MTU of 23 a packet carries only one, which is far too slow
 for 400 samples a second.
-
-While connected, the client can also repair a jump in `first_index` by sending
-`resume` with the index where the jump began. The box keeps at least the last
-10 seconds of sent samples for this. It then sends again from there, and the
-client discards the samples it already has.
