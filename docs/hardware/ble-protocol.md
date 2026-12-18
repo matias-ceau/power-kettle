@@ -68,7 +68,10 @@ and after every command).
 
 `waiting` means a stream is running, the Bluetooth link was lost, and the box
 sends nothing until it gets `resume` or `start`. It keeps sampling the whole
-time, with the same indices as before. `flash` means the box has had to move
+time, with the same indices as before. A stream that has waited 30 minutes
+for `resume` or `start` is stopped by the box, whether or not a client is
+connected (so a hung app that stays connected cannot keep the flash turning).
+Every new link loss while waiting starts the 30 minutes again. `flash` means the box has had to move
 samples out of RAM into its flash memory, which only happens when unsent
 samples no longer fit in RAM.
 
@@ -89,7 +92,7 @@ that sample and sends nothing in the meantime.
 | `stop` | `02` | End the stream. Buffers are cleared. |
 | `set_config` | `03` + u16 rate + u8 acc range + u16 gyro range (6 bytes) | Rate 100, 200, 400 or 800 Hz; accelerometer 2, 4, 8 or 16 g; gyroscope 125, 250, 500, 1000 or 2000 dps. Stops a running stream. |
 | `ping` | `04` | Does nothing except trigger a status and buffer notification. |
-| `resume` | `05` + u32 `next_index` (5 bytes) | Send again from sample `next_index`. |
+| `resume` | `05` + u32 `next_index` (5 bytes) | Send again from sample `next_index`. Valid only as exactly 5 bytes; any other length is rejected. |
 
 Any other length or value is rejected. A status and a buffer notification
 follow every command.
@@ -109,6 +112,10 @@ notifications that follow tell the client to send `start` instead.
    stored).
 4. Otherwise (not streaming, a different `run_id`, or `run_id` 0) send
    `start`, and read the new `run_id` from the next buffer notification.
+5. About a second after sending `resume`, check the next buffer notification.
+   If it still says `waiting`, send `resume` again: a `resume` that arrives
+   at the same moment as a link loss can be lost. Sending it twice is
+   harmless.
 
 ## Speed
 

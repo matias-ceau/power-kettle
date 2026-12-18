@@ -22,6 +22,7 @@ Contents
 6. [Flash the firmware](#6-flash-the-firmware)
 7. [First power-up checks](#7-first-power-up-checks)
 8. [Soak test (30 minutes)](#8-soak-test-30-minutes)
+   - [8a. Buffer checks (needs the Android app)](#8a-buffer-checks-needs-the-android-app)
 9. [Mounting on the bell](#9-mounting-on-the-bell)
 10. [Enabling GitHub Pages (one-time)](#10-enabling-github-pages-one-time)
 11. [Troubleshooting](#11-troubleshooting)
@@ -357,6 +358,23 @@ charges meanwhile. (With the switch ON it also works.)
    (tiny button on the board), plug it back in while holding it, release, then
    try again.
 
+**Boxes flashed before the buffer firmware need one more flash.** This
+firmware version changes how the chip's storage is laid out: it sets aside a
+part of the flash memory to hold sensor samples while the phone is away. The
+web flasher always writes the whole image, so one run of the steps above is
+enough. A box that was flashed with an older version must be flashed once
+more this way; flashing only the program, without the layout, leaves the box
+without that storage (it still works, but keeps only the last 20 seconds).
+After flashing, open the serial monitor (see the end of section 7) and reset
+the box: the log shows
+
+```
+[flash] pkring: 672 sectors
+```
+
+If it shows `[flash] no pkring partition: RAM buffer only (reflash the full
+image)` instead, flash again with the web flasher.
+
 For developers (needs PlatformIO and the repo checked out):
 
 ```bash
@@ -489,6 +507,105 @@ draw. Keep the numbers; they tell you the real runtime.
 If it does not pass: more than 1 run means the phone and sensor disconnected;
 gaps mean data was lost (phone too far away, Chrome in the background, battery
 saver). Try again closer; if it keeps happening, tell me and bring the file.
+
+## 8a. Buffer checks (needs the Android app)
+
+The firmware keeps sampling when the phone's Bluetooth link drops. It holds
+the samples (the last 20 seconds in its memory, then up to about 9.5 minutes
+in its flash storage) and sends them when the phone asks again. These checks
+prove that on the real box. Nothing here has run on hardware yet, so your
+numbers are the first.
+
+Checks 1 and 2 need only the box and the record page. **Checks 3 to 7 wait
+for the Android app (part 3)**, because only the app asks the box to send
+again after a drop. The record page does not: after a drop it starts a new
+run, as before.
+
+What you need: the box with the new firmware (section 6), a computer with the
+serial monitor open (`pio device monitor -b 115200`, or any serial terminal at
+115200 baud) and the USB cable in the C3, the phone, and a clock. The cable
+powers the box, so the switch can be either way. For checks 3 to 8 leave the
+cable in and the box on the desk, within 1 m of the phone.
+
+**How to read the serial log.** Lines you will see, and what they mean:
+
+| Line | Meaning |
+|---|---|
+| `[ble] link lost: stream continues into the buffer` | The phone went away; the box keeps sampling. Good. |
+| `[cmd] resume from N: sending` | The phone came back and asked for the samples from number N. Good. |
+| `[cmd] resume from N: ignored, not streaming` | The box was not recording any more (for example it was switched off and on). The app should start a new run. |
+| `[imu] FIFO loss: ~N frames skipped` | The box was too late reading the sensor and lost samples. **This is the line to watch for.** |
+| `[ble] no resume for 30 min: stream stopped` | The phone never came back and the box gave up (check 8). |
+
+For every drop test below: start a recording in the app, wait about 20
+seconds, then do the drop as written, wait until the app has caught up, tap
+Stop and save, and read the summary the app shows (number of runs, number of
+gaps).
+
+### The checks
+
+1. **Boot log.** Reset the box with the serial monitor open (unplug and plug
+   the cable). Read the lines `[flash] pkring: ...` and `[boot] free heap ...`.
+   (Free heap is the working memory the box has left. The Bluetooth part needs
+   a good share of it, so too little would make connections fail.)
+2. **Soak test as before.** Do the 30-minute soak test of section 8 again with
+   the web record page and compare with its pass table. Nothing changed for
+   the page: it starts a new run on reconnect. As an extra, in the middle of
+   a recording switch the phone's Bluetooth off for 10 seconds and on again:
+   the page reconnects and the record shows 2 runs (as it did before).
+3. **Short drop, 10 seconds.** Phone Bluetooth off for 10 seconds, then on.
+4. **One-minute drop.** Phone Bluetooth off for 60 seconds, then on. During
+   this the box writes to its flash storage. Erasing flash takes time, and
+   the sensor can hold only about 0.2 seconds of samples, so this proves the
+   box reads the sensor in time.
+5. **Eight-minute drop.** Phone Bluetooth off for 8 minutes, then on. The box
+   now holds nearly all of its capacity. Time how long the app takes to catch
+   up.
+6. **Twelve-minute drop.** Phone Bluetooth off for 12 minutes, then on. This
+   is more than the box can hold, so it must lose the oldest part and say so.
+7. **Box switched off and on in the middle of a session.** Record, switch the
+   box OFF, wait 10 seconds, switch ON, let the app reconnect.
+8. **Phone never comes back (optional, 35 minutes).** Record, switch the
+   phone's Bluetooth off (or take the phone out of range) and leave it for 35
+   minutes. Then switch Bluetooth on and start a new recording.
+
+### Pass table
+
+| # | What you see | Pass |
+|---|---|---|
+| 1 | `[flash] pkring: 672 sectors` | Present. |
+| 1 | `[boot] free heap N` | N is **60,000 or more**. |
+| 2 | Section 8 pass table | Same as before: 1 run, about 400 Hz, 0 gaps. |
+| 2 | The 10 s drop on the record page | 2 runs, no error banner that stays. |
+| 3 | App summary | **1 run, 0 gaps.** Serial log: `link lost`, then `resume from`. |
+| 4 | App summary | **1 run, 0 gaps.** |
+| 4 | Serial log | **No** `[imu] FIFO loss` line anywhere between `link lost` and `resume from`. |
+| 5 | App summary | **1 run, 0 gaps.** |
+| 5 | Catch-up | The app's catch-up display ends **within about 2 minutes** of the phone's Bluetooth coming back. The link stays connected the whole time. |
+| 5 | Serial log | **No** `[imu] FIFO loss` line. |
+| 6 | App summary | **1 run, with one gap of roughly 2 to 3 minutes** (it may show as two gaps next to each other). The app shows the gap. |
+| 6 | Serial log | No `[imu] FIFO loss` line (the lost part is the oldest samples, dropped on purpose, not missed by the sensor). |
+| 7 | App summary | The session continues as a **second run** (2 runs). The serial log shows the box booting again. |
+| 8 | Serial log | `[ble] no resume for 30 min: stream stopped` about 30 minutes after the phone went away, then the new recording starts normally. |
+
+### If a check fails
+
+| Check | What it means and what to do |
+|---|---|
+| 1: line says `no pkring partition` | The box was not flashed with the whole image. Flash it again with the web flasher (section 6). |
+| 1: no line at all | The firmware is an old one, or the serial monitor opened too late. Reset the box with the monitor already open. |
+| 1: free heap below 60,000 | Write the number down and tell the developer. Do not go on to checks 3 to 7 until it is looked at. |
+| 2: fails | Same advice as section 8: closer, Chrome in front, battery saver off. If it only fails with this firmware, tell the developer: the firmware changed and the page did not. |
+| 3: a gap or two runs | The app did not ask the box to send again, or asked too late. Note whether the log shows `resume from`. If it does not, it is the app (part 3). If it does and there is still a gap, tell the developer. |
+| 4 or 5: a gap, or a `[imu] FIFO loss` line | **Write down the numbers and send them to the developer**: the length of the drop, the exact log lines with their text, how many gaps the app shows, how long catch-up took. The firmware design is revisited then (flash erasing too slowly for the sensor's small memory is the likely cause), as the design says. |
+| 5: catch-up takes much more than 2 minutes | Send the time and the phone model to the developer. Check the phone is within 1 m and the app is in front. |
+| 6: no gap, or a much larger or smaller gap | Send the length of the drop and the gap the app shows. |
+| 7: it shows 1 run with a hole, or the app does not continue | Send the serial log from switch-on. |
+| 8: no `stream stopped` line | Send the log. Most likely the phone connected again by itself and asked for the stream, which is fine. |
+
+A `[cmd] resume from ...` that appears at the same moment as `link lost`, with
+the app still showing "waiting" a second later, can happen: the app should
+send `resume` again. If it does not, tell the developer.
 
 ## 9. Mounting on the bell
 
