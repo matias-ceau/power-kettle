@@ -71,9 +71,9 @@ sends nothing until it gets `resume` or `start`. It keeps sampling the whole
 time, with the same indices as before. A stream that has waited 30 minutes
 for `resume` or `start` is stopped by the box, whether or not a client is
 connected (so a hung app that stays connected cannot keep the flash turning).
-Every new link loss while waiting starts the 30 minutes again. `flash` means the box has had to move
-samples out of RAM into its flash memory, which only happens when unsent
-samples no longer fit in RAM.
+Every new link loss while waiting starts the 30 minutes again. `flash`
+means the box has had to move samples out of RAM into its flash memory,
+which only happens when unsent samples no longer fit in RAM.
 
 `oldest_index` tells the client how far back it can ask. If the client asks
 `resume` for something older, the box sends from `oldest_index`; the gap shows
