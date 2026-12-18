@@ -47,9 +47,9 @@ uint32_t last_send_ms = 0;
 uint32_t last_status_ms = 0;
 uint32_t last_imu_retry_ms = 0;
 uint32_t last_adv_check_ms = 0;
-// millis() when the loop last saw a client (connected, or the disconnect
-// itself): the abandon timer runs from here.
-uint32_t last_client_ms = 0;
+// millis() when the stream became `waiting` (link lost): the abandon timer
+// runs from here until `resume` or `start` clears `waiting`.
+uint32_t waiting_since_ms = 0;
 bool status_due = false;
 uint16_t battery_mv = 0;  // latest raw reading, reported in the status
 pk::LowBattery low_battery(kLowBatteryMv, kLowBatteryClearMv);
@@ -253,8 +253,8 @@ void loop() {
   uint32_t now = millis();
 
   // The slide switch is the only power control: nothing here sleeps or stops
-  // advertising on its own; a stream stops on its own only after kAbandonMs
-  // without a client.
+  // advertising on its own; a stream stops on its own only after waiting
+  // kAbandonMs for `resume`.
   process_commands();
 
   // Advertising is restarted by BleLink's disconnect callback. A stream keeps
@@ -262,15 +262,14 @@ void loop() {
   // `resume` (or `start`).
   if (ble.take_disconnected()) {
     core->link_lost();
-    last_client_ms = now;
+    waiting_since_ms = now;
     if (core->streaming()) Serial.println("[ble] link lost: stream continues into the buffer");
   }
-  // Updated on every connected pass too, so a disconnect that lands between
-  // the check above and this one cannot meet a stale time.
-  if (ble.connected()) last_client_ms = now;
-  if (core->streaming() && !ble.connected() && now - last_client_ms >= kAbandonMs) {
+  // Connected or not: a client that never asks for the stream again must not
+  // keep the flash ring turning forever.
+  if (core->waiting() && now - waiting_since_ms >= kAbandonMs) {
     core->stop();
-    Serial.println("[ble] no client for 30 min: stream stopped");
+    Serial.println("[ble] no resume for 30 min: stream stopped");
   }
 
   if (!imu_ok && now - last_imu_retry_ms >= 1000) {

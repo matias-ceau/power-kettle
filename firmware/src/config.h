@@ -31,7 +31,7 @@ constexpr size_t kSegments = 16;
 constexpr size_t kFlashSectors = 672;
 constexpr size_t kSectorSamples = 340;
 constexpr size_t kHistorySamples = 4000;
-// A stream with no client for this long is stopped (flash is not written forever).
+// A stream left waiting for `resume` this long is stopped (flash is not written forever).
 constexpr uint32_t kAbandonMs = 30 * 60 * 1000;
 constexpr uint32_t kFifoPollMs = 25;         // fallback when INT1 edge is missed
 // Streaming but not one frame for this long (200 are due at 400 Hz): the
