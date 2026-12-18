@@ -10,7 +10,9 @@
 
 // Runs a fixed scenario and 600 generated operations on a fresh BoxCore and returns one
 // line per operation, "op args | result", each ending in '\n'. The Kotlin port replays
-// the same lines.
+// the same lines. After a change to the rules, refill the committed file from the
+// firmware directory: `pio test -e native -f test_core` (builds the program; the trace
+// test fails), then `PK_TRACE_FILL=1 .pio/build/native/program > test/test_core/box_trace.inc`.
 namespace trace {
 
 using namespace pk;
@@ -39,7 +41,7 @@ class Runner {
   }
   void resume(uint32_t i) {
     bool ok = core_.resume(i);
-    line("resume " + num(i), ok ? "1" : "0");
+    line("resume " + num(i), std::string(ok ? "1" : "0") + " " + num(core_.dropped()));
   }
   void skip(uint32_t n) {
     core_.skip(n);
@@ -149,6 +151,15 @@ inline std::string run_trace() {
   r.add(2); tail();
   r.peek(5, 1); tail();
   r.peek(5, 1); tail();
+  r.pkt(5, 1); tail();
+  // Sent samples are given up, then asked for again: counted once.
+  r.add(40); tail();
+  rep(8, [&] { r.pkt(5, 1); });
+  r.add(2); tail();
+  r.resume(20); tail();
+  r.resume(20); tail();
+  r.pkt(5, 1); tail();
+  r.resume(10); tail();
   r.pkt(5, 1); tail();
 
   uint32_t lcg = 12345;

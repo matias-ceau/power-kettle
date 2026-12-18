@@ -9,6 +9,11 @@ private fun u32(v: Long): Long = v and U32
  * flash sectors (oldest), the staging sector, then the RAM ring (newest). Flash is an in-memory
  * array that never fails; [flashErases] and [flashWrites] count the device calls the firmware
  * store would make. A sample is six shorts; the cursor is a sample index ("sent" = index < cursor).
+ *
+ * A sent sample is given up only while the ring holds [history] newer sent ones (or when the
+ * flash ring is full). It is not counted lost then: it normally arrived. The store remembers
+ * which indices went that way (up to [segments] runs of consecutive indices) and counts them
+ * lost if the send position is later set back to or below them.
  */
 class SampleStore(
     private val ramSamples: Int,
@@ -35,6 +40,11 @@ class SampleStore(
     private var next = 0L
     private var lost = 0L
 
+    // runs [first, end) of sent samples given up and never counted lost, in no order
+    private val goneFirst = LongArray(segments)
+    private val goneEnd = LongArray(segments)
+    private var goneN = 0
+
     // flash log: closed sectors end just before writeSector, oldest first
     private val flash = ShortArray(flashSectors * sectorSamples * 6)
     private val dirFirst = LongArray(flashSectors)
@@ -58,6 +68,7 @@ class SampleStore(
         runHead = 0
         runN = 0
         forgetFlashLog()
+        goneN = 0
         cursor = 0
         next = 0
         lost = 0
@@ -146,8 +157,27 @@ class SampleStore(
         cursor = u32(first + n)
     }
 
+    /**
+     * The send position becomes [index]. Sent samples given up at or after it can no longer
+     * arrive: they are counted lost now, and forgotten so that they count once.
+     */
     fun seek(index: Long) {
         cursor = u32(index)
+        var kept = 0
+        for (i in 0 until goneN) {
+            val first = goneFirst[i]
+            var end = goneEnd[i]
+            if (end > cursor) {
+                lost = u32(lost + end - (if (first > cursor) first else cursor))
+                end = cursor
+            }
+            if (end > first) {
+                goneFirst[kept] = first
+                goneEnd[kept] = end
+                kept++
+            }
+        }
+        goneN = kept
     }
 
     fun cursor(): Long = cursor
@@ -184,7 +214,7 @@ class SampleStore(
         return true
     }
 
-    /** Unsent samples lost since the last call. */
+    /** Samples lost since the last call: unsent ones that had to go, and sent ones given up that a later [seek] asked for. */
     fun takeLost(): Long {
         val n = lost
         lost = 0
@@ -282,10 +312,63 @@ class SampleStore(
         consumeRun()
         val sent = e < cursor
         if (sent && sentInRing() >= history) {
-            if (flashActive()) forgetFlashLog()
+            if (flashActive()) {
+                for (i in 0 until closed) {
+                    val d = closedSector(i)
+                    noteSentGone(dirFirst[d], dirCount[d])
+                }
+                noteSentGone(stageFirst, stageCount)
+                forgetFlashLog()
+            }
+            noteGone(e, 1)
             return
         }
         stage(e, s)
+    }
+
+    /** The samples [f, f + c) are given up: remembers the sent ones among them. */
+    private fun noteSentGone(f: Long, c: Int) = noteGone(f, (c - unsent(f, c)).toInt())
+
+    /**
+     * Remembers that the sent samples [first, first + count) were given up. The runs are kept
+     * joined: a run that touches another becomes part of it. When there are more than
+     * [segments] runs, the one with the lowest indices is dropped (those samples are then taken
+     * as received).
+     */
+    private fun noteGone(first: Long, count: Int) {
+        if (count == 0) return
+        val end = u32(first + count)
+        var before = goneN // run that ends at `first`
+        var after = goneN // run that starts at `end`
+        for (i in 0 until goneN) {
+            if (goneEnd[i] == first) before = i
+            if (goneFirst[i] == end) after = i
+        }
+        if (before < goneN && after < goneN) {
+            goneEnd[before] = goneEnd[after]
+            goneN--
+            goneFirst[after] = goneFirst[goneN]
+            goneEnd[after] = goneEnd[goneN]
+            return
+        }
+        if (before < goneN) {
+            goneEnd[before] = end
+            return
+        }
+        if (after < goneN) {
+            goneFirst[after] = first
+            return
+        }
+        var slot = goneN
+        if (goneN == segments) {
+            slot = 0
+            for (i in 1 until segments) if (goneFirst[i] < goneFirst[slot]) slot = i
+            if (first < goneFirst[slot]) return // the new run is the lowest itself
+        } else {
+            goneN++
+        }
+        goneFirst[slot] = first
+        goneEnd[slot] = end
     }
 
     private fun stage(e: Long, s: ShortArray) {
@@ -309,6 +392,7 @@ class SampleStore(
         if (closed == flashSectors) {
             val o = closedSector(0)
             lost = u32(lost + unsent(dirFirst[o], dirCount[o]))
+            noteSentGone(dirFirst[o], dirCount[o])
             closed--
         }
         stageCount = 0

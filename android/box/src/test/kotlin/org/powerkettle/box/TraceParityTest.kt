@@ -32,7 +32,7 @@ class TraceParityTest {
         "start" -> { core.start(args[0]); "-" }
         "stop" -> { core.stop(); "-" }
         "lost" -> { core.linkLost(); "-" }
-        "resume" -> if (core.resume(args[0])) "1" else "0"
+        "resume" -> "${if (core.resume(args[0])) 1 else 0} ${core.dropped}"
         "skip" -> { core.skip(args[0].toInt()); "-" }
         "add" -> {
             for (k in 0 until args[0].toInt()) {

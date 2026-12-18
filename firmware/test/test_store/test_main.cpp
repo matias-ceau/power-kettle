@@ -419,6 +419,94 @@ void test_store_flash_starts_when_history_no_longer_fits() {
   TEST_ASSERT_EQUAL_UINT32(0, fake.writes);
 }
 
+// Sent samples that were given up were never counted lost. When the send position goes
+// back to or below them they will never arrive: they are counted then, once.
+void test_store_seek_below_what_is_held_counts_the_sent_samples_given_up() {
+  Store st(nullptr, kHistory);
+  push_range(st, 0, 8);
+  expect_sent(st, 19, 0, 8);  // cursor 8
+  push_range(st, 8, 16);      // 0..7 leave, sent
+  TEST_ASSERT_EQUAL_UINT32(0, st.take_lost());
+  st.seek(4);
+  TEST_ASSERT_EQUAL_UINT32(4, st.take_lost());  // 4..7
+  st.seek(4);
+  TEST_ASSERT_EQUAL_UINT32(0, st.take_lost());  // asking twice adds nothing
+  expect_sent(st, 19, 8, 8);
+  st.seek(0);
+  TEST_ASSERT_EQUAL_UINT32(4, st.take_lost());  // 0..3 were not counted before
+  st.seek(0);
+  TEST_ASSERT_EQUAL_UINT32(0, st.take_lost());
+}
+
+void test_store_seek_does_not_count_a_sample_twice() {
+  Store st(nullptr, kHistory);
+  // 4 and 5 were lost in the sensor: the caller has counted them.
+  const uint32_t idx[] = {0, 1, 2, 3, 6, 7};
+  push_list(st, idx, 6);
+  expect_sent(st, 19, 0, 4);
+  expect_sent(st, 19, 6, 2);  // cursor 8
+  push_range(st, 8, 12);
+  st.seek(10);                // 10 and 11 are unsent again
+  push_range(st, 12, 20);     // 0..3, 6..9 leave sent; 10 and 11 leave unsent
+  TEST_ASSERT_EQUAL_UINT32(2, st.take_lost());
+  TEST_ASSERT_EQUAL_UINT32(12, st.oldest());
+  st.seek(2);
+  TEST_ASSERT_EQUAL_UINT32(6, st.take_lost());  // 2, 3, 6, 7, 8, 9
+  expect_sent(st, 19, 12, 8);
+}
+
+void test_store_seek_counts_sent_samples_lost_with_flash() {
+  {
+    // The full flash ring overwrites its oldest sector: its sent part was not counted.
+    FakeFlash<4, 4> fake;
+    Store st(&fake, kHistory);
+    push_range(st, 0, 12);
+    expect_sent(st, 2, 0, 2);  // cursor 2
+    push_range(st, 12, 24);    // sector 0..3 goes: 2 and 3 are counted, 0 and 1 were sent
+    TEST_ASSERT_EQUAL_UINT32(2, st.take_lost());
+    TEST_ASSERT_EQUAL_UINT32(4, st.oldest());
+    st.seek(1);
+    TEST_ASSERT_EQUAL_UINT32(1, st.take_lost());  // sample 1
+    expect_sent(st, 19, 4, 4);
+  }
+  {
+    // A sector that could not be written leaves a hole above samples still held: the
+    // sent samples in the hole are counted too.
+    FakeFlash<4, 4> fake;
+    SampleStore<8, 4, 4, 4> st(&fake, 7);  // history 7: here every sample that leaves is staged
+    push_range(st, 0, 8);
+    expect_sent(st, 7, 0, 7);  // cursor 7
+    push_range(st, 8, 12);     // 0..3 written to flash
+    TEST_ASSERT_EQUAL_UINT32(1, fake.writes);
+    fake.fail_next = 1;        // the erase for 4..7 fails
+    push_range(st, 12, 16);
+    TEST_ASSERT_EQUAL_UINT32(1, st.take_lost());  // 7 was unsent
+    TEST_ASSERT_EQUAL_UINT32(0, st.oldest());
+    st.seek(2);
+    TEST_ASSERT_EQUAL_UINT32(3, st.take_lost());  // 4, 5, 6; 2 and 3 are still held
+    expect_sent(st, 19, 2, 2);
+    expect_sent(st, 19, 8, 8);
+  }
+}
+
+// The store remembers K runs of sent samples it gave up; one more and the oldest run is
+// taken as received.
+void test_store_remembers_as_many_given_up_runs_as_index_runs() {
+  SampleStore<2, 4, 4, 4> st(nullptr, 0);
+  // five runs of two samples with a hole after each, all sent, then pushed out
+  for (uint32_t r = 0; r < 5; ++r) {
+    st.push(r * 4, make_sample(r * 4));
+    st.push(r * 4 + 1, make_sample(r * 4 + 1));
+    Sent a = send(st, 19);
+    TEST_ASSERT_EQUAL_UINT32(2, a.n);
+  }
+  st.push(20, make_sample(20));
+  st.push(21, make_sample(21));
+  TEST_ASSERT_EQUAL_UINT32(0, st.take_lost());
+  st.seek(0);
+  TEST_ASSERT_EQUAL_UINT32(8, st.take_lost());  // runs 4.., 8.., 12.., 16..; 0 and 1 are forgotten
+}
+
 void test_store_flash_failures_are_counted() {
   {
     FakeFlash<4, 4> fake;
@@ -479,6 +567,10 @@ int main(int, char**) {
   RUN_TEST(test_store_reader_at_staging_reaches_the_ring);
   RUN_TEST(test_store_sent_history_goes_to_flash_during_a_drop);
   RUN_TEST(test_store_flash_starts_when_history_no_longer_fits);
+  RUN_TEST(test_store_seek_below_what_is_held_counts_the_sent_samples_given_up);
+  RUN_TEST(test_store_seek_does_not_count_a_sample_twice);
+  RUN_TEST(test_store_seek_counts_sent_samples_lost_with_flash);
+  RUN_TEST(test_store_remembers_as_many_given_up_runs_as_index_runs);
   RUN_TEST(test_store_flash_failures_are_counted);
   RUN_TEST(test_store_clear_keeps_ring_position);
   return UNITY_END();

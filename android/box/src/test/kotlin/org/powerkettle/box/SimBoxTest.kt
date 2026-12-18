@@ -272,6 +272,33 @@ class SimBoxTest {
     }
 
     @Test
+    fun rewindBeyondWhatTheBoxHoldsIsCounted() {
+        val box = SimBox(source)
+        val phone = TestPhone(box)
+        phone.sync()
+        box.advance(60_000)
+        // The phone lost its last 30 s; the box holds the last 20 s, all of it sent.
+        val cut = phone.nextIndex - 12_000
+        val lost = phone.records.filter { it.type == REC_IMU && decodeImuPacket(it.payload).firstIndex >= cut }
+        val from = decodeImuPacket(lost.first().payload).firstIndex
+        phone.nextIndex = from
+        phone.records.removeAll(lost)
+        box.disconnect()
+        assertEquals(0L, status(box).droppedSamples)
+        phone.sync()
+        box.advance(10_000)
+        val runs = phone.recording().runs
+        assertEquals(1, runs.size)
+        val run = runs[0]
+        assertEquals(1, run.gaps.size, "gaps ${run.gaps}")
+        assertEquals(from - 1, run.gaps[0].first)
+        assertTrue(gapTotal(run) in 3900L..4100L, "gap of ${gapTotal(run)}")
+        assertEquals(gapTotal(run), status(box).droppedSamples)
+        assertRowsMatch(run, source, 0)
+        assertReachesEnd(run, box, phone)
+    }
+
+    @Test
     fun packetsLostInTheAirAreRecoveredByResume() {
         // Lost just before the link drops (the phone records whatever arrives after a loss, so
         // the drop follows the lost packets at once): resume asks for them again.

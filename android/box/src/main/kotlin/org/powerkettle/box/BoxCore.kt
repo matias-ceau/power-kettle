@@ -48,11 +48,16 @@ class BoxCore(val store: SampleStore) {
         havePacket = false
     }
 
-    /** Sending restarts at [nextIndex] (at most the next sample index). False when not streaming. */
+    /**
+     * Sending restarts at [nextIndex] (at most the next sample index). Samples at or after it
+     * that were sent and are no longer held are counted in [dropped] and flagged on the next
+     * packet. False and no change when not streaming.
+     */
     fun resume(nextIndex: Long): Boolean {
         if (!streaming) return false
         val i = u32(nextIndex)
         store.seek(if (i < sampleIndex) i else sampleIndex)
+        collectLost()
         waiting = false
         havePacket = false
         return true

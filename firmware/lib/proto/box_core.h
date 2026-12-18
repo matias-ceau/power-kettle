@@ -35,10 +35,12 @@ class BoxCore {
   }
 
   // Sending restarts at sample index `next_index` (at most the next sample index).
-  // False and no change when not streaming.
+  // Samples at or after it that were sent and are no longer held are counted in
+  // `dropped` and flagged on the next packet. False and no change when not streaming.
   bool resume(uint32_t next_index) {
     if (!streaming_) return false;
     store_.seek(next_index < sample_index_ ? next_index : sample_index_);
+    collect_lost();
     waiting_ = false;
     have_packet_ = false;
     return true;

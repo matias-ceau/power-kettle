@@ -23,6 +23,10 @@ struct FlashDev {
 // Sent samples stay held as history. With a flash device a sent sample is given up
 // only while the ring holds `history` newer sent ones (or when the flash ring is
 // full or fails); with none, as soon as the room is needed for new samples.
+//
+// A sent sample that is given up is not counted lost: it normally arrived. The store
+// remembers which indices went that way (up to K runs of consecutive indices), and
+// counts them lost if the send position is later set back to or below them.
 template <size_t N, size_t K, size_t S, size_t C>
 class SampleStore {
   static_assert(C <= 0xFFFF, "a directory entry counts samples in 16 bits");
@@ -34,6 +38,7 @@ class SampleStore {
     ring_.clear();
     runs_.clear();
     forget_flash_log();
+    gone_n_ = 0;
     cursor_ = 0;
     next_ = 0;
     lost_ = 0;
@@ -124,7 +129,28 @@ class SampleStore {
   }
 
   void advance(uint32_t first, size_t n) { cursor_ = first + static_cast<uint32_t>(n); }
-  void seek(uint32_t index) { cursor_ = index; }
+
+  // The send position becomes `index`. Sent samples given up at or after it can no
+  // longer arrive: they are counted lost now, and forgotten so that they count once.
+  void seek(uint32_t index) {
+    cursor_ = index;
+    size_t kept = 0;
+    for (size_t i = 0; i < gone_n_; ++i) {
+      uint32_t first = gone_first_[i];
+      uint32_t end = gone_end_[i];
+      if (end > index) {
+        lost_ += end - (first > index ? first : index);
+        end = index;
+      }
+      if (end > first) {
+        gone_first_[kept] = first;
+        gone_end_[kept] = end;
+        ++kept;
+      }
+    }
+    gone_n_ = kept;
+  }
+
   uint32_t cursor() const { return cursor_; }
   bool empty() const { return ring_.size() == 0; }
 
@@ -158,7 +184,8 @@ class SampleStore {
     return write_erased_;
   }
 
-  // Unsent samples lost since the last call.
+  // Samples lost since the last call: unsent ones that had to go, and sent ones given
+  // up that a later seek() asked for.
   uint32_t take_lost() {
     uint32_t n = lost_;
     lost_ = 0;
@@ -206,14 +233,70 @@ class SampleStore {
     runs_.consume(1);
     bool sent = e < cursor_;
     if (flash_ == nullptr) {
-      if (!sent) ++lost_;
+      if (sent) {
+        note_gone(e, 1);
+      } else {
+        ++lost_;
+      }
       return;
     }
     if (sent && sent_in_ring() >= history_) {
-      if (flash_active()) forget_flash_log();
+      if (flash_active()) {
+        for (size_t i = 0; i < closed_; ++i) {
+          const DirEntry& d = dir_[closed_sector(i)];
+          note_sent_gone(d.first, d.count);
+        }
+        note_sent_gone(stage_first_, stage_count_);
+        forget_flash_log();
+      }
+      note_gone(e, 1);
       return;
     }
     stage(e, s);
+  }
+
+  // The samples [f, f + c) are given up: remembers the sent ones among them.
+  void note_sent_gone(uint32_t f, size_t c) { note_gone(f, c - unsent(f, c)); }
+
+  // Remembers that the sent samples [first, first + count) were given up. The runs are
+  // kept joined: a run that touches another becomes part of it. When there are more
+  // than K runs, the one with the lowest indices is dropped (those samples are then
+  // taken as received).
+  void note_gone(uint32_t first, size_t count) {
+    if (count == 0) return;
+    uint32_t end = first + static_cast<uint32_t>(count);
+    size_t before = gone_n_;  // run that ends at `first`
+    size_t after = gone_n_;   // run that starts at `end`
+    for (size_t i = 0; i < gone_n_; ++i) {
+      if (gone_end_[i] == first) before = i;
+      if (gone_first_[i] == end) after = i;
+    }
+    if (before < gone_n_ && after < gone_n_) {
+      gone_end_[before] = gone_end_[after];
+      --gone_n_;
+      gone_first_[after] = gone_first_[gone_n_];
+      gone_end_[after] = gone_end_[gone_n_];
+      return;
+    }
+    if (before < gone_n_) {
+      gone_end_[before] = end;
+      return;
+    }
+    if (after < gone_n_) {
+      gone_first_[after] = first;
+      return;
+    }
+    size_t slot = gone_n_;
+    if (gone_n_ == K) {
+      slot = 0;
+      for (size_t i = 1; i < K; ++i)
+        if (gone_first_[i] < gone_first_[slot]) slot = i;
+      if (first < gone_first_[slot]) return;  // the new run is the lowest itself
+    } else {
+      ++gone_n_;
+    }
+    gone_first_[slot] = first;
+    gone_end_[slot] = end;
   }
 
   // Adds `e` to staging, flushing first if it does not continue the staged run, and
@@ -230,7 +313,8 @@ class SampleStore {
   // Writes the staged samples to the write sector (erasing it first unless erased
   // ahead) and closes it. When all S sectors are then closed, the oldest is forgotten
   // and its unsent samples counted lost. If the erase or the write fails, the staged
-  // unsent samples are counted lost. Staging is empty afterwards.
+  // unsent samples are counted lost. Sent samples that go either way are remembered
+  // as given up. Staging is empty afterwards.
   void flush() {
     bool ok = write_erased_ || flash_->erase(write_sector_);
     if (ok) ok = flash_->write(write_sector_, staging_, stage_count_);
@@ -242,10 +326,12 @@ class SampleStore {
       if (closed_ == S) {
         const DirEntry& oldest = dir_[closed_sector(0)];
         lost_ += unsent(oldest.first, oldest.count);
+        note_sent_gone(oldest.first, oldest.count);
         --closed_;
       }
     } else {
       lost_ += unsent(stage_first_, stage_count_);
+      note_sent_gone(stage_first_, stage_count_);
     }
     stage_count_ = 0;
   }
@@ -264,6 +350,11 @@ class SampleStore {
   uint32_t cursor_ = 0;
   uint32_t next_ = 0;  // one past the highest index pushed
   uint32_t lost_ = 0;
+
+  // Runs [first, end) of sent samples given up and never counted lost, in no order.
+  uint32_t gone_first_[K] = {};
+  uint32_t gone_end_[K] = {};
+  size_t gone_n_ = 0;
 
   // Flash log: closed sectors end just before write_sector_, oldest first.
   DirEntry dir_[S] = {};

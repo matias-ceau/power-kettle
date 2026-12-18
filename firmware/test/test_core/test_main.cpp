@@ -6,6 +6,7 @@
 #include <cstring>
 #include <string>
 
+#include "accounting.h"
 #include "box_core.h"
 #include "fake_flash.h"
 #include "proto.h"
@@ -311,6 +312,35 @@ void test_core_packets_in_the_air_survive_a_drop() {
   in_the_air_then_drop(36);  // the flash ring nearly full
 }
 
+// The phone asks for samples the box sent and no longer holds: they are counted in
+// `dropped` and the next packet carries the loss flag. Asking twice counts once.
+void test_core_resume_below_what_is_held_is_counted() {
+  Store st(nullptr, kHistory);
+  Core core(st);
+  core.start(7);
+  feed(core, 8);
+  send(core, 4);  // 0..3 arrive
+  send(core, 4);  // 4..7 never arrive
+  core.link_lost();
+  feed(core, 12);  // 0..7 leave sent, 8..11 leave unsent
+  TEST_ASSERT_EQUAL_UINT32(4, core.dropped());
+  TEST_ASSERT_TRUE(core.resume(4));
+  TEST_ASSERT_EQUAL_UINT32(8, core.dropped());
+  TEST_ASSERT_TRUE(core.resume(4));
+  TEST_ASSERT_EQUAL_UINT32(8, core.dropped());
+  Packet p = send(core, 19);
+  TEST_ASSERT_EQUAL_UINT32(12, p.first);
+  TEST_ASSERT_EQUAL_UINT8(8, p.n);
+  TEST_ASSERT_EQUAL_UINT8(1, p.flags);
+  TEST_ASSERT_EQUAL_UINT32(20, core.sample_index());  // 12 arrived + 8 dropped
+}
+
+// See accounting.h: random operations, in-air losses and drops on ten store shapes.
+void test_core_every_sample_is_received_or_counted() {
+  std::string error = accounting::run_all(40, 2000);
+  if (!error.empty()) TEST_FAIL_MESSAGE(error.c_str());
+}
+
 // The committed trace is a raw string starting with a newline after R"TRACE(.
 static const char kCommittedTrace[] =
 #include "box_trace.inc"
@@ -352,6 +382,8 @@ int main(int, char**) {
   RUN_TEST(test_core_restart_run);
   RUN_TEST(test_core_buffer_fields);
   RUN_TEST(test_core_packets_in_the_air_survive_a_drop);
+  RUN_TEST(test_core_resume_below_what_is_held_is_counted);
+  RUN_TEST(test_core_every_sample_is_received_or_counted);
   RUN_TEST(test_trace_matches_committed_file);
   return UNITY_END();
 }
