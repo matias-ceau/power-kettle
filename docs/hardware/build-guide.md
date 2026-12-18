@@ -105,7 +105,10 @@ smells, disconnect it and stop using it.
 
 ![Wiring diagram](wiring.svg)
 
-A printable one-page version of this guide: [build-sheet.pdf](build-sheet.pdf).
+A printable step-by-step version of this guide, two sides of A4 with a
+picture for each step: [build-sheet.pdf](build-sheet.pdf). It is the same
+circuit, built the perfboard way: the small parts go on the power board of
+section 9 first, then the modules are wired to it one at a time.
 
 Plain-text version of the same wiring (if the picture does not display, open
 [wiring.svg](wiring.svg) directly):
@@ -521,7 +524,9 @@ first:
 Where each part goes, to scale, with a hole map for a small perfboard that
 carries the diodes, the transistor and the resistors:
 [layout.svg](layout.svg) (redrawn and checked against the wiring table by
-`python docs/hardware/make_layout.py`).
+`python docs/hardware/make_layout.py`). The build sheet draws the same board
+hole by hole, one stage per picture (`python docs/hardware/make_sheet.py`
+redraws those from the same hole map).
 
 ![Box layout](layout.svg)
 
