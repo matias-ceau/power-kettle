@@ -48,7 +48,7 @@ jobs:
           # Write the dependency cache on every branch, not only main: without it each run
           # downloads the Kotlin/Android plugins again and Maven Central answers 429.
           cache-read-only: false
-      - run: ./gradlew :analysis:test :cli:test
+      - run: ./gradlew :analysis:test :cli:test :box:test
         working-directory: android
       # the 30-minute timings (batch, batch with gaps, live) in the phone's standard 256 MB heap
       - run: ./gradlew :analysis:slowTest

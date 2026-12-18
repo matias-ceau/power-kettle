@@ -1,0 +1,306 @@
+package org.powerkettle.box
+
+private const val U32 = 0xFFFFFFFFL
+
+private fun u32(v: Long): Long = v and U32
+
+/**
+ * Holds the samples of one stream in index order and remembers how far they were sent: closed
+ * flash sectors (oldest), the staging sector, then the RAM ring (newest). Flash is an in-memory
+ * array that never fails; [flashErases] and [flashWrites] count the device calls the firmware
+ * store would make. A sample is six shorts; the cursor is a sample index ("sent" = index < cursor).
+ */
+class SampleStore(
+    private val ramSamples: Int,
+    private val segments: Int,
+    private val flashSectors: Int,
+    private val sectorSamples: Int,
+    private val history: Int,
+) {
+    var flashErases = 0
+    var flashWrites = 0
+
+    // RAM ring
+    private val ring = ShortArray(ramSamples * 6)
+    private var ringHead = 0
+    private var ringCount = 0
+
+    // index runs of the ring's contents (oldest first)
+    private val runFirst = LongArray(segments)
+    private val runCount = IntArray(segments)
+    private var runHead = 0
+    private var runN = 0
+
+    private var cursor = 0L
+    private var next = 0L
+    private var lost = 0L
+
+    // flash log: closed sectors end just before writeSector, oldest first
+    private val flash = ShortArray(flashSectors * sectorSamples * 6)
+    private val dirFirst = LongArray(flashSectors)
+    private val dirCount = IntArray(flashSectors)
+    private var writeSector = 0
+    private var closed = 0
+    private var writeErased = false
+    private val staging = ShortArray(sectorSamples * 6)
+    private var stageFirst = 0L
+    private var stageCount = 0
+
+    /** Where the last [peek] started, and whether it reached the newest sample held. */
+    var peekFirst = 0L
+        private set
+    var peekAtEnd = true
+        private set
+
+    fun clear() {
+        ringHead = 0
+        ringCount = 0
+        runHead = 0
+        runN = 0
+        forgetFlashLog()
+        cursor = 0
+        next = 0
+        lost = 0
+    }
+
+    /** `index` is greater than every index held; [src] holds the sample at [srcOffset] (shorts). */
+    fun push(index: Long, src: ShortArray, srcOffset: Int) {
+        next = u32(index + 1)
+        while (!canAppend(index)) evictOldest()
+        if (ringCount == ramSamples) evictOldest()
+        val pos = ((ringHead + ringCount) % ramSamples) * 6
+        for (k in 0 until 6) ring[pos + k] = src[srcOffset + k]
+        ringCount++
+        append(index)
+    }
+
+    /**
+     * The next run of consecutive samples at or after the cursor, from one part of the log only.
+     * Copies up to [max] samples into [out] (rows of 6), sets [peekFirst] and [peekAtEnd], and
+     * returns the count (0 when nothing is held at or after the cursor).
+     */
+    fun peek(out: ShortArray, max: Int): Int {
+        peekFirst = cursor
+        peekAtEnd = true
+        for (i in 0 until closed) {
+            val sector = closedSector(i)
+            val f = dirFirst[sector]
+            val c = dirCount[sector]
+            val end = u32(f + c)
+            if (end <= cursor) continue
+            val start = if (cursor > f) cursor else f
+            val avail = u32(end - start).toInt()
+            val n = if (avail < max) avail else max
+            val base = (sector * sectorSamples + u32(start - f).toInt()) * 6
+            for (k in 0 until n * 6) out[k] = flash[base + k]
+            peekFirst = start
+            val newerHeld = i + 1 < closed || stageCount > 0 || runN != 0
+            peekAtEnd = !newerHeld && n == avail
+            return n
+        }
+        if (stageCount > 0) {
+            val end = u32(stageFirst + stageCount)
+            if (end > cursor) {
+                val start = if (cursor > stageFirst) cursor else stageFirst
+                val avail = u32(end - start).toInt()
+                val n = if (avail < max) avail else max
+                val off = u32(start - stageFirst).toInt()
+                for (k in 0 until n * 6) out[k] = staging[off * 6 + k]
+                peekFirst = start
+                peekAtEnd = runN == 0 && n == avail
+                return n
+            }
+        }
+        var before = 0
+        for (i in 0 until runN) {
+            val runF = runFirstAt(i)
+            val runC = runCountAt(i)
+            val runEnd = u32(runF + runC)
+            if (runEnd > cursor) {
+                val start = if (cursor > runF) cursor else runF
+                val avail = u32(runEnd - start).toInt()
+                val n = ringPeekAt(before + u32(start - runF).toInt(), out, if (avail < max) avail else max)
+                peekFirst = start
+                peekAtEnd = (i + 1 == runN) && n == avail
+                return n
+            }
+            before += runC
+        }
+        peekFirst = cursor
+        return 0
+    }
+
+    fun advance(first: Long, n: Int) {
+        cursor = u32(first + n)
+    }
+
+    fun seek(index: Long) {
+        cursor = u32(index)
+    }
+
+    fun cursor(): Long = cursor
+
+    fun isEmpty(): Boolean = ringCount == 0
+
+    /** Index of the oldest sample held; the next sample index when nothing is held. */
+    fun oldest(): Long {
+        if (closed > 0) return dirFirst[closedSector(0)]
+        if (stageCount > 0) return stageFirst
+        return if (runN == 0) next else runFirstAt(0)
+    }
+
+    /** Samples held with index >= cursor. */
+    fun backlog(): Long {
+        var total = 0L
+        for (i in 0 until closed) {
+            val d = closedSector(i)
+            total += unsent(dirFirst[d], dirCount[d])
+        }
+        total += unsent(stageFirst, stageCount)
+        for (i in 0 until runN) total += unsent(runFirstAt(i), runCountAt(i))
+        return u32(total)
+    }
+
+    /** The flash log holds samples: a closed sector, or staged samples. */
+    fun flashActive(): Boolean = closed > 0 || stageCount > 0
+
+    /** Erases the write sector ahead while the flash log is active; at most one erase per call. */
+    fun service(): Boolean {
+        if (!flashActive() || writeErased) return false
+        flashErase()
+        writeErased = true
+        return true
+    }
+
+    /** Unsent samples lost since the last call. */
+    fun takeLost(): Long {
+        val n = lost
+        lost = 0
+        return n
+    }
+
+    // ---- index runs
+    private fun runFirstAt(i: Int) = runFirst[(runHead + i) % segments]
+    private fun runCountAt(i: Int) = runCount[(runHead + i) % segments]
+
+    private fun extendsBack(index: Long): Boolean {
+        if (runN == 0) return false
+        val b = (runHead + runN - 1) % segments
+        return u32(runFirst[b] + runCount[b]) == index
+    }
+
+    private fun canAppend(index: Long) = extendsBack(index) || runN < segments
+
+    private fun append(index: Long) {
+        if (extendsBack(index)) {
+            runCount[(runHead + runN - 1) % segments]++
+            return
+        }
+        val p = (runHead + runN) % segments
+        runFirst[p] = index
+        runCount[p] = 1
+        runN++
+    }
+
+    private fun consumeRun() {
+        if (runN == 0) return
+        runFirst[runHead] = u32(runFirst[runHead] + 1)
+        runCount[runHead]--
+        if (runCount[runHead] == 0) {
+            runHead = (runHead + 1) % segments
+            runN--
+        }
+    }
+
+    // ---- ring
+    private fun ringPeekAt(offset: Int, out: ShortArray, max: Int): Int {
+        if (offset >= ringCount) return 0
+        val avail = ringCount - offset
+        val n = if (avail < max) avail else max
+        for (i in 0 until n) {
+            val p = ((ringHead + offset + i) % ramSamples) * 6
+            for (k in 0 until 6) out[i * 6 + k] = ring[p + k]
+        }
+        return n
+    }
+
+    // ---- flash
+    private fun flashErase() {
+        flashErases++
+    }
+
+    private fun flashWrite() {
+        flashWrites++
+    }
+
+    /** Samples of the run [f, f + c) at or after the cursor. */
+    private fun unsent(f: Long, c: Int): Long {
+        var sent = 0L
+        if (cursor > f) sent = u32(cursor - f)
+        if (sent > c) sent = c.toLong()
+        return c - sent
+    }
+
+    private fun closedSector(i: Int) = (writeSector + flashSectors - closed + i) % flashSectors
+
+    /** Samples in the ring with index below the cursor. */
+    private fun sentInRing(): Long {
+        var total = 0L
+        for (i in 0 until runN) total += runCountAt(i) - unsent(runFirstAt(i), runCountAt(i))
+        return total
+    }
+
+    /** Removes the ring's oldest sample and decides where it goes (see the store rules). */
+    private fun evictOldest() {
+        val e = if (runN > 0) runFirst[runHead] else 0L
+        val pos = ringHead * 6
+        val s = ShortArray(6) { ring[pos + it] }
+        if (ringCount > 0) {
+            ringHead = (ringHead + 1) % ramSamples
+            ringCount--
+        }
+        consumeRun()
+        val sent = e < cursor
+        if (!flashActive()) {
+            if (!sent) stage(e, s)
+            return
+        }
+        if (sent && sentInRing() >= history) {
+            forgetFlashLog()
+            return
+        }
+        stage(e, s)
+    }
+
+    private fun stage(e: Long, s: ShortArray) {
+        val continues = e == u32(stageFirst + stageCount)
+        if (stageCount > 0 && (!continues || stageCount == sectorSamples)) flush()
+        if (stageCount == 0) stageFirst = e
+        for (k in 0 until 6) staging[stageCount * 6 + k] = s[k]
+        stageCount++
+        if (stageCount == sectorSamples) flush()
+    }
+
+    private fun flush() {
+        if (!writeErased) flashErase()
+        for (k in 0 until stageCount * 6) flash[writeSector * sectorSamples * 6 + k] = staging[k]
+        flashWrite()
+        writeErased = false
+        dirFirst[writeSector] = stageFirst
+        dirCount[writeSector] = stageCount
+        writeSector = (writeSector + 1) % flashSectors
+        closed++
+        if (closed == flashSectors) {
+            val o = closedSector(0)
+            lost = u32(lost + unsent(dirFirst[o], dirCount[o]))
+            closed--
+        }
+        stageCount = 0
+    }
+
+    /** Drops every closed sector and the staged samples; the write position is kept. */
+    private fun forgetFlashLog() {
+        closed = 0
+        stageCount = 0
+    }
+}
