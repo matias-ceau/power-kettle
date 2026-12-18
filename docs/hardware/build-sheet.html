@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>Power Kettle build sheet</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The step pictures between the fig markers are drawn by make_sheet.py: change them there. -->
 <style>
   @page { size: A4; margin: 0; }
   :root {
@@ -16,47 +17,25 @@
   body { font-family: Inter, "Helvetica Neue", Arial, sans-serif; color: var(--ink); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .page { width: 210mm; height: 297mm; background: var(--paper); margin: 6mm auto; padding: 6.5mm 7.5mm 5mm; position: relative; overflow: hidden; display: flex; flex-direction: column; }
   @media print { html, body { background: none; } .page { margin: 0; page-break-after: always; } .page:last-child { page-break-after: auto; } }
-  .mono { font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; }
 
   /* header */
   header { display: flex; align-items: center; gap: 4mm; padding-bottom: 2.2mm; border-bottom: 1mm solid var(--ink); }
   header .logo { width: 12mm; height: 12mm; flex: none; }
   header h1 { font-family: "Inter Display", Inter, sans-serif; font-weight: 900; font-size: 22pt; line-height: 0.95; letter-spacing: -0.02em; margin: 0; }
   header h1 span { color: var(--accent); }
-  header .tag { font-size: 8pt; color: var(--mute); margin-top: 1mm; letter-spacing: 0.01em; }
-  header .side { margin-left: auto; text-align: right; }
-  header .side b { display: block; font-family: "Inter Display", Inter, sans-serif; font-weight: 800; font-size: 12pt; letter-spacing: 0.08em; text-transform: uppercase; }
-  header .side i { font-style: normal; font-size: 7.5pt; color: var(--mute); }
+  header .tag { font-size: 8pt; color: var(--mute); margin-top: 1mm; letter-spacing: 0.01em; white-space: nowrap; }
+  header .how { margin-left: auto; max-width: 96mm; font-size: 6.6pt; line-height: 1.33; color: #333a46; }
+  header .how b { color: var(--ink); }
   header.slim h1 { font-size: 17pt; }
   header.slim .logo { width: 10mm; height: 10mm; }
 
-  h2 { font-family: "Inter Display", Inter, sans-serif; font-weight: 800; font-size: 8.5pt; letter-spacing: 0.14em; text-transform: uppercase; margin: 0 0 1.6mm; display: flex; align-items: center; gap: 2mm; }
-  h2::after { content: ""; flex: 1; height: 0.25mm; background: var(--line); }
-  section { margin-top: 2.2mm; }
-
-  /* how it works */
-  .flow { display: flex; align-items: stretch; gap: 0; }
-  .node { flex: 1; background: var(--cream); border: 0.3mm solid var(--line); border-radius: 1.6mm; padding: 1.6mm 1.4mm; text-align: center; }
-  .node b { display: block; font-size: 8pt; font-weight: 700; }
-  .node i { display: block; font-style: normal; font-size: 6pt; color: var(--mute); line-height: 1.25; margin-top: 0.4mm; }
-  .node.hot { background: var(--ink); border-color: var(--ink); color: #fff; }
-  .node.hot i { color: #c9ced6; }
-  .node.sense { background: var(--teal-soft); border-color: #9fd0cb; }
-  .arrow { flex: none; width: 5.5mm; display: flex; align-items: center; justify-content: center; color: var(--accent); font-size: 10pt; font-weight: 800; }
-  .arrow.air { color: var(--teal); letter-spacing: -0.1em; }
-  .explain { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm; margin-top: 2.2mm; }
-  .explain div { font-size: 6.6pt; line-height: 1.36; color: #333a46; }
-  .explain b { color: var(--ink); font-weight: 700; }
-  .explain .k { display: inline-block; font-size: 5.6pt; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: #fff; background: var(--accent); border-radius: 0.8mm; padding: 0.2mm 1.2mm; margin-right: 1mm; vertical-align: 0.15mm; }
-  .explain .k.t { background: var(--teal); }
-  .explain .k.d { background: var(--ink); }
-
-  /* wiring */
-  .wirebox { border: 0.3mm solid var(--line); border-radius: 2mm; background: #fcfbf7; padding: 1.5mm 1.5mm 0.5mm; }
+  /* wiring diagram */
+  section.top { margin-top: 2.2mm; display: grid; grid-template-columns: 1fr 30mm; gap: 2.5mm; align-items: stretch; }
+  .wirebox { align-self: start; border: 0.3mm solid var(--line); border-radius: 2mm; background: #fcfbf7; padding: 1.5mm 1.5mm 0.5mm; }
   svg.wiring { width: 100%; height: auto; display: block; font-family: Inter, Arial, sans-serif; }
   svg.wiring .box { fill: #eef1f6; stroke: #222; stroke-width: 2; }
-  svg.wiring .reg { fill: #e6f2e6; stroke: #222; stroke-width: 2; }
   svg.wiring .part { fill: #e9edf3; stroke: #222; stroke-width: 2; }
+  svg.wiring .onb { fill: #dce8f7; stroke: #1f5fbf; stroke-width: 2; }
   svg.wiring .warn { fill: #fff1c2; stroke: #8a5a00; stroke-width: 2; }
   svg.wiring .ttl { font-size: 17px; font-weight: 800; fill: #111; }
   svg.wiring .lbl { font-size: 13.5px; fill: #111; }
@@ -68,82 +47,106 @@
   svg.wiring .pos { stroke: #b3261e; } svg.wiring .v5 { stroke: #e8590c; } svg.wiring .v33 { stroke: #c2185b; }
   svg.wiring .gnd { stroke: #222; } svg.wiring .bm { stroke: #0b7a75; } svg.wiring .sda { stroke: #1f5fbf; }
   svg.wiring .scl { stroke: #1e7a3c; } svg.wiring .int { stroke: #b4600a; } svg.wiring .mid { stroke: #7b3fa0; }
+  svg.wiring .chg { stroke: #8a5a00; }
   svg.wiring .dot { fill: #111; }
-  .legend { display: flex; flex-wrap: wrap; gap: 0.8mm 4mm; font-size: 6.4pt; color: #333a46; margin-top: 1.4mm; }
+  .legend { display: flex; flex-wrap: nowrap; white-space: nowrap; justify-content: space-between; gap: 2mm; font-size: 6.3pt; color: #333a46; margin-top: 1.3mm; }
   .legend span { display: inline-flex; align-items: center; gap: 1.2mm; }
-  .legend i { width: 6mm; height: 0.9mm; border-radius: 1mm; display: inline-block; }
-
-  /* bottom of side 1 */
-  .trio { display: grid; grid-template-columns: 1.25fr 1fr 0.95fr; gap: 4mm; }
-  .parts { columns: 2; column-gap: 3mm; font-size: 6.9pt; line-height: 1.3; margin: 0; padding: 0; list-style: none; }
-  .parts li { break-inside: avoid; padding-left: 3.6mm; position: relative; margin-bottom: 0.75mm; }
-  .parts li::before, .do li::before { content: ""; position: absolute; left: 0; top: 0.3mm; width: 1.9mm; height: 1.9mm; border: 0.3mm solid var(--ink); border-radius: 0.4mm; background: #fff; }
-  .parts em { font-style: normal; color: var(--mute); }
-  .rules { background: var(--red-soft); border: 0.4mm solid var(--red); border-radius: 2mm; padding: 2.4mm 2.8mm; }
-  .rules h2 { color: var(--red); } .rules h2::after { background: #e9b3ad; }
-  .rules ol { margin: 0; padding-left: 4mm; font-size: 7pt; line-height: 1.34; }
-  .rules li { margin-bottom: 1.1mm; } .rules li:last-child { margin-bottom: 0; }
-  .ident svg { width: 100%; height: auto; display: block; }
-  .ident p { font-size: 6.3pt; color: #333a46; line-height: 1.32; margin: 1mm 0 0; }
-
-  footer { margin-top: auto; padding-top: 2mm; display: flex; justify-content: space-between; font-size: 6pt; color: var(--mute); border-top: 0.25mm solid var(--line); }
+  .legend i { width: 5mm; height: 0.9mm; border-radius: 1mm; display: inline-block; }
+  .legend i.sq { width: 3mm; height: 2.2mm; border-radius: 0.5mm; background: #dce8f7; border: 0.3mm solid #1f5fbf; }
+  aside { display: flex; flex-direction: column; gap: 1.5mm; }
+  aside .rule { background: var(--red-soft); border-left: 0.9mm solid var(--red); border-radius: 0.8mm; padding: 1.2mm 1.6mm; font-size: 6.5pt; line-height: 1.27; }
+  aside .tip { font-size: 6.4pt; line-height: 1.3; background: var(--cream); border-radius: 0.8mm; padding: 1.1mm 1.6mm; }
+  aside .tip:first-of-type { margin-top: auto; }
+  .ebc { font-family: "JetBrains Mono", monospace; font-size: 8.5pt; letter-spacing: 0.05em; }
 
   /* steps */
-  .steps { columns: 3; column-gap: 4mm; margin-top: 2.4mm; column-rule: 0.25mm solid var(--line); }
-  .step { break-inside: avoid; display: grid; grid-template-columns: 6.2mm 1fr; column-gap: 1mm; padding: 0; margin-bottom: 2.3mm; }
-  .step .n { font-family: "Inter Display", Inter, sans-serif; font-weight: 900; font-size: 17pt; line-height: 0.85; color: var(--accent); letter-spacing: -0.05em; }
-  .step h3 { font-family: "Inter Display", Inter, sans-serif; font-size: 8.6pt; font-weight: 800; margin: 0; line-height: 1.1; }
-  .step .state { font-size: 5.2pt; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--teal); margin: 0.3mm 0 0.7mm; }
-  .do { list-style: none; margin: 0; padding: 0; font-size: 7.05pt; line-height: 1.28; }
-  .do li { position: relative; padding-left: 3.1mm; margin-bottom: 0.45mm; }
+  .cols3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 4mm; margin-top: 3mm; }
+  .cols3 > .step + .step { border-left: 0.25mm solid var(--line); padding-left: 4mm; margin-left: -2mm; }
+  .step { display: grid; grid-template-columns: 6.6mm 1fr; column-gap: 1mm; align-content: start; }
+  .step .n { font-family: "Inter Display", Inter, sans-serif; font-weight: 900; font-size: 18pt; line-height: 0.85; color: var(--accent); letter-spacing: -0.05em; }
+  .step h3 { font-family: "Inter Display", Inter, sans-serif; font-size: 9.2pt; font-weight: 800; margin: 0; line-height: 1.1; }
+  .step .state { font-size: 5.4pt; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--teal); margin: 0.3mm 0 0.8mm; }
+  .do { list-style: none; margin: 0; padding: 0; font-size: 7.2pt; line-height: 1.29; }
+  .do li { position: relative; padding-left: 3.2mm; margin-bottom: 0.5mm; }
+  .do li::before { content: ""; position: absolute; left: 0; top: 0.3mm; width: 1.9mm; height: 1.9mm; border: 0.3mm solid var(--ink); border-radius: 0.4mm; background: #fff; }
   .do b { font-weight: 700; }
-  .v { font-family: "JetBrains Mono", monospace; font-size: 6.1pt; font-weight: 700; background: var(--accent-soft); border-radius: 0.8mm; padding: 0 1mm; white-space: nowrap; }
+  .v { font-family: "JetBrains Mono", monospace; font-size: 6.2pt; font-weight: 700; background: var(--accent-soft); border-radius: 0.8mm; padding: 0 1mm; white-space: nowrap; }
   .v.bad { background: var(--red-soft); color: var(--red); }
-  .subh { font-size: 5.6pt; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; margin: 1.2mm 0 0.7mm; color: var(--ink); }
-  .why { font-size: 5.95pt; line-height: 1.3; color: #4a5361; margin: 0.7mm 0 0; padding-left: 1.5mm; border-left: 0.5mm solid var(--line); }
-  .why b { color: var(--teal); font-weight: 800; letter-spacing: 0.08em; font-size: 5pt; text-transform: uppercase; margin-right: 0.8mm; }
+  .h { font-family: "JetBrains Mono", monospace; font-size: 6.6pt; font-weight: 700; white-space: nowrap; }
+  .subh { font-size: 5.7pt; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; margin: 1.2mm 0 0.7mm; color: var(--ink); }
+  .why { font-size: 6.1pt; line-height: 1.3; color: #4a5361; margin: 0.8mm 0 0; padding-left: 1.5mm; border-left: 0.5mm solid var(--line); }
+  .why b { color: var(--teal); font-weight: 800; letter-spacing: 0.08em; font-size: 5.1pt; text-transform: uppercase; margin-right: 0.8mm; }
+  .why em { font-style: normal; font-weight: 700; color: var(--ink); }
+  .url { font-family: "JetBrains Mono", monospace; font-size: 5.9pt; word-break: normal; overflow-wrap: anywhere; }
 
-  .lower { display: grid; grid-template-columns: 1.55fr 1fr; gap: 5mm; margin-top: 1mm; }
-  .boxdraw svg { width: 100%; height: auto; display: block; font-family: Inter, Arial, sans-serif; }
-  .leds { font-size: 6.9pt; line-height: 1.3; }
-  .leds table { border-collapse: collapse; width: 100%; }
-  .leds td { padding: 0.75mm 0; vertical-align: top; border-bottom: 0.2mm solid var(--line); }
-  .leds td:first-child { width: 23mm; font-weight: 700; padding-right: 1.5mm; }
-  .leds tr:last-child td { border-bottom: 0; }
+  /* pictures drawn by make_sheet.py */
+  .fig { border: 0.3mm solid var(--line); border-radius: 1.6mm; background: #fcfbf7; padding: 0.8mm; }
+  svg.pic { width: 100%; height: auto; display: block; font-family: Inter, Arial, sans-serif; }
+  svg.pic .num { font-size: 10.5px; fill: #7a8290; }
+  svg.pic .in { font-size: 11px; fill: #111; }
+  svg.pic .w { fill: #fff; } svg.pic .b { font-weight: 700; }
+  svg.pic .lab { font-size: 12.5px; font-weight: 800; }
+  svg.pic .pin { font-size: 11px; font-weight: 700; fill: #111; }
+  svg.pic .ttl { font-size: 12.5px; font-weight: 800; fill: #111; }
+  svg.pic .sub { font-size: 10px; fill: #333; }
+  svg.pic .note { font-size: 10.5px; fill: #333a46; }
+  svg.pic .tiny { font-size: 8px; fill: #b3261e; }
+  svg.pic .g { fill: #a9a59b; }
+  svg.pic .pin.g { font-weight: 500; font-size: 10px; }
+  svg.pic .halo { paint-order: stroke; stroke: #dce8f7; stroke-width: 3px; stroke-linejoin: round; }
+  svg.pic .mod { fill: #eef1f6; stroke: #222; stroke-width: 1.6; }
+  svg.pic .mod.g { fill: #f6f6f3; stroke: #c9c5bb; }
+  svg.pic .bat { fill: #fff1c2; stroke: #8a5a00; stroke-width: 1.6; }
+  svg.pic .sens { fill: #e7dcf3; stroke: #4b2a7a; stroke-width: 1.6; }
+  svg.mm { display: block; font-family: Inter, Arial, sans-serif; }
+  svg.mm rect { stroke-width: 0.25px; }
+  svg.mm .t { font-size: 1.85px; fill: #111; }
+  svg.mm .b { font-weight: 700; } svg.mm .s { font-size: 1.6px; } svg.mm .w { fill: #fff; }
+  svg.mm .bat { fill: #fff1c2; stroke: #8a5a00; } svg.mm .sens { fill: #e7dcf3; stroke: #4b2a7a; }
+  svg.mm .sp { fill: #cfcfcf; stroke: #555; } svg.mm .pb { fill: #dce8f7; stroke: #1f5fbf; }
+  svg.mm .up { fill: #e6f2e6; stroke: #222; fill-opacity: 0.88; } svg.mm .sw { fill: #e9edf3; stroke: #222; }
+  svg.mm .gh { fill: #ebe8e0; stroke: #c9c5bb; } svg.mm .plate { fill: #9aa3b0; stroke: none; }
+  svg.mm .usb { fill: #6b7280; stroke: #222; } svg.mm .chip { fill: #e9edf3; stroke: #222; }
+
+  /* step 3: the power board in four pictures */
+  .panels { display: flex; gap: 3mm; margin-top: 2mm; align-items: stretch; }
+  .panel { display: flex; flex-direction: column; min-width: 0; }
+  .panel h4, .lay h4 { font-family: "Inter Display", Inter, sans-serif; font-size: 8pt; font-weight: 800; margin: 0 0 1mm; display: flex; align-items: baseline; gap: 1.4mm; }
+  .panel h4 i, .lay h4 i { font-style: normal; flex: none; width: 4.2mm; height: 4.2mm; border-radius: 50%; background: var(--accent); color: #fff; font-size: 7pt; display: inline-flex; align-items: center; justify-content: center; position: relative; top: -0.2mm; }
+  .panel h4 span, .lay h4 span { font-family: Inter, sans-serif; font-weight: 700; font-size: 5.4pt; letter-spacing: 0.08em; text-transform: uppercase; color: var(--teal); }
+  .panel .do { margin-top: 1.3mm; }
+  .strip { margin-top: 2.2mm; display: grid; grid-template-columns: auto repeat(4, 1fr); gap: 3mm; align-items: start; font-size: 6.6pt; line-height: 1.3; color: #333a46; padding: 1.6mm 2.4mm; border: 0.3mm solid var(--line); border-radius: 1.6mm; }
+  .strip .t { font-family: "Inter Display", Inter, sans-serif; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; font-size: 6.2pt; color: var(--teal); max-width: 17mm; }
+  .strip.bad .t { color: var(--red); }
+  .strip div b { display: block; color: var(--ink); }
+  .need { margin-top: 2mm; display: grid; grid-template-columns: auto 1fr; gap: 1mm 3mm; font-size: 6.6pt; line-height: 1.35; color: #333a46; padding: 1.6mm 2.4mm; background: var(--cream); border-radius: 1.6mm; }
+  .need b.t { font-family: "Inter Display", Inter, sans-serif; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; font-size: 6.2pt; color: var(--ink); }
+  .need span b { color: var(--ink); }
+
+  /* side 2 */
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3mm 4mm; margin-top: 2.6mm; }
+  .cell { display: flex; flex-direction: column; min-width: 0; }
+  .cell .fig { margin: 0.6mm 0 1.4mm; }
+  .box10 { margin-top: 3mm; padding-top: 2.2mm; border-top: 0.25mm solid var(--line); }
+  .box10 .head { display: flex; align-items: flex-start; gap: 4mm; }
+  .box10 .head .do { flex: 1; columns: 3; column-gap: 4mm; padding-top: 0.4mm; }
+  .box10 .head .do li { break-inside: avoid; }
+  .layers { display: flex; justify-content: space-between; margin-top: 1.6mm; }
+  .lay .do { margin-top: 1mm; }
+  .lay .scale { font-size: 5.6pt; color: var(--mute); margin: 0.4mm 0 0; }
+  .lights { margin-top: 1.5mm; display: flex; flex-wrap: nowrap; justify-content: space-between; gap: 0.6mm 2mm; font-size: 6.2pt; white-space: nowrap; padding: 1.5mm 2.4mm; background: var(--cream); border-radius: 1.6mm; align-items: center; }
+  .lights b.t { font-family: "Inter Display", Inter, sans-serif; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; font-size: 6pt; }
   .blink { display: inline-block; width: 2mm; height: 2mm; border-radius: 50%; background: var(--teal); margin-right: 0.6mm; vertical-align: -0.2mm; }
   .blink.o { background: none; border: 0.3mm solid var(--teal); }
   .blink.r { background: var(--red); } .blink.b { background: #1f5fbf; }
-
-  header .how { margin-left: auto; max-width: 96mm; font-size: 6.3pt; line-height: 1.33; color: #333a46; }
-  header .how b { color: var(--ink); }
-  .url { font-family: "JetBrains Mono", monospace; font-size: 5.7pt; word-break: break-all; }
-  .boxdraw svg { width: 100%; height: auto; display: block; font-family: Inter, Arial, sans-serif; margin-top: 1mm; }
-  .fix { margin-top: auto; display: grid; grid-template-columns: auto repeat(4, 1fr); gap: 3mm; align-items: start; font-size: 6.2pt; line-height: 1.28; color: #333a46; padding: 1.6mm 2.4mm; border: 0.3mm solid var(--line); border-radius: 1.6mm; }
-  .fix .t { font-family: "Inter Display", Inter, sans-serif; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; font-size: 6pt; color: var(--red); max-width: 16mm; }
-  .fix div b { display: block; color: var(--ink); }
-  .lights { margin-top: 1.5mm; display: flex; flex-wrap: nowrap; justify-content: space-between; gap: 0.6mm 2mm; font-size: 6.1pt; white-space: nowrap; padding: 1.5mm 2.4mm; background: var(--cream); border-radius: 1.6mm; align-items: center; }
-  .lights b.t { font-family: "Inter Display", Inter, sans-serif; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; font-size: 6pt; }
-  footer { margin-top: 1.4mm; padding-top: 1.2mm; }
-  .rule3 { display: flex; gap: 3mm; margin-top: 1.4mm; font-size: 6.4pt; line-height: 1.25; }
-  .rule3 div { flex: 1; background: var(--red-soft); border-left: 0.9mm solid var(--red); border-radius: 0.8mm; padding: 0.9mm 1.8mm; }
-  .legend { margin-top: 1.3mm; justify-content: space-between; }
-  section.top { display: grid; grid-template-columns: 1fr 30mm; gap: 2.5mm; align-items: stretch; }
-  section.top .wirebox { align-self: start; }
-  aside { display: flex; flex-direction: column; gap: 1.5mm; }
-  aside .rule { background: var(--red-soft); border-left: 0.9mm solid var(--red); border-radius: 0.8mm; padding: 1.2mm 1.6mm; font-size: 6.3pt; line-height: 1.27; }
-  aside .key { display: flex; flex-direction: column; gap: 0.7mm; font-size: 6.2pt; color: #333a46; margin-top: 0.8mm; }
-  aside .key span { display: flex; align-items: center; gap: 1.4mm; }
-  aside .key i { width: 6mm; height: 0.9mm; border-radius: 1mm; display: inline-block; flex: none; }
-  aside .tip { font-size: 6.2pt; line-height: 1.3; background: var(--cream); border-radius: 0.8mm; padding: 1.1mm 1.6mm; }
-  aside .tip:first-of-type { margin-top: auto; }
-  .ebc { font-family: "JetBrains Mono", monospace; font-size: 8.5pt; letter-spacing: 0.05em; }
-  header .tag { white-space: nowrap; }
-  .url { word-break: normal; overflow-wrap: anywhere; }
-  .steps { margin-top: 3mm; }
+  footer { margin-top: auto; padding-top: 1.2mm; display: flex; justify-content: space-between; font-size: 6pt; color: var(--mute); border-top: 0.25mm solid var(--line); }
+  .page > .push { margin-top: auto; }
+  .page > .push + footer, .page > .push ~ footer { margin-top: 1.4mm; }
 </style>
 </head>
 <body>
 
+<!-- ============================== side 1 ============================== -->
 <div class="page">
   <header>
     <svg class="logo" viewBox="0 0 60 60" aria-hidden="true">
@@ -154,7 +157,7 @@
     </svg>
     <div>
       <h1>POWER <span>KETTLE</span></h1>
-      <div class="tag">Build sheet · Bluetooth motion sensor for a 32 kg kettlebell</div>
+      <div class="tag">Build sheet · side 1 · the circuit and the power board</div>
     </div>
     <div class="how"><b>How it works.</b> The BMI160 measures acceleration and rotation 400 times a second; the ESP32-C3 sends the readings to your phone over Bluetooth, and the phone records them. <b>Switch ON:</b> the battery feeds the C3 through diode D1, and the C3's own regulator makes 3.3 V. <b>Cable in:</b> the C3 runs from USB and the battery charges. Switch OFF to charge fully.</div>
   </header>
@@ -188,7 +191,7 @@
   <text class="sub" x="475" y="86" text-anchor="middle">switch</text>
   <path class="w pos" d="M510 82 H860 V150"/>
   <path class="w gnd" d="M370 122 H800 V340"/>
-  <rect class="part" x="845" y="150" width="30" height="50" rx="3"/>
+  <rect class="onb" x="845" y="150" width="30" height="50" rx="3"/>
   <path class="w gnd" d="M845 192 H875"/>
   <text class="lbl" x="884" y="166">D1: 1N5819</text>
   <text class="sub" x="884" y="182">stripe towards the C3</text>
@@ -208,46 +211,33 @@
   <!-- "Switch is ON" sense: switch output -> D2 -> node X; X -> 220 ohm -> PNP base; X -> 2.2 k -> ground -->
   <circle class="dot" cx="690" cy="82" r="5"/>
   <path class="w pos" d="M690 82 V116 a6 6 0 0 1 0 12 V135"/>
-  <rect class="part" x="675" y="135" width="30" height="44" rx="3"/>
+  <rect class="onb" x="675" y="135" width="30" height="44" rx="3"/>
   <path class="w gnd" d="M675 172 H705"/>
   <text class="lbl" x="712" y="152">D2: 1N5819</text>
   <text class="sub" x="712" y="168">stripe down</text>
   <path class="w mid" d="M690 179 V215"/>
   <circle class="dot" cx="690" cy="200" r="5"/>
   <path class="w mid" d="M690 200 H515 V215"/>
-  <rect class="part" x="503" y="215" width="24" height="40" rx="3"/>
+  <rect class="onb" x="503" y="215" width="24" height="40" rx="3"/>
   <text class="lbl" x="497" y="240" text-anchor="end">220 &#937;</text>
   <path class="w mid" d="M515 255 V280"/>
-  <rect class="part" x="678" y="215" width="24" height="40" rx="3"/>
+  <rect class="onb" x="678" y="215" width="24" height="40" rx="3"/>
   <text class="lbl" x="708" y="240">2.2 k&#937;</text>
   <path class="w gnd" d="M690 255 V265"/>
   <path class="w gnd" d="M670 265 H710"/><path class="w gnd" d="M678 275 H702"/><path class="w gnd" d="M686 285 H694"/>
 
   <!-- PNP: emitter on the 5 V pin, collector -> 3 x 22 ohm -> IN+ -->
-  <rect class="reg" x="470" y="280" width="90" height="60" rx="6"/>
+  <rect class="onb" x="470" y="280" width="90" height="60" rx="6"/>
   <text class="pin" x="515" y="297" text-anchor="middle">B</text>
   <text class="pin" x="552" y="314" text-anchor="end">E</text>
   <text class="pin" x="478" y="314">C</text>
   <text class="sub" x="515" y="332" text-anchor="middle">S8550 (PNP)</text>
   <circle class="dot" cx="860" cy="310" r="5"/>
   <path class="w v5" d="M860 310 H806 a6 6 0 0 0 -12 0 H560"/>
-  <path class="w v5" d="M470 310 H330"/>
-  <rect class="part" x="270" y="298" width="60" height="24" rx="3"/>
+  <path class="w chg" d="M470 310 H330"/>
+  <rect class="onb" x="270" y="298" width="60" height="24" rx="3"/>
   <text class="lbl" x="300" y="340" text-anchor="middle">3 &#215; 22 &#937; in parallel</text>
-  <path class="w v5" d="M270 310 H240 V270"/>
-
-  <!-- Optional power-only charge port -->
-  <rect class="box" x="30" y="350" width="130" height="110" rx="6"/>
-  <text class="ttl" x="42" y="376">USB-C</text>
-  <text class="sub" x="42" y="412">breakout: power</text>
-  <text class="sub" x="42" y="428">only (optional)</text>
-  <text class="sub" x="42" y="450">D+ D&#8722; empty</text>
-  <text class="pin" x="152" y="394" text-anchor="end">V</text>
-  <text class="pin" x="152" y="434" text-anchor="end">G</text>
-  <path class="w v5" d="M160 390 H600 V310"/>
-  <circle class="dot" cx="600" cy="310" r="5"/>
-  <path class="w gnd" d="M160 430 H200 V450"/>
-  <path class="w gnd" d="M180 450 H220"/><path class="w gnd" d="M188 460 H212"/><path class="w gnd" d="M196 470 H204"/>
+  <path class="w chg" d="M270 310 H240 V270"/>
 
   <!-- ESP32-C3 -->
   <rect class="box" x="700" y="340" width="210" height="270" rx="6"/>
@@ -292,13 +282,13 @@
   <!-- Battery divider, tapped on OUT+ before the switch -->
   <circle class="dot" cx="400" cy="82" r="5"/>
   <path class="w pos" d="M400 82 V116 a6 6 0 0 1 0 12 V150"/>
-  <rect class="part" x="385" y="150" width="30" height="60" rx="3"/>
+  <rect class="onb" x="385" y="150" width="30" height="60" rx="3"/>
   <text class="lbl" x="422" y="185">100 k&#937;</text>
-  <path class="w mid" d="M400 210 V304 a6 6 0 0 1 0 12 V384 a6 6 0 0 1 0 12 V440"/>
+  <path class="w mid" d="M400 210 V304 a6 6 0 0 1 0 12 V440"/>
   <circle class="dot" cx="400" cy="420" r="5"/>
   <path class="w mid" d="M400 420 H700"/>
   <text class="sub" x="590" y="412" text-anchor="middle">half the battery voltage</text>
-  <rect class="part" x="385" y="440" width="30" height="46" rx="3"/>
+  <rect class="onb" x="385" y="440" width="30" height="46" rx="3"/>
   <text class="lbl" x="422" y="468">100 k&#937;</text>
   <path class="w gnd" d="M400 486 V500"/>
   <path class="w gnd" d="M380 500 H420"/><path class="w gnd" d="M388 510 H412"/><path class="w gnd" d="M396 520 H404"/>
@@ -308,28 +298,33 @@
   <text class="note" x="40" y="208">Only the battery</text>
   <text class="note" x="40" y="224">connects to B&#8722;.</text>
   <text class="note" x="40" y="246">Ground = OUT&#8722;.</text>
+  <rect class="onb" x="30" y="372" width="300" height="96" rx="6"/>
+  <text class="wt" x="44" y="398">Blue parts: on the power board.</text>
+  <text class="note" x="44" y="420">A 7 &#215; 7-hole piece of perfboard carries</text>
+  <text class="note" x="44" y="438">them all. Seven wires leave it: step 3.</text>
+  <text class="note" x="44" y="456">The modules are wired in steps 4 to 7.</text>
 </svg></div>
     <aside>
       <div class="rule"><b>B− is not ground.</b> Only the battery's black wire goes there. Ground is OUT−.</div>
       <div class="rule"><b>Never use the TP4056's own USB socket.</b> It skips the 22 Ω resistors and charges at 1 A.</div>
-      <div class="rule"><b>Solder with the switch OFF</b> and no cable in. The battery goes on after the charger's other wires.</div>
+      <div class="rule"><b>Solder with the switch OFF</b> and no cable in. Once the battery is on, OUT+ is live.</div>
       <div class="tip"><b>S8550</b>, flat side facing you, legs down:<br><b class="ebc">E · B · C</b></div>
       <div class="tip"><b>Diodes:</b> current flows towards the stripe.</div>
     </aside>
   </section>
   <div class="legend">
-        <span><i style="background:#b3261e"></i>battery +</span>
-        <span><i style="background:#e8590c"></i>C3 5V pin (USB or battery)</span>
-        <span><i style="background:#c2185b"></i>3.3 V</span>
-        <span><i style="background:#222"></i>ground</span>
-        <span><i style="background:#0b7a75"></i>battery − only</span>
-        <span><i style="background:#7b3fa0"></i>signal</span>
-        <span>● joined</span>
-        <span>⌒ hop = not joined</span>
-      </div>
+    <span><i style="background:#b3261e"></i>battery +</span>
+    <span><i style="background:#e8590c"></i>C3 5V pin</span>
+    <span><i style="background:#8a5a00"></i>charger feed</span>
+    <span><i style="background:#c2185b"></i>3.3 V</span>
+    <span><i style="background:#222"></i>ground</span>
+    <span><i style="background:#0b7a75"></i>battery − only</span>
+    <span><i style="background:#7b3fa0"></i>signal</span>
+    <span><i class="sq"></i>on the power board</span>
+    <span>● joined · ⌒ hop = not joined</span>
+  </div>
 
-  <div class="steps">
-
+  <div class="cols3">
     <div class="step"><div class="n">1</div><div>
       <h3>Check the sensor board</h3>
       <div class="state">BMI160 alone · meter on Ω</div>
@@ -343,7 +338,7 @@
 
     <div class="step"><div class="n">2</div><div>
       <h3>Check the charger board</h3>
-      <div class="state">TP4056 · no battery</div>
+      <div class="state">TP4056 · meter on beep</div>
       <ul class="do">
         <li>It has the chips <b>DW01A</b> and <b>8205A</b>, and six pads.</li>
         <li><b>B+↔OUT+</b> beeps. <b>B−↔OUT−</b> stays silent.</li>
@@ -353,80 +348,1156 @@
     </div></div>
 
     <div class="step"><div class="n">3</div><div>
-      <h3>Pre-wire the charger</h3>
-      <div class="state">Still no battery</div>
+      <h3>Build the power board</h3>
+      <div class="state">Nothing connected · four pictures below</div>
       <ul class="do">
-        <li>Twist the <b>three 22 Ω</b> side by side, solder both ends: <span class="v">≈7 Ω</span>. One end → <b>IN+</b>.</li>
-        <li><b>OUT+</b>: red wire, plus one leg of a <b>100 kΩ</b>.</li>
-        <li><b>OUT−</b>: black wire. IN− stays empty.</li>
+        <li>Cut <b>7 × 7 holes</b> off the perfboard: score both sides with a knife, then snap.</li>
+        <li>A hole is named <span class="h">(column, row)</span>, counted from 0 at the top left, parts side up.</li>
       </ul>
-      <p class="why"><b>Why</b>The TP4056 pushes 1 A, too much for 600 mAh. Through 7 Ω the current cannot exceed (5 V − battery) ÷ 7.3: about 0.15 A, 0.27 A at worst. Three resistors share the heat.</p>
+      <p class="why"><b>Why</b>All ten small parts on one board: nothing dangles in a box that gets shaken hard. In the box, row 0 faces the battery and column 0 the C3.</p>
     </div></div>
+  </div>
 
-    <div class="step"><div class="n">4</div><div>
-      <h3>Attach the battery</h3>
-      <div class="state">Live from here on</div>
+  <div class="panels">
+    <div class="panel" style="flex: 250 1 0">
+      <h4><i>a</i>Parts lying flat <span>parts side</span></h4>
+      <div class="fig"><!--fig:board-lying-->
+<svg class="pic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 252 268" role="img" aria-label="Power board, lying">
+<rect x="17.4" y="33.4" width="217.2" height="217.2" rx="5" fill="#dce8f7" stroke="#1f5fbf" stroke-width="1.6"/>
+<text class="num" x="36.0" y="27.4" text-anchor="middle">0</text>
+<text class="num" x="66.0" y="27.4" text-anchor="middle">1</text>
+<text class="num" x="96.0" y="27.4" text-anchor="middle">2</text>
+<text class="num" x="126.0" y="27.4" text-anchor="middle">3</text>
+<text class="num" x="156.0" y="27.4" text-anchor="middle">4</text>
+<text class="num" x="186.0" y="27.4" text-anchor="middle">5</text>
+<text class="num" x="216.0" y="27.4" text-anchor="middle">6</text>
+<text class="num" x="10.4" y="56.0" text-anchor="end">0</text>
+<text class="num" x="10.4" y="86.0" text-anchor="end">1</text>
+<text class="num" x="10.4" y="116.0" text-anchor="end">2</text>
+<text class="num" x="10.4" y="146.0" text-anchor="end">3</text>
+<text class="num" x="10.4" y="176.0" text-anchor="end">4</text>
+<text class="num" x="10.4" y="206.0" text-anchor="end">5</text>
+<text class="num" x="10.4" y="236.0" text-anchor="end">6</text>
+<text class="num" x="126.0" y="14.4" text-anchor="middle">column</text>
+<circle cx="36.0" cy="52.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="36.0" cy="82.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="36.0" cy="112.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="36.0" cy="142.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="36.0" cy="172.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="36.0" cy="202.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="36.0" cy="232.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="66.0" cy="52.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="66.0" cy="82.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="66.0" cy="112.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="66.0" cy="142.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="66.0" cy="172.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="66.0" cy="202.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="66.0" cy="232.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="96.0" cy="52.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="96.0" cy="82.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="96.0" cy="112.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="96.0" cy="142.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="96.0" cy="172.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="96.0" cy="202.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="96.0" cy="232.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="126.0" cy="52.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="126.0" cy="82.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="126.0" cy="112.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="126.0" cy="142.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="126.0" cy="172.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="126.0" cy="202.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="126.0" cy="232.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="156.0" cy="52.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="156.0" cy="82.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="156.0" cy="112.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="156.0" cy="142.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="156.0" cy="172.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="156.0" cy="202.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="156.0" cy="232.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="186.0" cy="52.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="186.0" cy="82.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="186.0" cy="112.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="186.0" cy="142.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="186.0" cy="172.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="186.0" cy="202.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="186.0" cy="232.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="216.0" cy="52.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="216.0" cy="82.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="216.0" cy="112.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="216.0" cy="142.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="216.0" cy="172.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="216.0" cy="202.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="216.0" cy="232.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<line x1="126.0" y1="82.0" x2="216.0" y2="82.0" stroke="#777" stroke-width="2.2"/>
+<rect x="142.5" y="73.5" width="57.0" height="17" rx="7" fill="#d7b48a" stroke="#222" stroke-width="1.2"/>
+<text class="in" x="171.0" y="86.0" text-anchor="middle">22 Ω</text>
+<line x1="126.0" y1="112.0" x2="216.0" y2="112.0" stroke="#777" stroke-width="2.2"/>
+<rect x="142.5" y="103.5" width="57.0" height="17" rx="7" fill="#d7b48a" stroke="#222" stroke-width="1.2"/>
+<text class="in" x="171.0" y="116.0" text-anchor="middle">22 Ω</text>
+<line x1="126.0" y1="142.0" x2="216.0" y2="142.0" stroke="#777" stroke-width="2.2"/>
+<rect x="142.5" y="133.5" width="57.0" height="17" rx="7" fill="#d7b48a" stroke="#222" stroke-width="1.2"/>
+<text class="in" x="171.0" y="146.0" text-anchor="middle">22 Ω</text>
+<line x1="66.0" y1="202.0" x2="156.0" y2="202.0" stroke="#777" stroke-width="2.2"/>
+<rect x="82.5" y="193.5" width="57.0" height="17" rx="7" fill="#333" stroke="#222" stroke-width="1.2"/>
+<rect x="129.5" y="193.5" width="5.5" height="17" fill="#e9e9e9"/>
+<text class="in w" x="106.0" y="206.0" text-anchor="middle">D1</text>
+<line x1="66.0" y1="232.0" x2="156.0" y2="232.0" stroke="#777" stroke-width="2.2"/>
+<rect x="82.5" y="223.5" width="57.0" height="17" rx="7" fill="#333" stroke="#222" stroke-width="1.2"/>
+<rect x="129.5" y="223.5" width="5.5" height="17" fill="#e9e9e9"/>
+<text class="in w" x="106.0" y="236.0" text-anchor="middle">D2</text>
+</svg>
+<!--/fig:board-lying--></div>
       <ul class="do">
-        <li>Red probe on the red wire: <span class="v">+3.3…4.2 V</span>.</li>
-        <li><b>Red → B+</b> first, then <b>black → B−</b>.</li>
-        <li>OUT+↔OUT−: <span class="v">3.3…4.2 V</span>. 0 V is fine before the first charge.</li>
+        <li>Three <b>22 Ω</b>: rows 1, 2 and 3, from column 3 to column 6.</li>
+        <li><b>D1</b> in row 5, <b>D2</b> in row 6, from column 1 to column 4. <b>Both stripes at column 4.</b></li>
       </ul>
-      <p class="why"><b>Why</b>OUT+ is the same wire as B+, so it is live now. Keep free ends taped.</p>
-    </div></div>
-
-    <div class="step"><div class="n">5</div><div>
-      <h3>Switch and gauge</h3>
-      <div class="state">No cable</div>
+    </div>
+    <div class="panel" style="flex: 250 1 0">
+      <h4><i>b</i>Standing parts <span>parts side</span></h4>
+      <div class="fig"><!--fig:board-standing-->
+<svg class="pic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 252 268" role="img" aria-label="Power board, standing">
+<rect x="17.4" y="33.4" width="217.2" height="217.2" rx="5" fill="#dce8f7" stroke="#1f5fbf" stroke-width="1.6"/>
+<text class="num" x="36.0" y="27.4" text-anchor="middle">0</text>
+<text class="num" x="66.0" y="27.4" text-anchor="middle">1</text>
+<text class="num" x="96.0" y="27.4" text-anchor="middle">2</text>
+<text class="num" x="126.0" y="27.4" text-anchor="middle">3</text>
+<text class="num" x="156.0" y="27.4" text-anchor="middle">4</text>
+<text class="num" x="186.0" y="27.4" text-anchor="middle">5</text>
+<text class="num" x="216.0" y="27.4" text-anchor="middle">6</text>
+<text class="num" x="10.4" y="56.0" text-anchor="end">0</text>
+<text class="num" x="10.4" y="86.0" text-anchor="end">1</text>
+<text class="num" x="10.4" y="116.0" text-anchor="end">2</text>
+<text class="num" x="10.4" y="146.0" text-anchor="end">3</text>
+<text class="num" x="10.4" y="176.0" text-anchor="end">4</text>
+<text class="num" x="10.4" y="206.0" text-anchor="end">5</text>
+<text class="num" x="10.4" y="236.0" text-anchor="end">6</text>
+<text class="num" x="126.0" y="14.4" text-anchor="middle">column</text>
+<circle cx="36.0" cy="52.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="36.0" cy="82.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="36.0" cy="112.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="36.0" cy="142.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="36.0" cy="172.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="36.0" cy="202.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="36.0" cy="232.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="66.0" cy="52.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="66.0" cy="82.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="66.0" cy="112.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="66.0" cy="142.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="66.0" cy="172.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="66.0" cy="202.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="66.0" cy="232.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="96.0" cy="52.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="96.0" cy="82.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="96.0" cy="112.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="96.0" cy="142.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="96.0" cy="172.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="96.0" cy="202.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="96.0" cy="232.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="126.0" cy="52.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="126.0" cy="82.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="126.0" cy="112.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="126.0" cy="142.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="126.0" cy="172.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="126.0" cy="202.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="126.0" cy="232.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="156.0" cy="52.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="156.0" cy="82.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="156.0" cy="112.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="156.0" cy="142.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="156.0" cy="172.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="156.0" cy="202.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="156.0" cy="232.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="186.0" cy="52.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="186.0" cy="82.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="186.0" cy="112.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="186.0" cy="142.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="186.0" cy="172.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="186.0" cy="202.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="186.0" cy="232.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="216.0" cy="52.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="216.0" cy="82.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="216.0" cy="112.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="216.0" cy="142.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="216.0" cy="172.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="216.0" cy="202.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="216.0" cy="232.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<line x1="126.0" y1="82.0" x2="216.0" y2="82.0" stroke="#cfcabd" stroke-width="2.2"/>
+<rect x="142.5" y="73.5" width="57.0" height="17" rx="7" fill="#efede7" stroke="#bdb8ac" stroke-width="1.2"/>
+<line x1="126.0" y1="112.0" x2="216.0" y2="112.0" stroke="#cfcabd" stroke-width="2.2"/>
+<rect x="142.5" y="103.5" width="57.0" height="17" rx="7" fill="#efede7" stroke="#bdb8ac" stroke-width="1.2"/>
+<line x1="126.0" y1="142.0" x2="216.0" y2="142.0" stroke="#cfcabd" stroke-width="2.2"/>
+<rect x="142.5" y="133.5" width="57.0" height="17" rx="7" fill="#efede7" stroke="#bdb8ac" stroke-width="1.2"/>
+<path d="M144.0,179.0 L228.0,179.0 L228.0,170.0 A42.0,15 0 0 0 144.0,170.0 Z" fill="#333" stroke="#222" stroke-width="1.2"/>
+<text class="in w b" x="156.0" y="174.5" text-anchor="middle">E</text>
+<text class="in w b" x="186.0" y="174.5" text-anchor="middle">B</text>
+<text class="in w b" x="216.0" y="174.5" text-anchor="middle">C</text>
+<line x1="66.0" y1="202.0" x2="156.0" y2="202.0" stroke="#cfcabd" stroke-width="2.2"/>
+<rect x="82.5" y="193.5" width="57.0" height="17" rx="7" fill="#efede7" stroke="#bdb8ac" stroke-width="1.2"/>
+<rect x="129.5" y="193.5" width="5.5" height="17" fill="#d6d2c8"/>
+<line x1="66.0" y1="232.0" x2="156.0" y2="232.0" stroke="#cfcabd" stroke-width="2.2"/>
+<rect x="82.5" y="223.5" width="57.0" height="17" rx="7" fill="#efede7" stroke="#bdb8ac" stroke-width="1.2"/>
+<rect x="129.5" y="223.5" width="5.5" height="17" fill="#d6d2c8"/>
+<line x1="186.0" y1="202.0" x2="186.0" y2="232.0" stroke="#777" stroke-width="2.6"/>
+<circle cx="186.0" cy="202.0" r="10" fill="#d7b48a" stroke="#222" stroke-width="1.2"/>
+<circle cx="186.0" cy="232.0" r="4" fill="#777"/>
+<text class="in b halo" x="186.0" y="190.0" text-anchor="middle">220</text>
+<line x1="216.0" y1="232.0" x2="216.0" y2="202.0" stroke="#777" stroke-width="2.6"/>
+<circle cx="216.0" cy="232.0" r="10" fill="#d7b48a" stroke="#222" stroke-width="1.2"/>
+<circle cx="216.0" cy="202.0" r="4" fill="#777"/>
+<text class="in b halo" x="229.0" y="236.0" text-anchor="start">2.2k</text>
+<line x1="96.0" y1="82.0" x2="66.0" y2="82.0" stroke="#777" stroke-width="2.6"/>
+<circle cx="96.0" cy="82.0" r="10" fill="#d7b48a" stroke="#222" stroke-width="1.2"/>
+<circle cx="66.0" cy="82.0" r="4" fill="#777"/>
+<text class="in b halo" x="96.0" y="69.5" text-anchor="middle">100k</text>
+<line x1="66.0" y1="112.0" x2="36.0" y2="112.0" stroke="#777" stroke-width="2.6"/>
+<circle cx="66.0" cy="112.0" r="10" fill="#d7b48a" stroke="#222" stroke-width="1.2"/>
+<circle cx="36.0" cy="112.0" r="4" fill="#777"/>
+<text class="in b halo" x="66.0" y="133.5" text-anchor="middle">100k</text>
+</svg>
+<!--/fig:board-standing--></div>
       <ul class="do">
-        <li>Switch into the red wire: <b>middle pin + one outer pin</b>.</li>
-        <li>Gauge <b>+</b> → switch output. Gauge <b>−</b> → black wire.</li>
-        <li>ON: battery voltage, gauge lit. OFF: <span class="v">0 V</span>. Leave it OFF.</li>
+        <li><b>100 kΩ</b>: body in <span class="h">(2,1)</span>, lead bent over to <span class="h">(1,1)</span>. The other: <span class="h">(1,2)</span> to <span class="h">(0,2)</span>.</li>
+        <li><b>220 Ω</b>: <span class="h">(5,5)</span> to <span class="h">(5,6)</span>. <b>2.2 kΩ</b>: <span class="h">(6,6)</span> to <span class="h">(6,5)</span>.</li>
+        <li><b>S8550</b> in row 4, columns 4, 5, 6: flat face towards row 6.</li>
+      </ul>
+    </div>
+    <div class="panel" style="flex: 318 1 0">
+      <h4><i>c</i>Seven wires <span>parts side</span></h4>
+      <div class="fig"><!--fig:board-wires-->
+<svg class="pic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 268" role="img" aria-label="Power board, wires">
+<rect x="85.4" y="33.4" width="217.2" height="217.2" rx="5" fill="#dce8f7" stroke="#1f5fbf" stroke-width="1.6"/>
+<text class="num" x="104.0" y="263.6" text-anchor="middle">0</text>
+<text class="num" x="134.0" y="263.6" text-anchor="middle">1</text>
+<text class="num" x="164.0" y="263.6" text-anchor="middle">2</text>
+<text class="num" x="194.0" y="263.6" text-anchor="middle">3</text>
+<text class="num" x="224.0" y="263.6" text-anchor="middle">4</text>
+<text class="num" x="254.0" y="263.6" text-anchor="middle">5</text>
+<text class="num" x="284.0" y="263.6" text-anchor="middle">6</text>
+<text class="num" x="309.6" y="56.0" text-anchor="start">0</text>
+<text class="num" x="309.6" y="86.0" text-anchor="start">1</text>
+<text class="num" x="309.6" y="116.0" text-anchor="start">2</text>
+<text class="num" x="309.6" y="146.0" text-anchor="start">3</text>
+<text class="num" x="309.6" y="176.0" text-anchor="start">4</text>
+<text class="num" x="309.6" y="206.0" text-anchor="start">5</text>
+<text class="num" x="309.6" y="236.0" text-anchor="start">6</text>
+<circle cx="104.0" cy="52.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="104.0" cy="82.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="104.0" cy="112.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="104.0" cy="142.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="104.0" cy="172.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="104.0" cy="202.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="104.0" cy="232.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="134.0" cy="52.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="134.0" cy="82.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="134.0" cy="112.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="134.0" cy="142.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="134.0" cy="172.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="134.0" cy="202.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="134.0" cy="232.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="164.0" cy="52.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="164.0" cy="82.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="164.0" cy="112.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="164.0" cy="142.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="164.0" cy="172.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="164.0" cy="202.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="164.0" cy="232.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="194.0" cy="52.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="194.0" cy="82.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="194.0" cy="112.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="194.0" cy="142.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="194.0" cy="172.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="194.0" cy="202.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="194.0" cy="232.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="224.0" cy="52.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="224.0" cy="82.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="224.0" cy="112.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="224.0" cy="142.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="224.0" cy="172.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="224.0" cy="202.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="224.0" cy="232.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="254.0" cy="52.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="254.0" cy="82.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="254.0" cy="112.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="254.0" cy="142.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="254.0" cy="172.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="254.0" cy="202.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="254.0" cy="232.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="284.0" cy="52.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="284.0" cy="82.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="284.0" cy="112.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="284.0" cy="142.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="284.0" cy="172.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="284.0" cy="202.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<circle cx="284.0" cy="232.0" r="5.2" fill="#fff" stroke="#b08a3a" stroke-width="1.3"/>
+<line x1="194.0" y1="82.0" x2="284.0" y2="82.0" stroke="#cfcabd" stroke-width="2.2"/>
+<rect x="210.5" y="73.5" width="57.0" height="17" rx="7" fill="#efede7" stroke="#bdb8ac" stroke-width="1.2"/>
+<line x1="194.0" y1="112.0" x2="284.0" y2="112.0" stroke="#cfcabd" stroke-width="2.2"/>
+<rect x="210.5" y="103.5" width="57.0" height="17" rx="7" fill="#efede7" stroke="#bdb8ac" stroke-width="1.2"/>
+<line x1="194.0" y1="142.0" x2="284.0" y2="142.0" stroke="#cfcabd" stroke-width="2.2"/>
+<rect x="210.5" y="133.5" width="57.0" height="17" rx="7" fill="#efede7" stroke="#bdb8ac" stroke-width="1.2"/>
+<path d="M212.0,179.0 L296.0,179.0 L296.0,170.0 A42.0,15 0 0 0 212.0,170.0 Z" fill="#efede7" stroke="#bdb8ac" stroke-width="1.2"/>
+<line x1="134.0" y1="202.0" x2="224.0" y2="202.0" stroke="#cfcabd" stroke-width="2.2"/>
+<rect x="150.5" y="193.5" width="57.0" height="17" rx="7" fill="#efede7" stroke="#bdb8ac" stroke-width="1.2"/>
+<rect x="197.5" y="193.5" width="5.5" height="17" fill="#d6d2c8"/>
+<line x1="134.0" y1="232.0" x2="224.0" y2="232.0" stroke="#cfcabd" stroke-width="2.2"/>
+<rect x="150.5" y="223.5" width="57.0" height="17" rx="7" fill="#efede7" stroke="#bdb8ac" stroke-width="1.2"/>
+<rect x="197.5" y="223.5" width="5.5" height="17" fill="#d6d2c8"/>
+<line x1="254.0" y1="202.0" x2="254.0" y2="232.0" stroke="#cfcabd" stroke-width="2.6"/>
+<circle cx="254.0" cy="202.0" r="10" fill="#efede7" stroke="#bdb8ac" stroke-width="1.2"/>
+<circle cx="254.0" cy="232.0" r="4" fill="#cfcabd"/>
+<line x1="284.0" y1="232.0" x2="284.0" y2="202.0" stroke="#cfcabd" stroke-width="2.6"/>
+<circle cx="284.0" cy="232.0" r="10" fill="#efede7" stroke="#bdb8ac" stroke-width="1.2"/>
+<circle cx="284.0" cy="202.0" r="4" fill="#cfcabd"/>
+<line x1="164.0" y1="82.0" x2="134.0" y2="82.0" stroke="#cfcabd" stroke-width="2.6"/>
+<circle cx="164.0" cy="82.0" r="10" fill="#efede7" stroke="#bdb8ac" stroke-width="1.2"/>
+<circle cx="134.0" cy="82.0" r="4" fill="#cfcabd"/>
+<line x1="134.0" y1="112.0" x2="104.0" y2="112.0" stroke="#cfcabd" stroke-width="2.6"/>
+<circle cx="134.0" cy="112.0" r="10" fill="#efede7" stroke="#bdb8ac" stroke-width="1.2"/>
+<circle cx="104.0" cy="112.0" r="4" fill="#cfcabd"/>
+<line x1="104.0" y1="52.0" x2="104.0" y2="30.4" stroke="#222" stroke-width="3.4" stroke-linecap="round"/>
+<text class="lab halo" x="104.0" y="26.4" text-anchor="middle" fill="#222">OUT−</text>
+<circle cx="104.0" cy="52.0" r="6.6" fill="#222" stroke="#111" stroke-width="1"/>
+<line x1="164.0" y1="52.0" x2="164.0" y2="30.4" stroke="#b3261e" stroke-width="3.4" stroke-linecap="round"/>
+<text class="lab halo" x="164.0" y="26.4" text-anchor="middle" fill="#b3261e">OUT+</text>
+<circle cx="164.0" cy="52.0" r="6.6" fill="#b3261e" stroke="#111" stroke-width="1"/>
+<line x1="194.0" y1="52.0" x2="194.0" y2="17.4" stroke="#8a5a00" stroke-width="3.4" stroke-linecap="round"/>
+<text class="lab halo" x="194.0" y="13.4" text-anchor="middle" fill="#8a5a00">IN+</text>
+<circle cx="194.0" cy="52.0" r="6.6" fill="#8a5a00" stroke="#111" stroke-width="1"/>
+<path d="M104.0,142.0 L79.0,142.0" fill="none" stroke="#222" stroke-width="3.4" stroke-linecap="round"/>
+<text class="lab" x="74.0" y="146.0" text-anchor="end" fill="#222">C3 GND</text>
+<circle cx="104.0" cy="142.0" r="6.6" fill="#222" stroke="#111" stroke-width="1"/>
+<path d="M134.0,142.0 L79.0,125.5" fill="none" stroke="#7b3fa0" stroke-width="3.4" stroke-linecap="round"/>
+<text class="lab" x="74.0" y="129.5" text-anchor="end" fill="#7b3fa0">GPIO4</text>
+<circle cx="134.0" cy="142.0" r="6.6" fill="#7b3fa0" stroke="#111" stroke-width="1"/>
+<path d="M194.0,172.0 L79.0,172.0" fill="none" stroke="#e8590c" stroke-width="3.4" stroke-linecap="round"/>
+<text class="lab" x="74.0" y="176.0" text-anchor="end" fill="#e8590c">C3 5V</text>
+<circle cx="194.0" cy="172.0" r="6.6" fill="#e8590c" stroke="#111" stroke-width="1"/>
+<path d="M104.0,202.0 L79.0,202.0" fill="none" stroke="#b3261e" stroke-width="3.4" stroke-linecap="round"/>
+<text class="lab" x="74.0" y="206.0" text-anchor="end" fill="#b3261e">switch</text>
+<circle cx="104.0" cy="202.0" r="6.6" fill="#b3261e" stroke="#111" stroke-width="1"/>
+</svg>
+<!--/fig:board-wires--></div>
+      <ul class="do">
+        <li>One wire in each coloured hole, 6 cm long for now: red for OUT+ and the switch, black for OUT− and C3 GND.</li>
+        <li>Label the free ends with tape.</li>
+      </ul>
+    </div>
+    <div class="panel" style="flex: 250 1 0">
+      <h4><i>d</i>Turn over, solder <span>copper side</span></h4>
+      <div class="fig"><!--fig:board-copper-->
+<svg class="pic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 252 268" role="img" aria-label="Power board, copper">
+<rect x="17.4" y="33.4" width="217.2" height="217.2" rx="5" fill="#f3e6c8" stroke="#b08a3a" stroke-width="1.6"/>
+<text class="num" x="216.0" y="27.4" text-anchor="middle">0</text>
+<text class="num" x="186.0" y="27.4" text-anchor="middle">1</text>
+<text class="num" x="156.0" y="27.4" text-anchor="middle">2</text>
+<text class="num" x="126.0" y="27.4" text-anchor="middle">3</text>
+<text class="num" x="96.0" y="27.4" text-anchor="middle">4</text>
+<text class="num" x="66.0" y="27.4" text-anchor="middle">5</text>
+<text class="num" x="36.0" y="27.4" text-anchor="middle">6</text>
+<text class="num" x="10.4" y="56.0" text-anchor="end">0</text>
+<text class="num" x="10.4" y="86.0" text-anchor="end">1</text>
+<text class="num" x="10.4" y="116.0" text-anchor="end">2</text>
+<text class="num" x="10.4" y="146.0" text-anchor="end">3</text>
+<text class="num" x="10.4" y="176.0" text-anchor="end">4</text>
+<text class="num" x="10.4" y="206.0" text-anchor="end">5</text>
+<text class="num" x="10.4" y="236.0" text-anchor="end">6</text>
+<text class="num" x="126.0" y="14.4" text-anchor="middle">column</text>
+<line x1="216.0" y1="52.0" x2="216.0" y2="82.0" stroke="#222" stroke-width="11" stroke-linecap="round"/>
+<line x1="216.0" y1="82.0" x2="216.0" y2="112.0" stroke="#222" stroke-width="11" stroke-linecap="round"/>
+<line x1="216.0" y1="112.0" x2="216.0" y2="142.0" stroke="#222" stroke-width="11" stroke-linecap="round"/>
+<line x1="186.0" y1="82.0" x2="186.0" y2="112.0" stroke="#7b3fa0" stroke-width="11" stroke-linecap="round"/>
+<line x1="186.0" y1="112.0" x2="186.0" y2="142.0" stroke="#7b3fa0" stroke-width="11" stroke-linecap="round"/>
+<line x1="156.0" y1="52.0" x2="156.0" y2="82.0" stroke="#b3261e" stroke-width="11" stroke-linecap="round"/>
+<line x1="126.0" y1="52.0" x2="126.0" y2="82.0" stroke="#8a5a00" stroke-width="11" stroke-linecap="round"/>
+<line x1="126.0" y1="82.0" x2="126.0" y2="112.0" stroke="#8a5a00" stroke-width="11" stroke-linecap="round"/>
+<line x1="126.0" y1="112.0" x2="126.0" y2="142.0" stroke="#8a5a00" stroke-width="11" stroke-linecap="round"/>
+<line x1="36.0" y1="82.0" x2="36.0" y2="112.0" stroke="#8a5a00" stroke-width="11" stroke-linecap="round"/>
+<line x1="36.0" y1="112.0" x2="36.0" y2="142.0" stroke="#8a5a00" stroke-width="11" stroke-linecap="round"/>
+<line x1="36.0" y1="142.0" x2="36.0" y2="172.0" stroke="#8a5a00" stroke-width="11" stroke-linecap="round"/>
+<line x1="126.0" y1="172.0" x2="96.0" y2="172.0" stroke="#e8590c" stroke-width="11" stroke-linecap="round"/>
+<line x1="96.0" y1="172.0" x2="96.0" y2="202.0" stroke="#e8590c" stroke-width="11" stroke-linecap="round"/>
+<line x1="216.0" y1="202.0" x2="186.0" y2="202.0" stroke="#b3261e" stroke-width="11" stroke-linecap="round"/>
+<line x1="186.0" y1="202.0" x2="186.0" y2="232.0" stroke="#b3261e" stroke-width="11" stroke-linecap="round"/>
+<line x1="66.0" y1="172.0" x2="66.0" y2="202.0" stroke="#7b3fa0" stroke-width="11" stroke-linecap="round"/>
+<line x1="96.0" y1="232.0" x2="66.0" y2="232.0" stroke="#7b3fa0" stroke-width="11" stroke-linecap="round"/>
+<line x1="66.0" y1="232.0" x2="36.0" y2="232.0" stroke="#7b3fa0" stroke-width="11" stroke-linecap="round"/>
+<circle cx="216.0" cy="52.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="216.0" cy="52.0" r="4" fill="#fff" stroke="#222" stroke-width="2.4"/>
+<circle cx="216.0" cy="82.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="216.0" cy="82.0" r="3.4" fill="#f4f4f4" stroke="#555" stroke-width="1"/>
+<circle cx="216.0" cy="112.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="216.0" cy="112.0" r="3.4" fill="#f4f4f4" stroke="#555" stroke-width="1"/>
+<circle cx="216.0" cy="142.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="216.0" cy="142.0" r="4" fill="#fff" stroke="#222" stroke-width="2.4"/>
+<circle cx="216.0" cy="172.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="216.0" cy="172.0" r="2.6" fill="#fff"/>
+<circle cx="216.0" cy="202.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="216.0" cy="202.0" r="4" fill="#fff" stroke="#b3261e" stroke-width="2.4"/>
+<circle cx="216.0" cy="232.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="216.0" cy="232.0" r="2.6" fill="#fff"/>
+<circle cx="186.0" cy="52.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="186.0" cy="52.0" r="2.6" fill="#fff"/>
+<circle cx="186.0" cy="82.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="186.0" cy="82.0" r="3.4" fill="#f4f4f4" stroke="#555" stroke-width="1"/>
+<circle cx="186.0" cy="112.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="186.0" cy="112.0" r="3.4" fill="#f4f4f4" stroke="#555" stroke-width="1"/>
+<circle cx="186.0" cy="142.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="186.0" cy="142.0" r="4" fill="#fff" stroke="#7b3fa0" stroke-width="2.4"/>
+<circle cx="186.0" cy="172.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="186.0" cy="172.0" r="2.6" fill="#fff"/>
+<circle cx="186.0" cy="202.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="186.0" cy="202.0" r="3.4" fill="#f4f4f4" stroke="#555" stroke-width="1"/>
+<circle cx="186.0" cy="232.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="186.0" cy="232.0" r="3.4" fill="#f4f4f4" stroke="#555" stroke-width="1"/>
+<circle cx="156.0" cy="52.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="156.0" cy="52.0" r="4" fill="#fff" stroke="#b3261e" stroke-width="2.4"/>
+<circle cx="156.0" cy="82.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="156.0" cy="82.0" r="3.4" fill="#f4f4f4" stroke="#555" stroke-width="1"/>
+<circle cx="156.0" cy="112.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="156.0" cy="112.0" r="2.6" fill="#fff"/>
+<circle cx="156.0" cy="142.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="156.0" cy="142.0" r="2.6" fill="#fff"/>
+<circle cx="156.0" cy="172.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="156.0" cy="172.0" r="2.6" fill="#fff"/>
+<circle cx="156.0" cy="202.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="156.0" cy="202.0" r="2.6" fill="#fff"/>
+<circle cx="156.0" cy="232.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="156.0" cy="232.0" r="2.6" fill="#fff"/>
+<circle cx="126.0" cy="52.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="126.0" cy="52.0" r="4" fill="#fff" stroke="#8a5a00" stroke-width="2.4"/>
+<circle cx="126.0" cy="82.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="126.0" cy="82.0" r="3.4" fill="#f4f4f4" stroke="#555" stroke-width="1"/>
+<circle cx="126.0" cy="112.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="126.0" cy="112.0" r="3.4" fill="#f4f4f4" stroke="#555" stroke-width="1"/>
+<circle cx="126.0" cy="142.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="126.0" cy="142.0" r="3.4" fill="#f4f4f4" stroke="#555" stroke-width="1"/>
+<circle cx="126.0" cy="172.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="126.0" cy="172.0" r="4" fill="#fff" stroke="#e8590c" stroke-width="2.4"/>
+<circle cx="126.0" cy="202.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="126.0" cy="202.0" r="2.6" fill="#fff"/>
+<circle cx="126.0" cy="232.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="126.0" cy="232.0" r="2.6" fill="#fff"/>
+<circle cx="96.0" cy="52.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="96.0" cy="52.0" r="2.6" fill="#fff"/>
+<circle cx="96.0" cy="82.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="96.0" cy="82.0" r="2.6" fill="#fff"/>
+<circle cx="96.0" cy="112.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="96.0" cy="112.0" r="2.6" fill="#fff"/>
+<circle cx="96.0" cy="142.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="96.0" cy="142.0" r="2.6" fill="#fff"/>
+<circle cx="96.0" cy="172.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="96.0" cy="172.0" r="3.4" fill="#f4f4f4" stroke="#555" stroke-width="1"/>
+<circle cx="96.0" cy="202.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="96.0" cy="202.0" r="3.4" fill="#f4f4f4" stroke="#555" stroke-width="1"/>
+<circle cx="96.0" cy="232.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="96.0" cy="232.0" r="3.4" fill="#f4f4f4" stroke="#555" stroke-width="1"/>
+<circle cx="66.0" cy="52.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="66.0" cy="52.0" r="2.6" fill="#fff"/>
+<circle cx="66.0" cy="82.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="66.0" cy="82.0" r="2.6" fill="#fff"/>
+<circle cx="66.0" cy="112.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="66.0" cy="112.0" r="2.6" fill="#fff"/>
+<circle cx="66.0" cy="142.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="66.0" cy="142.0" r="2.6" fill="#fff"/>
+<circle cx="66.0" cy="172.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="66.0" cy="172.0" r="3.4" fill="#f4f4f4" stroke="#555" stroke-width="1"/>
+<circle cx="66.0" cy="202.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="66.0" cy="202.0" r="3.4" fill="#f4f4f4" stroke="#555" stroke-width="1"/>
+<circle cx="66.0" cy="232.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="66.0" cy="232.0" r="3.4" fill="#f4f4f4" stroke="#555" stroke-width="1"/>
+<circle cx="36.0" cy="52.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="36.0" cy="52.0" r="2.6" fill="#fff"/>
+<circle cx="36.0" cy="82.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="36.0" cy="82.0" r="3.4" fill="#f4f4f4" stroke="#555" stroke-width="1"/>
+<circle cx="36.0" cy="112.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="36.0" cy="112.0" r="3.4" fill="#f4f4f4" stroke="#555" stroke-width="1"/>
+<circle cx="36.0" cy="142.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="36.0" cy="142.0" r="3.4" fill="#f4f4f4" stroke="#555" stroke-width="1"/>
+<circle cx="36.0" cy="172.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="36.0" cy="172.0" r="3.4" fill="#f4f4f4" stroke="#555" stroke-width="1"/>
+<circle cx="36.0" cy="202.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="36.0" cy="202.0" r="3.4" fill="#f4f4f4" stroke="#555" stroke-width="1"/>
+<circle cx="36.0" cy="232.0" r="6.2" fill="#e8c27a" stroke="#b08a3a" stroke-width="1"/>
+<circle cx="36.0" cy="232.0" r="3.4" fill="#f4f4f4" stroke="#555" stroke-width="1"/>
+<path d="M216.0,82.0 C170.0,144.0 106.0,236.0 36.0,202.0" fill="none" stroke="#fcfbf7" stroke-width="6.5"/>
+<path d="M216.0,82.0 C170.0,144.0 106.0,236.0 36.0,202.0" fill="none" stroke="#222" stroke-width="3.2" stroke-dasharray="8 4"/>
+<circle cx="216.0" cy="82.0" r="3.6" fill="#222"/><circle cx="36.0" cy="202.0" r="3.6" fill="#222"/>
+<circle cx="141.0" cy="82.0" r="6.4" fill="#fff" stroke="#b3261e" stroke-width="1.4"/>
+<path d="M137.8,78.8 l6.4,6.4 M144.2,78.8 l-6.4,6.4" stroke="#b3261e" stroke-width="2.2" stroke-linecap="round"/>
+<circle cx="126.0" cy="157.0" r="6.4" fill="#fff" stroke="#b3261e" stroke-width="1.4"/>
+<path d="M122.8,153.8 l6.4,6.4 M129.2,153.8 l-6.4,6.4" stroke="#b3261e" stroke-width="2.2" stroke-linecap="round"/>
+<circle cx="96.0" cy="217.0" r="6.4" fill="#fff" stroke="#b3261e" stroke-width="1.4"/>
+<path d="M92.8,213.8 l6.4,6.4 M99.2,213.8 l-6.4,6.4" stroke="#b3261e" stroke-width="2.2" stroke-linecap="round"/>
+</svg>
+<!--/fig:board-copper--></div>
+      <ul class="do">
+        <li>Turned like a page: <b>column 6 is now on the left</b>.</li>
+        <li>Solder every lead. Join the holes on each coloured bar: bend a lead over, or flow solder across.</li>
+        <li>Dashed: one insulated wire, <span class="h">(0,1)</span> to <span class="h">(6,5)</span>.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="strip">
+    <b class="t">Meter, before going on</b>
+    <div><b>✕ marks stay apart</b>No beep across <span class="h">(2,1)|(3,1)</span>, <span class="h">(3,3)|(3,4)</span> and <span class="h">(4,5)|(4,6)</span>. Nor from the C3 5V wire to a black wire.</div>
+    <div><b>Resistors</b>Across a 22 Ω, leg to leg: <span class="v">≈7 Ω</span>, as the three are joined. OUT+ wire to GPIO4 wire, and GPIO4 wire to a black wire: <span class="v">100 kΩ</span> each.</div>
+    <div><b>Ground</b>The two black wires beep together, and with the 2.2 kΩ's leg in <span class="h">(6,5)</span>: that proves the dashed wire.</div>
+    <div><b>Diodes</b>Diode test, red probe on the switch wire, black on the C3 5V wire: <span class="v">0.2…0.3 V</span>. Probes swapped: no reading.</div>
+  </div>
+
+  <p class="why" style="margin-top:1.8mm"><b>Why</b><em>The three 22 Ω</em> are a bottleneck: the TP4056 pushes 1 A, too much for 600 mAh, and through 7.3 Ω the current cannot exceed (5 V − battery) ÷ 7.3, about 0.15 A and 0.27 A at worst. Three share the heat. <em>D1</em> keeps USB's 5 V out of the battery. <em>The transistor</em> is a gate to the charger: shut on battery, because base and emitter sit at the same voltage; open when a cable lifts the emitter to 5 V. <em>D2</em> keeps the gauge dark while charging. <em>The 100 kΩ pair</em> halves the battery voltage so the C3 can read it.</p>
+
+  <div class="need push">
+    <b class="t">You need</b>
+    <span><b>Power board:</b> 3 × 22 Ω · 2 × 100 kΩ · 220 Ω · 2.2 kΩ · 2 × 1N5819 · S8550 · perfboard. <b>Modules:</b> ESP32-C3 SuperMini · BMI160 · TP4056 with DW01A and 8205A · LiPo 602535 · toggle switch · 4-LED gauge. <b>Box:</b> 50 × 50 × 15 mm with a clear lid · steel plate · magnets · epoxy · Kapton tape · thin wire, red, black and other colours. <b>Tools:</b> fine soldering iron · multimeter · knife · USB data cable.</span>
+  </div>
+  <footer><span>Power Kettle build sheet · side 1 of 2 · turn over for the wiring, the tests and the box</span><span>Full guide and troubleshooting: docs/hardware/build-guide.md</span></footer>
+</div>
+
+<!-- ============================== side 2 ============================== -->
+<div class="page">
+  <header class="slim">
+    <svg class="logo" viewBox="0 0 60 60" aria-hidden="true">
+      <path d="M19 26 C13 10 20 5 30 5 C40 5 47 10 41 26" fill="none" stroke="#161a22" stroke-width="6" stroke-linecap="round"/>
+      <circle cx="30" cy="38" r="19" fill="#161a22"/>
+      <rect x="22" y="32" width="16" height="12" rx="2" fill="#e8590c"/>
+      <path d="M43 22 q6 4 6 12 M47 17 q9 7 9 18" fill="none" stroke="#0b7a75" stroke-width="2.4" stroke-linecap="round"/>
+    </svg>
+    <div>
+      <h1>POWER <span>KETTLE</span></h1>
+      <div class="tag">Build sheet · side 2 · wire it, test it, box it</div>
+    </div>
+    <div class="how"><b>In every picture</b> the coloured wires are the ones you solder in that step; grey ones are already there. The pads are drawn where they are easy to see: <b>go by the labels printed on your boards</b>. Solder with the <b>switch OFF and no cable in</b>.</div>
+  </header>
+
+  <div class="grid3">
+    <div class="cell">
+      <div class="step"><div class="n">4</div><div>
+        <h3>Charger, then battery</h3>
+        <div class="state">Battery goes on last</div>
+      </div></div>
+      <div class="fig"><!--fig:wire-charger-->
+<svg class="pic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 196" role="img" aria-label="TP4056 to the power board, then the battery">
+<rect class="bat" x="6" y="26" width="64" height="70" rx="5"/>
+<text class="ttl" x="34" y="58" text-anchor="middle">LiPo</text>
+<text class="sub" x="34" y="72" text-anchor="middle">602535</text>
+<rect class="mod" x="112" y="12" width="180" height="88" rx="5"/>
+<text class="ttl" x="206" y="36" text-anchor="middle">TP4056</text>
+<circle cx="124" cy="44" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="133" y="48" text-anchor="start">B+</text>
+<circle cx="124" cy="76" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="133" y="80" text-anchor="start">B−</text>
+<circle cx="176" cy="88" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="176" y="78" text-anchor="middle">OUT−</text>
+<circle cx="222" cy="88" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="222" y="78" text-anchor="middle">OUT+</text>
+<circle cx="268" cy="88" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="268" y="78" text-anchor="middle">IN+</text>
+<rect x="214.0" y="120.0" width="73.0" height="73.0" rx="3" fill="#dce8f7" stroke="#1f5fbf" stroke-width="1.4"/>
+<circle cx="222.0" cy="128.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="222.0" cy="137.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="222.0" cy="147.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="222.0" cy="156.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="222.0" cy="166.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="222.0" cy="175.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="222.0" cy="185.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="231.5" cy="128.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="231.5" cy="137.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="231.5" cy="147.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="231.5" cy="156.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="231.5" cy="166.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="231.5" cy="175.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="231.5" cy="185.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="241.0" cy="128.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="241.0" cy="137.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="241.0" cy="147.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="241.0" cy="156.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="241.0" cy="166.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="241.0" cy="175.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="241.0" cy="185.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="250.5" cy="128.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="250.5" cy="137.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="250.5" cy="147.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="250.5" cy="156.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="250.5" cy="166.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="250.5" cy="175.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="250.5" cy="185.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="260.0" cy="128.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="260.0" cy="137.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="260.0" cy="147.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="260.0" cy="156.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="260.0" cy="166.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="260.0" cy="175.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="260.0" cy="185.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="269.5" cy="128.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="269.5" cy="137.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="269.5" cy="147.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="269.5" cy="156.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="269.5" cy="166.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="269.5" cy="175.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="269.5" cy="185.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="279.0" cy="128.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="279.0" cy="137.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="279.0" cy="147.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="279.0" cy="156.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="279.0" cy="166.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="279.0" cy="175.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="279.0" cy="185.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="222.0" cy="128.0" r="4" fill="#222" stroke="#111" stroke-width="0.9"/>
+<circle cx="241.0" cy="128.0" r="4" fill="#b3261e" stroke="#111" stroke-width="0.9"/>
+<circle cx="250.5" cy="128.0" r="4" fill="#8a5a00" stroke="#111" stroke-width="0.9"/>
+<circle cx="222.0" cy="156.5" r="2.8" fill="#c9c5bb"/>
+<circle cx="231.5" cy="156.5" r="2.8" fill="#c9c5bb"/>
+<circle cx="250.5" cy="166.0" r="2.8" fill="#c9c5bb"/>
+<circle cx="222.0" cy="175.5" r="2.8" fill="#c9c5bb"/>
+<text class="ttl" x="293.0" y="152.0" text-anchor="start">power</text>
+<text class="ttl" x="293.0" y="166.0" text-anchor="start">board</text>
+<path d="M222,88 C218,134 176,152 132,152" fill="none" stroke="#fcfbf7" stroke-width="7" stroke-linecap="round"/>
+<path d="M222,88 C218,134 176,152 132,152" fill="none" stroke="#b3261e" stroke-width="3.6" stroke-linecap="round"/>
+<rect x="114" y="146" width="18" height="12" rx="2" fill="#f2c94c" stroke="#8a5a00" stroke-width="1"/>
+<text class="note" x="108" y="150" text-anchor="end">for the switch:</text>
+<text class="note" x="108" y="163" text-anchor="end">tape the end</text>
+<path d="M176,88 C176,110 222.0,106.0 222.0,128.0" fill="none" stroke="#fcfbf7" stroke-width="7" stroke-linecap="round"/>
+<path d="M176,88 C176,110 222.0,106.0 222.0,128.0" fill="none" stroke="#222" stroke-width="3.6" stroke-linecap="round"/>
+<path d="M222,88 C222,110 241.0,106.0 241.0,128.0" fill="none" stroke="#fcfbf7" stroke-width="7" stroke-linecap="round"/>
+<path d="M222,88 C222,110 241.0,106.0 241.0,128.0" fill="none" stroke="#b3261e" stroke-width="3.6" stroke-linecap="round"/>
+<path d="M268,88 C268,110 250.5,106.0 250.5,128.0" fill="none" stroke="#fcfbf7" stroke-width="7" stroke-linecap="round"/>
+<path d="M268,88 C268,110 250.5,106.0 250.5,128.0" fill="none" stroke="#8a5a00" stroke-width="3.6" stroke-linecap="round"/>
+<path d="M70,46 C92,46 100,44 124,44" fill="none" stroke="#fcfbf7" stroke-width="7" stroke-linecap="round"/>
+<path d="M70,46 C92,46 100,44 124,44" fill="none" stroke="#b3261e" stroke-width="3.6" stroke-linecap="round"/>
+<path d="M70,78 C92,78 100,76 124,76" fill="none" stroke="#fcfbf7" stroke-width="7" stroke-linecap="round"/>
+<path d="M70,78 C92,78 100,76 124,76" fill="none" stroke="#0b7a75" stroke-width="3.6" stroke-linecap="round"/>
+<text class="pin" x="62" y="50" text-anchor="end">+</text>
+<text class="pin" x="62" y="82" text-anchor="end">−</text>
+<rect class="mod" x="112" y="12" width="180" height="88" rx="5"/>
+<text class="ttl" x="206" y="36" text-anchor="middle">TP4056</text>
+<circle cx="124" cy="44" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="133" y="48" text-anchor="start">B+</text>
+<circle cx="124" cy="76" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="133" y="80" text-anchor="start">B−</text>
+<circle cx="176" cy="88" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="176" y="78" text-anchor="middle">OUT−</text>
+<circle cx="222" cy="88" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="222" y="78" text-anchor="middle">OUT+</text>
+<circle cx="268" cy="88" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="268" y="78" text-anchor="middle">IN+</text>
+<text class="note b" x="6" y="114" text-anchor="start">Battery last:</text>
+<text class="note" x="6" y="127" text-anchor="start">red, then black</text>
+</svg>
+<!--/fig:wire-charger--></div>
+      <ul class="do">
+        <li>Board wires onto <b>OUT−</b>, <b>IN+</b> and <b>OUT+</b>. IN− stays empty.</li>
+        <li><b>OUT+</b> takes a second red wire, for the switch.</li>
+        <li>Battery's red wire reads <span class="v">+3.3…4.2 V</span>. <b>Red → B+</b> first, then <b>black → B−</b>.</li>
+        <li>OUT+↔OUT−: <span class="v">3.3…4.2 V</span>, or 0 V before the first charge.</li>
+      </ul>
+      <p class="why"><b>Why</b>OUT+ is the same wire as B+: live from now on. Battery already on? Then solder OUT+ last.</p>
+    </div>
+
+    <div class="cell">
+      <div class="step"><div class="n">5</div><div>
+        <h3>Switch and gauge</h3>
+        <div class="state">No cable</div>
+      </div></div>
+      <div class="fig"><!--fig:wire-switch-->
+<svg class="pic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 196" role="img" aria-label="Switch and battery gauge">
+<rect class="mod g" x="112" y="12" width="180" height="88" rx="5"/>
+<text class="ttl g" x="206" y="36" text-anchor="middle">TP4056</text>
+<circle cx="124" cy="44" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="133" y="48" text-anchor="start">B+</text>
+<circle cx="124" cy="76" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="133" y="80" text-anchor="start">B−</text>
+<circle cx="176" cy="88" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="176" y="78" text-anchor="middle">OUT−</text>
+<circle cx="222" cy="88" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="222" y="78" text-anchor="middle">OUT+</text>
+<circle cx="268" cy="88" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="268" y="78" text-anchor="middle">IN+</text>
+<rect x="214.0" y="120.0" width="73.0" height="73.0" rx="3" fill="#f1f4f9" stroke="#c9c5bb" stroke-width="1.4"/>
+<circle cx="222.0" cy="128.0" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="222.0" cy="137.5" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="222.0" cy="147.0" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="222.0" cy="156.5" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="222.0" cy="166.0" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="222.0" cy="175.5" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="222.0" cy="185.0" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="231.5" cy="128.0" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="231.5" cy="137.5" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="231.5" cy="147.0" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="231.5" cy="156.5" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="231.5" cy="166.0" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="231.5" cy="175.5" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="231.5" cy="185.0" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="241.0" cy="128.0" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="241.0" cy="137.5" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="241.0" cy="147.0" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="241.0" cy="156.5" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="241.0" cy="166.0" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="241.0" cy="175.5" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="241.0" cy="185.0" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="250.5" cy="128.0" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="250.5" cy="137.5" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="250.5" cy="147.0" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="250.5" cy="156.5" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="250.5" cy="166.0" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="250.5" cy="175.5" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="250.5" cy="185.0" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="260.0" cy="128.0" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="260.0" cy="137.5" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="260.0" cy="147.0" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="260.0" cy="156.5" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="260.0" cy="166.0" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="260.0" cy="175.5" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="260.0" cy="185.0" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="269.5" cy="128.0" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="269.5" cy="137.5" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="269.5" cy="147.0" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="269.5" cy="156.5" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="269.5" cy="166.0" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="269.5" cy="175.5" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="269.5" cy="185.0" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="279.0" cy="128.0" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="279.0" cy="137.5" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="279.0" cy="147.0" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="279.0" cy="156.5" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="279.0" cy="166.0" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="279.0" cy="175.5" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="279.0" cy="185.0" r="1.6" fill="#fff" stroke="#d8d3c6" stroke-width="0.7"/>
+<circle cx="222.0" cy="128.0" r="2.8" fill="#c9c5bb"/>
+<circle cx="241.0" cy="128.0" r="2.8" fill="#c9c5bb"/>
+<circle cx="250.5" cy="128.0" r="2.8" fill="#c9c5bb"/>
+<circle cx="222.0" cy="156.5" r="2.8" fill="#c9c5bb"/>
+<circle cx="231.5" cy="156.5" r="2.8" fill="#c9c5bb"/>
+<circle cx="250.5" cy="166.0" r="2.8" fill="#c9c5bb"/>
+<circle cx="222.0" cy="175.5" r="4" fill="#b3261e" stroke="#111" stroke-width="0.9"/>
+<text class="ttl g" x="293.0" y="152.0" text-anchor="start">power</text>
+<text class="ttl g" x="293.0" y="166.0" text-anchor="start">board</text>
+<path d="M176,88 C176,110 222.0,106.0 222.0,128.0" fill="none" stroke="#c9c5bb" stroke-width="2.6" stroke-linecap="round"/>
+<path d="M222,88 C222,110 241.0,106.0 241.0,128.0" fill="none" stroke="#c9c5bb" stroke-width="2.6" stroke-linecap="round"/>
+<path d="M268,88 C268,110 250.5,106.0 250.5,128.0" fill="none" stroke="#c9c5bb" stroke-width="2.6" stroke-linecap="round"/>
+<rect class="mod" x="6" y="6" width="92" height="52" rx="5"/>
+<rect x="23" y="12" width="10" height="10" rx="2" fill="#3fb37f" stroke="#222" stroke-width="0.8"/>
+<rect x="38" y="12" width="10" height="10" rx="2" fill="#3fb37f" stroke="#222" stroke-width="0.8"/>
+<rect x="53" y="12" width="10" height="10" rx="2" fill="#3fb37f" stroke="#222" stroke-width="0.8"/>
+<rect x="68" y="12" width="10" height="10" rx="2" fill="#3fb37f" stroke="#222" stroke-width="0.8"/>
+<text class="ttl" x="52" y="37" text-anchor="middle">gauge</text>
+<path d="M62,100 L76,80" stroke="#8a8f98" stroke-width="7" stroke-linecap="round"/>
+<rect class="mod" x="6" y="98" width="86" height="72" rx="5"/>
+<rect x="92" y="124" width="12" height="8" fill="#c8ccd3" stroke="#222" stroke-width="1"/>
+<rect x="92" y="140" width="12" height="8" fill="#c8ccd3" stroke="#222" stroke-width="1"/>
+<rect x="92" y="156" width="12" height="8" fill="#c8ccd3" stroke="#222" stroke-width="1"/>
+<text class="pin" x="12" y="114" text-anchor="start">toggle switch</text>
+<text class="pin g" x="87" y="132" text-anchor="end">not used</text>
+<text class="pin" x="87" y="148" text-anchor="end">middle pin</text>
+<text class="pin" x="87" y="164" text-anchor="end">outer pin</text>
+<path d="M86,46 C108,46 104,114 142,114 C164,114 176,108 176,88" fill="none" stroke="#fcfbf7" stroke-width="7" stroke-linecap="round"/>
+<path d="M86,46 C108,46 104,114 142,114 C164,114 176,108 176,88" fill="none" stroke="#222" stroke-width="3.6" stroke-linecap="round"/>
+<path d="M222,88 C220,132 160,144 104,144" fill="none" stroke="#fcfbf7" stroke-width="7" stroke-linecap="round"/>
+<path d="M222,88 C220,132 160,144 104,144" fill="none" stroke="#b3261e" stroke-width="3.6" stroke-linecap="round"/>
+<path d="M104,160 C140,160 180,175.5 222.0,175.5" fill="none" stroke="#fcfbf7" stroke-width="7" stroke-linecap="round"/>
+<path d="M104,160 C140,160 180,175.5 222.0,175.5" fill="none" stroke="#b3261e" stroke-width="3.6" stroke-linecap="round"/>
+<path d="M16,46 C-9,70 -7,192 52,192 C110,192 134,182 104,160" fill="none" stroke="#fcfbf7" stroke-width="7" stroke-linecap="round"/>
+<path d="M16,46 C-9,70 -7,192 52,192 C110,192 134,182 104,160" fill="none" stroke="#b3261e" stroke-width="3.6" stroke-linecap="round"/>
+<circle cx="16" cy="46" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="25" y="50" text-anchor="start">+</text>
+<circle cx="86" cy="46" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="77" y="50" text-anchor="end">−</text>
+<rect class="mod g" x="112" y="12" width="180" height="88" rx="5"/>
+<text class="ttl g" x="206" y="36" text-anchor="middle">TP4056</text>
+<circle cx="124" cy="44" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="133" y="48" text-anchor="start">B+</text>
+<circle cx="124" cy="76" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="133" y="80" text-anchor="start">B−</text>
+<circle cx="176" cy="88" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="176" y="78" text-anchor="middle">OUT−</text>
+<circle cx="222" cy="88" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="222" y="78" text-anchor="middle">OUT+</text>
+<circle cx="268" cy="88" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="268" y="78" text-anchor="middle">IN+</text>
+<circle cx="222.0" cy="175.5" r="4" fill="#b3261e" stroke="#111" stroke-width="0.9"/>
+</svg>
+<!--/fig:wire-switch--></div>
+      <ul class="do">
+        <li>Red wire from OUT+ → the switch's <b>middle pin</b>.</li>
+        <li>One <b>outer pin</b> → the board's switch wire, and → gauge <b>+</b>.</li>
+        <li>Gauge <b>−</b> → TP4056 <b>OUT−</b>.</li>
+        <li>ON: outer pin to OUT− reads the battery voltage, gauge lit. OFF: <span class="v">0 V</span>, gauge dark. Leave it OFF.</li>
       </ul>
       <p class="why"><b>Why</b>After the switch, the gauge draws nothing when the box is off.</p>
-    </div></div>
+    </div>
 
-    <div class="step"><div class="n">6</div><div>
-      <h3>C3, two diodes, transistor</h3>
-      <div class="state">Switch OFF · no cable</div>
+    <div class="cell">
+      <div class="step"><div class="n">6</div><div>
+        <h3>The C3</h3>
+        <div class="state">Switch OFF · no cable</div>
+      </div></div>
+      <div class="fig"><!--fig:wire-c3-->
+<svg class="pic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 196" role="img" aria-label="Power board to the ESP32-C3">
+<rect x="214.0" y="120.0" width="73.0" height="73.0" rx="3" fill="#dce8f7" stroke="#1f5fbf" stroke-width="1.4"/>
+<circle cx="222.0" cy="128.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="222.0" cy="137.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="222.0" cy="147.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="222.0" cy="156.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="222.0" cy="166.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="222.0" cy="175.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="222.0" cy="185.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="231.5" cy="128.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="231.5" cy="137.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="231.5" cy="147.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="231.5" cy="156.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="231.5" cy="166.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="231.5" cy="175.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="231.5" cy="185.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="241.0" cy="128.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="241.0" cy="137.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="241.0" cy="147.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="241.0" cy="156.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="241.0" cy="166.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="241.0" cy="175.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="241.0" cy="185.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="250.5" cy="128.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="250.5" cy="137.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="250.5" cy="147.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="250.5" cy="156.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="250.5" cy="166.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="250.5" cy="175.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="250.5" cy="185.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="260.0" cy="128.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="260.0" cy="137.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="260.0" cy="147.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="260.0" cy="156.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="260.0" cy="166.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="260.0" cy="175.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="260.0" cy="185.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="269.5" cy="128.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="269.5" cy="137.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="269.5" cy="147.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="269.5" cy="156.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="269.5" cy="166.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="269.5" cy="175.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="269.5" cy="185.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="279.0" cy="128.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="279.0" cy="137.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="279.0" cy="147.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="279.0" cy="156.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="279.0" cy="166.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="279.0" cy="175.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="279.0" cy="185.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="222.0" cy="128.0" r="2.8" fill="#c9c5bb"/>
+<circle cx="241.0" cy="128.0" r="2.8" fill="#c9c5bb"/>
+<circle cx="250.5" cy="128.0" r="2.8" fill="#c9c5bb"/>
+<circle cx="222.0" cy="156.5" r="4" fill="#222" stroke="#111" stroke-width="0.9"/>
+<circle cx="231.5" cy="156.5" r="4" fill="#7b3fa0" stroke="#111" stroke-width="0.9"/>
+<circle cx="250.5" cy="166.0" r="4" fill="#e8590c" stroke="#111" stroke-width="0.9"/>
+<circle cx="222.0" cy="175.5" r="2.8" fill="#c9c5bb"/>
+<text class="ttl" x="293.0" y="152.0" text-anchor="start">power</text>
+<text class="ttl" x="293.0" y="166.0" text-anchor="start">board</text>
+<rect class="mod" x="14" y="106" width="190" height="82" rx="5"/>
+<rect x="1" y="129" width="27" height="36" rx="4" fill="#6b7280" stroke="#222" stroke-width="1.2"/>
+<text class="in w b" x="14.5" y="151" text-anchor="middle">USB</text>
+<text class="ttl" x="106" y="152" text-anchor="middle">ESP32-C3</text>
+<path d="M194,134 v26 M199,134 v26" stroke="#b3261e" stroke-width="1.4" stroke-dasharray="3 2.5" fill="none"/>
+<text class="tiny" x="189" y="151" text-anchor="end">antenna</text>
+<circle cx="40" cy="115" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="40" y="131" text-anchor="middle">5V</text>
+<circle cx="40" cy="179" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="40" y="170" text-anchor="middle">5</text>
+<circle cx="60" cy="115" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="60" y="131" text-anchor="middle">G</text>
+<circle cx="60" cy="179" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="60" y="170" text-anchor="middle">6</text>
+<circle cx="80" cy="115" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="80" y="131" text-anchor="middle">3V3</text>
+<circle cx="80" cy="179" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="80" y="170" text-anchor="middle">7</text>
+<circle cx="100" cy="115" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="100" y="131" text-anchor="middle">4</text>
+<circle cx="100" cy="179" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="100" y="170" text-anchor="middle">8</text>
+<circle cx="120" cy="115" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="120" y="131" text-anchor="middle">3</text>
+<circle cx="120" cy="179" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="120" y="170" text-anchor="middle">9</text>
+<circle cx="140" cy="115" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="140" y="131" text-anchor="middle">2</text>
+<circle cx="140" cy="179" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="140" y="170" text-anchor="middle">10</text>
+<circle cx="160" cy="115" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="160" y="131" text-anchor="middle">1</text>
+<circle cx="160" cy="179" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="160" y="170" text-anchor="middle">20</text>
+<circle cx="180" cy="115" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="180" y="131" text-anchor="middle">0</text>
+<circle cx="180" cy="179" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="180" y="170" text-anchor="middle">21</text>
+<path d="M250.5,166.0 C250.5,-26 40,-26 40,115" fill="none" stroke="#fcfbf7" stroke-width="7" stroke-linecap="round"/>
+<path d="M250.5,166.0 C250.5,-26 40,-26 40,115" fill="none" stroke="#e8590c" stroke-width="3.6" stroke-linecap="round"/>
+<path d="M222.0,156.5 C222.0,6 60,6 60,115" fill="none" stroke="#fcfbf7" stroke-width="7" stroke-linecap="round"/>
+<path d="M222.0,156.5 C222.0,6 60,6 60,115" fill="none" stroke="#222" stroke-width="3.6" stroke-linecap="round"/>
+<path d="M231.5,156.5 C231.5,40 100,40 100,115" fill="none" stroke="#fcfbf7" stroke-width="7" stroke-linecap="round"/>
+<path d="M231.5,156.5 C231.5,40 100,40 100,115" fill="none" stroke="#7b3fa0" stroke-width="3.6" stroke-linecap="round"/>
+<rect x="214.0" y="120.0" width="73.0" height="73.0" rx="3" fill="#dce8f7" stroke="#1f5fbf" stroke-width="1.4"/>
+<circle cx="222.0" cy="128.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="222.0" cy="137.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="222.0" cy="147.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="222.0" cy="156.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="222.0" cy="166.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="222.0" cy="175.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="222.0" cy="185.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="231.5" cy="128.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="231.5" cy="137.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="231.5" cy="147.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="231.5" cy="156.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="231.5" cy="166.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="231.5" cy="175.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="231.5" cy="185.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="241.0" cy="128.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="241.0" cy="137.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="241.0" cy="147.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="241.0" cy="156.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="241.0" cy="166.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="241.0" cy="175.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="241.0" cy="185.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="250.5" cy="128.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="250.5" cy="137.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="250.5" cy="147.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="250.5" cy="156.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="250.5" cy="166.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="250.5" cy="175.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="250.5" cy="185.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="260.0" cy="128.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="260.0" cy="137.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="260.0" cy="147.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="260.0" cy="156.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="260.0" cy="166.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="260.0" cy="175.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="260.0" cy="185.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="269.5" cy="128.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="269.5" cy="137.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="269.5" cy="147.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="269.5" cy="156.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="269.5" cy="166.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="269.5" cy="175.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="269.5" cy="185.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="279.0" cy="128.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="279.0" cy="137.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="279.0" cy="147.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="279.0" cy="156.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="279.0" cy="166.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="279.0" cy="175.5" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="279.0" cy="185.0" r="1.6" fill="#fff" stroke="#b08a3a" stroke-width="0.7"/>
+<circle cx="222.0" cy="128.0" r="2.8" fill="#c9c5bb"/>
+<circle cx="241.0" cy="128.0" r="2.8" fill="#c9c5bb"/>
+<circle cx="250.5" cy="128.0" r="2.8" fill="#c9c5bb"/>
+<circle cx="222.0" cy="156.5" r="4" fill="#222" stroke="#111" stroke-width="0.9"/>
+<circle cx="231.5" cy="156.5" r="4" fill="#7b3fa0" stroke="#111" stroke-width="0.9"/>
+<circle cx="250.5" cy="166.0" r="4" fill="#e8590c" stroke="#111" stroke-width="0.9"/>
+<circle cx="222.0" cy="175.5" r="2.8" fill="#c9c5bb"/>
+<text class="ttl" x="293.0" y="152.0" text-anchor="start">power</text>
+<text class="ttl" x="293.0" y="166.0" text-anchor="start">board</text>
+<rect class="mod" x="14" y="106" width="190" height="82" rx="5"/>
+<rect x="1" y="129" width="27" height="36" rx="4" fill="#6b7280" stroke="#222" stroke-width="1.2"/>
+<text class="in w b" x="14.5" y="151" text-anchor="middle">USB</text>
+<text class="ttl" x="106" y="152" text-anchor="middle">ESP32-C3</text>
+<path d="M194,134 v26 M199,134 v26" stroke="#b3261e" stroke-width="1.4" stroke-dasharray="3 2.5" fill="none"/>
+<text class="tiny" x="189" y="151" text-anchor="end">antenna</text>
+<circle cx="40" cy="115" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="40" y="131" text-anchor="middle">5V</text>
+<circle cx="40" cy="179" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="40" y="170" text-anchor="middle">5</text>
+<circle cx="60" cy="115" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="60" y="131" text-anchor="middle">G</text>
+<circle cx="60" cy="179" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="60" y="170" text-anchor="middle">6</text>
+<circle cx="80" cy="115" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="80" y="131" text-anchor="middle">3V3</text>
+<circle cx="80" cy="179" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="80" y="170" text-anchor="middle">7</text>
+<circle cx="100" cy="115" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="100" y="131" text-anchor="middle">4</text>
+<circle cx="100" cy="179" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="100" y="170" text-anchor="middle">8</text>
+<circle cx="120" cy="115" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="120" y="131" text-anchor="middle">3</text>
+<circle cx="120" cy="179" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="120" y="170" text-anchor="middle">9</text>
+<circle cx="140" cy="115" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="140" y="131" text-anchor="middle">2</text>
+<circle cx="140" cy="179" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="140" y="170" text-anchor="middle">10</text>
+<circle cx="160" cy="115" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="160" y="131" text-anchor="middle">1</text>
+<circle cx="160" cy="179" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="160" y="170" text-anchor="middle">20</text>
+<circle cx="180" cy="115" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="180" y="131" text-anchor="middle">0</text>
+<circle cx="180" cy="179" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="180" y="170" text-anchor="middle">21</text>
+<text class="note" x="334" y="16" text-anchor="end">C3 seen with</text>
+<text class="note" x="334" y="29" text-anchor="end">its parts up,</text>
+<text class="note" x="334" y="42" text-anchor="end">USB on the left</text>
+</svg>
+<!--/fig:wire-c3--></div>
       <ul class="do">
-        <li>Switch output → <b>D1</b> → C3 <b>5V</b>. Black wire → C3 <b>GND</b>.</li>
-        <li>Switch output → <b>D2</b> → <b>sense point</b>. Both stripes point away from the switch.</li>
-        <li>Sense point → <b>2.2 kΩ</b> → GND, and → <b>220 Ω</b> → S8550 <b>base</b>.</li>
-        <li><b>Emitter</b> → C3 <b>5V</b>. <b>Collector</b> → free end of the 22 Ω bundle.</li>
-        <li>Second <b>100 kΩ</b> → GND. Junction of the two → <b>GPIO4</b>.</li>
-        <li>Sleeve every bare joint.</li>
+        <li>Board wire <b>C3 5V</b> → pin <b>5V</b>, not 3V3.</li>
+        <li>Board wire <b>C3 GND</b> → pin <b>G</b>.</li>
+        <li>Board wire <b>GPIO4</b> → pin <b>4</b>.</li>
+        <li>Nothing ever goes on pins 2, 8 or 9.</li>
       </ul>
-      <p class="why"><b>Why</b>D1 keeps USB's 5 V out of the battery. The transistor is a gate to the charger: shut on battery, because base and emitter sit at the same voltage; open when a cable lifts the emitter to 5 V. D2 keeps the gauge dark while charging. The 100 kΩ pair halves the battery voltage so the C3 can read it.</p>
-    </div></div>
+      <p class="why"><b>Why</b>The 5V pin is where the battery comes in, and where a USB cable's power comes out to the charger.</p>
+    </div>
 
-    <div class="step"><div class="n">7</div><div>
-      <h3>Wire the sensor</h3>
-      <div class="state">Switch OFF · no cable</div>
+    <div class="cell">
+      <div class="step"><div class="n">7</div><div>
+        <h3>The sensor</h3>
+        <div class="state">Switch OFF · no cable</div>
+      </div></div>
+      <div class="fig"><!--fig:wire-sensor-->
+<svg class="pic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 196" role="img" aria-label="ESP32-C3 to the BMI160">
+<rect class="mod" x="14" y="64" width="190" height="82" rx="5"/>
+<rect x="1" y="87" width="27" height="36" rx="4" fill="#6b7280" stroke="#222" stroke-width="1.2"/>
+<text class="in w b" x="14.5" y="109" text-anchor="middle">USB</text>
+<text class="ttl" x="106" y="110" text-anchor="middle">ESP32-C3</text>
+<path d="M194,92 v26 M199,92 v26" stroke="#b3261e" stroke-width="1.4" stroke-dasharray="3 2.5" fill="none"/>
+<text class="tiny" x="189" y="109" text-anchor="end">antenna</text>
+<circle cx="40" cy="73" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="40" y="89" text-anchor="middle">5V</text>
+<circle cx="40" cy="137" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="40" y="128" text-anchor="middle">5</text>
+<circle cx="60" cy="73" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="60" y="89" text-anchor="middle">G</text>
+<circle cx="60" cy="137" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="60" y="128" text-anchor="middle">6</text>
+<circle cx="80" cy="73" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="80" y="89" text-anchor="middle">3V3</text>
+<circle cx="80" cy="137" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="80" y="128" text-anchor="middle">7</text>
+<circle cx="100" cy="73" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="100" y="89" text-anchor="middle">4</text>
+<circle cx="100" cy="137" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="100" y="128" text-anchor="middle">8</text>
+<circle cx="120" cy="73" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="120" y="89" text-anchor="middle">3</text>
+<circle cx="120" cy="137" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="120" y="128" text-anchor="middle">9</text>
+<circle cx="140" cy="73" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="140" y="89" text-anchor="middle">2</text>
+<circle cx="140" cy="137" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="140" y="128" text-anchor="middle">10</text>
+<circle cx="160" cy="73" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="160" y="89" text-anchor="middle">1</text>
+<circle cx="160" cy="137" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="160" y="128" text-anchor="middle">20</text>
+<circle cx="180" cy="73" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="180" y="89" text-anchor="middle">0</text>
+<circle cx="180" cy="137" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="180" y="128" text-anchor="middle">21</text>
+<rect class="sens" x="262" y="6" width="72" height="184" rx="5"/>
+<path d="M60,73 C60,8 170,45.5 273,45.5" fill="none" stroke="#fcfbf7" stroke-width="7" stroke-linecap="round"/>
+<path d="M60,73 C60,8 170,45.5 273,45.5" fill="none" stroke="#222" stroke-width="3.6" stroke-linecap="round"/>
+<path d="M80,73 C80,30 190,69.0 273,69.0" fill="none" stroke="#fcfbf7" stroke-width="7" stroke-linecap="round"/>
+<path d="M80,73 C80,30 190,69.0 273,69.0" fill="none" stroke="#c2185b" stroke-width="3.6" stroke-linecap="round"/>
+<path d="M120,73 C120,52 204,54 218,84 C228,104 246,116.0 273,116.0" fill="none" stroke="#fcfbf7" stroke-width="7" stroke-linecap="round"/>
+<path d="M120,73 C120,52 204,54 218,84 C228,104 246,116.0 273,116.0" fill="none" stroke="#b4600a" stroke-width="3.6" stroke-linecap="round"/>
+<path d="M80,137 C80,172 200,176 218,160 C230,150 246,139.5 273,139.5" fill="none" stroke="#fcfbf7" stroke-width="7" stroke-linecap="round"/>
+<path d="M80,137 C80,172 200,176 218,160 C230,150 246,139.5 273,139.5" fill="none" stroke="#1e7a3c" stroke-width="3.6" stroke-linecap="round"/>
+<path d="M60,137 C60,200 216,200 238,184 C248,176 254,163.0 273,163.0" fill="none" stroke="#fcfbf7" stroke-width="7" stroke-linecap="round"/>
+<path d="M60,137 C60,200 216,200 238,184 C248,176 254,163.0 273,163.0" fill="none" stroke="#1f5fbf" stroke-width="3.6" stroke-linecap="round"/>
+<path d="M273,22.0 C250,22.0 250,45.5 273,45.5" fill="none" stroke="#fcfbf7" stroke-width="7" stroke-linecap="round"/>
+<path d="M273,22.0 C250,22.0 250,45.5 273,45.5" fill="none" stroke="#222" stroke-width="3.6" stroke-linecap="round" stroke-dasharray="5 3.5"/>
+<path d="M273,69.0 C250,69.0 250,92.5 273,92.5" fill="none" stroke="#fcfbf7" stroke-width="7" stroke-linecap="round"/>
+<path d="M273,69.0 C250,69.0 250,92.5 273,92.5" fill="none" stroke="#c2185b" stroke-width="3.6" stroke-linecap="round" stroke-dasharray="5 3.5"/>
+<rect class="mod" x="14" y="64" width="190" height="82" rx="5"/>
+<rect x="1" y="87" width="27" height="36" rx="4" fill="#6b7280" stroke="#222" stroke-width="1.2"/>
+<text class="in w b" x="14.5" y="109" text-anchor="middle">USB</text>
+<text class="ttl" x="106" y="110" text-anchor="middle">ESP32-C3</text>
+<path d="M194,92 v26 M199,92 v26" stroke="#b3261e" stroke-width="1.4" stroke-dasharray="3 2.5" fill="none"/>
+<text class="tiny" x="189" y="109" text-anchor="end">antenna</text>
+<circle cx="40" cy="73" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="40" y="89" text-anchor="middle">5V</text>
+<circle cx="40" cy="137" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="40" y="128" text-anchor="middle">5</text>
+<circle cx="60" cy="73" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="60" y="89" text-anchor="middle">G</text>
+<circle cx="60" cy="137" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="60" y="128" text-anchor="middle">6</text>
+<circle cx="80" cy="73" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="80" y="89" text-anchor="middle">3V3</text>
+<circle cx="80" cy="137" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="80" y="128" text-anchor="middle">7</text>
+<circle cx="100" cy="73" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="100" y="89" text-anchor="middle">4</text>
+<circle cx="100" cy="137" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="100" y="128" text-anchor="middle">8</text>
+<circle cx="120" cy="73" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="120" y="89" text-anchor="middle">3</text>
+<circle cx="120" cy="137" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="120" y="128" text-anchor="middle">9</text>
+<circle cx="140" cy="73" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="140" y="89" text-anchor="middle">2</text>
+<circle cx="140" cy="137" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="140" y="128" text-anchor="middle">10</text>
+<circle cx="160" cy="73" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="160" y="89" text-anchor="middle">1</text>
+<circle cx="160" cy="137" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="160" y="128" text-anchor="middle">20</text>
+<circle cx="180" cy="73" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="180" y="89" text-anchor="middle">0</text>
+<circle cx="180" cy="137" r="3.4" fill="#f3f1ea" stroke="#c9c5bb" stroke-width="1"/>
+<text class="pin g" x="180" y="128" text-anchor="middle">21</text>
+<circle cx="273" cy="22.0" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="283" y="26.0" text-anchor="start">SAO</text>
+<circle cx="273" cy="45.5" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="283" y="49.5" text-anchor="start">GND</text>
+<circle cx="273" cy="69.0" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="283" y="73.0" text-anchor="start">3V3</text>
+<circle cx="273" cy="92.5" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="283" y="96.5" text-anchor="start">CS</text>
+<circle cx="273" cy="116.0" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="283" y="120.0" text-anchor="start">INT1</text>
+<circle cx="273" cy="139.5" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="283" y="143.5" text-anchor="start">SCL</text>
+<circle cx="273" cy="163.0" r="4.8" fill="#e8c27a" stroke="#7a5a12" stroke-width="1.2"/>
+<text class="pin" x="283" y="167.0" text-anchor="start">SDA</text>
+<text class="ttl" x="300" y="184" text-anchor="middle">BMI160</text>
+<text class="note" x="6" y="13" text-anchor="start">dashed: only if that pin was open (step 1)</text>
+</svg>
+<!--/fig:wire-sensor--></div>
       <ul class="do">
-        <li>C3 <b>3V3</b> → BMI160 <b>3V3</b>, not VIN. <b>GND</b> → <b>GND</b>.</li>
-        <li><b>GPIO6 → SDA</b>, <b>GPIO7 → SCL</b>, <b>GPIO3 → INT1</b>.</li>
-        <li>Jumpers from step 1. Never use GPIO2, 8 or 9.</li>
+        <li>C3 <b>3V3</b> → BMI160 <b>3V3</b>, not VIN. <b>G</b> → <b>GND</b>: the C3's one ground pin takes both black wires.</li>
+        <li><b>6 → SDA</b>, <b>7 → SCL</b>, <b>3 → INT1</b>.</li>
+        <li>Only where step 1 found the pin open: <b>CS → 3V3</b>, <b>SAO → GND</b>.</li>
+        <li>Wires about 3 cm long.</li>
       </ul>
       <p class="why"><b>Why</b>SDA is data, SCL the clock. INT1 is a doorbell the sensor rings when 20 readings are waiting.</p>
-    </div></div>
+    </div>
 
-    <div class="step"><div class="n">8</div><div>
-      <h3>Check, then flash</h3>
-      <div class="state">Still loose on the desk</div>
+    <div class="cell">
+      <div class="step"><div class="n">8</div><div>
+        <h3>Check, then flash</h3>
+        <div class="state">Still loose on the desk</div>
+      </div></div>
       <ul class="do">
-        <li>No steady beep: <b>5V↔GND</b>, <b>3V3↔GND</b>, <b>SDA↔SCL</b>.</li>
+        <li>No steady beep: <b>5V↔G</b>, <b>3V3↔G</b>, <b>SDA↔SCL</b>.</li>
+        <li>Look: the board's C3 5V wire is on <b>5V</b>, both diode stripes point away from the switch wire.</li>
         <li>Switch OFF. Data cable into the <b>C3's own socket</b>.</li>
         <li>Desktop Chrome → <b>Install</b>:<br><span class="url">matias-ceau.github.io/<wbr>power-kettle/flash.html</span></li>
         <li>C3 not listed? Hold <b>BOOT</b> while plugging in.</li>
+        <li>The C3's LED blinks slowly: it is waiting for the phone.</li>
       </ul>
-    </div></div>
+      <p class="why"><b>Why</b>A wrong wire is far easier to fix now than inside the box.</p>
+    </div>
 
-    <div class="step"><div class="n">9</div><div>
-      <h3>Test on the bench</h3>
+    <div class="cell">
+      <div class="step"><div class="n">9</div><div>
+        <h3>Test on the bench</h3>
+        <div class="state">Before anything is glued</div>
+      </div></div>
       <div class="subh">Charging · switch OFF, cable in</div>
       <ul class="do">
         <li>TP4056 LED lit, gauge dark, cell cool.</li>
-        <li>Volts across the 22 Ω bundle: <span class="v">0.5…2 V</span>. <span class="v bad">Over 2.2 V</span>: unplug.</li>
+        <li>Volts across a 22 Ω, leg to leg: <span class="v">0.5…2 V</span>. <span class="v bad">Over 2.2 V</span>: unplug.</li>
       </ul>
       <div class="subh">On battery · cable out, switch ON</div>
       <ul class="do">
@@ -434,49 +1505,209 @@
         <li>TP4056 IN+↔OUT−: <span class="v">under 1 V</span>.</li>
         <li>Android Chrome, <span class="url">…/record.html</span> → Connect: <span class="v">≈400 Hz</span>, <span class="v">0 gaps</span>.</li>
       </ul>
-      <p class="why"><b>Why</b>Volts across the bundle ÷ 7.3 = charge current in amps, so it doubles as your ammeter. Under 1 V at IN+ proves the battery is not feeding the charger.</p>
-    </div></div>
-
-    <div class="step"><div class="n">10</div><div>
-      <h3>Box it</h3>
-      <div class="state">Tape first, epoxy last</div>
-      <ul class="do">
-        <li>Tape it together, stick it on the bell, do a real set, check the recording. <b>Then</b> epoxy.</li>
-        <li>Sensor on Kapton, bedded <b>rigidly</b> in epoxy, flat on the plate. No foam.</li>
-        <li>Battery on the plate. C3 and TP4056 under the lid, <b>antenna end at an edge</b>.</li>
-      </ul>
-      <div class="boxdraw">
-        <svg viewBox="0 0 300 118" aria-label="Side view of the box on the kettlebell">
-          <defs><pattern id="iron" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#2a2f3a"/><path d="M0 0 v8" stroke="#3d4452" stroke-width="3"/></pattern></defs>
-          <g font-size="10.5" fill="#161a22" font-weight="600">
-            <rect x="0" y="100" width="176" height="18" fill="url(#iron)"/>
-            <rect x="8" y="88" width="160" height="12" fill="#f6c9a6"/>
-            <g fill="#7a8290" stroke="#161a22" stroke-width="0.8"><rect x="16" y="80" width="22" height="20"/><rect x="46" y="80" width="22" height="20"/><rect x="76" y="80" width="22" height="20"/><rect x="106" y="80" width="22" height="20"/><rect x="136" y="80" width="22" height="20"/></g>
-            <rect x="12" y="74" width="152" height="6" fill="#161a22"/>
-            <path d="M8 88 V10 M168 88 V10" stroke="#161a22" stroke-width="2" fill="none"/>
-            <path d="M5 11 H171" stroke="#0b7a75" stroke-width="2.2" stroke-dasharray="6 3" fill="none"/>
-            <rect x="15" y="61" width="40" height="13" rx="2" fill="#f6c9a6"/><rect x="18" y="64" width="34" height="5" fill="#7b3fa0"/>
-            <rect x="62" y="46" width="100" height="27" rx="3" fill="#e9edf3" stroke="#161a22"/>
-            <text x="112" y="63" text-anchor="middle" font-size="9.5">battery</text>
-            <rect x="84" y="22" width="80" height="7" fill="#161a22"/><rect x="154" y="16" width="9" height="6" fill="#e8590c"/>
-            <rect x="13" y="22" width="62" height="7" fill="#1f5fbf"/>
-            <g stroke="#5b6472" stroke-width="0.8" fill="none"><path d="M163 19 H186"/><path d="M40 29 V38 H186"/><path d="M36 61 V54 H186"/><path d="M164 77 H186"/><path d="M168 92 H186"/><path d="M176 109 H186"/></g>
-            <text x="96" y="7" fill="#0b7a75" text-anchor="middle" font-size="9">clear lid</text>
-            <text x="190" y="23">C3, antenna end</text>
-            <text x="190" y="41">TP4056, gauge</text>
-            <text x="190" y="57">BMI160 in epoxy</text>
-            <text x="190" y="80">steel plate</text>
-            <text x="190" y="95">magnets + epoxy</text>
-            <text x="190" y="112">kettlebell</text>
-          </g>
-        </svg>
-      </div>
-      <p class="why"><b>Why</b>Any flex between sensor and bell shows up as noise. Flat on the plate, one sensor axis points straight out of the bell's face.</p>
-    </div></div>
-
+      <p class="why"><b>Why</b>Those volts ÷ 7.3 = charge current in amps: the three 22 Ω double as your ammeter. Under 1 V at IN+ proves the battery is not feeding the charger.</p>
+    </div>
   </div>
 
-  <div class="fix">
+  <div class="box10">
+    <div class="head">
+      <div class="step"><div class="n">10</div><div>
+        <h3>Box it</h3>
+        <div class="state">Tape first, epoxy last</div>
+      </div></div>
+      <ul class="do">
+        <li>Tape it all in place, stick the box on the bell, do a real set, check the recording. <b>Then</b> glue.</li>
+        <li>Drawn at <b>actual size</b>: printed at 100 %, the box outline measures 50 mm. Lay the parts on it.</li>
+        <li>Steel plate in. Magnets through holes in the floor, epoxy flush with them outside.</li>
+        <li><b>BMI160</b> on one layer of Kapton, bedded <b>rigidly</b> in epoxy, flat on the plate. No foam.</li>
+        <li>Battery and power board on Kapton. A spacer each side of the sensor: three perfboard offcuts glued.</li>
+        <li><b>TP4056</b> on double-sided tape on the battery, gauge beside it: their LEDs show through the lid.</li>
+      </ul>
+    </div>
+    <div class="layers">
+      <div class="lay" style="width:56mm">
+        <h4><i>a</i>On the floor</h4>
+        <!--fig:box-floor-->
+<svg class="mm" xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 56.0 55.0" width="56.0mm" height="55.0mm" role="img" aria-label="Box, floor layer, actual size">
+<rect x="0" y="0" width="50" height="50" rx="3" fill="#d9d4c7" stroke="#222" stroke-width="0.25"/>
+<rect x="1.5" y="1.5" width="47.0" height="47.0" rx="2" fill="#f4f2ec"/>
+<path d="M6.5,1.5 v47.0 M1.5,6.5 h47.0" stroke="#dcd8cc" stroke-width="0.12"/>
+<path d="M11.5,1.5 v47.0 M1.5,11.5 h47.0" stroke="#dcd8cc" stroke-width="0.12"/>
+<path d="M16.5,1.5 v47.0 M1.5,16.5 h47.0" stroke="#dcd8cc" stroke-width="0.12"/>
+<path d="M21.5,1.5 v47.0 M1.5,21.5 h47.0" stroke="#dcd8cc" stroke-width="0.12"/>
+<path d="M26.5,1.5 v47.0 M1.5,26.5 h47.0" stroke="#dcd8cc" stroke-width="0.12"/>
+<path d="M31.5,1.5 v47.0 M1.5,31.5 h47.0" stroke="#dcd8cc" stroke-width="0.12"/>
+<path d="M36.5,1.5 v47.0 M1.5,36.5 h47.0" stroke="#dcd8cc" stroke-width="0.12"/>
+<path d="M41.5,1.5 v47.0 M1.5,41.5 h47.0" stroke="#dcd8cc" stroke-width="0.12"/>
+<path d="M46.5,1.5 v47.0 M1.5,46.5 h47.0" stroke="#dcd8cc" stroke-width="0.12"/>
+<rect class="bat" x="2.5" y="2.5" width="35.0" height="25.0" rx="0.5"/>
+<rect class="sens" x="5.5" y="32.0" width="16.0" height="13.0" rx="0.5"/>
+<rect class="sp" x="2.0" y="30.5" width="3.0" height="16.0" rx="0.5"/>
+<rect class="sp" x="22.0" y="30.5" width="2.0" height="16.0" rx="0.5"/>
+<rect class="pb" x="30.0" y="30.0" width="18.0" height="18.0" rx="0.5"/>
+<text class="t b" x="20.0" y="14.5" text-anchor="middle">LiPo 602535</text>
+<text class="t" x="20.0" y="17.1" text-anchor="middle">flat on the plate</text>
+<text class="t b" x="13.5" y="37.9" text-anchor="middle">BMI160</text>
+<text class="t" x="13.5" y="40.4" text-anchor="middle">in epoxy</text>
+<text class="t s" x="3.5" y="29.4" text-anchor="start">spacer</text>
+<text class="t s" x="23.0" y="29.4" text-anchor="middle">spacer</text>
+<circle cx="31.27" cy="31.27" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="31.27" cy="33.81" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="31.27" cy="36.35" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="31.27" cy="38.89" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="31.27" cy="41.43" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="31.27" cy="43.97" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="31.27" cy="46.51" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="33.81" cy="31.27" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="33.81" cy="33.81" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="33.81" cy="36.35" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="33.81" cy="38.89" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="33.81" cy="41.43" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="33.81" cy="43.97" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="33.81" cy="46.51" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="36.35" cy="31.27" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="36.35" cy="33.81" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="36.35" cy="36.35" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="36.35" cy="38.89" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="36.35" cy="41.43" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="36.35" cy="43.97" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="36.35" cy="46.51" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="38.89" cy="31.27" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="38.89" cy="33.81" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="38.89" cy="36.35" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="38.89" cy="38.89" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="38.89" cy="41.43" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="38.89" cy="43.97" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="38.89" cy="46.51" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="41.43" cy="31.27" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="41.43" cy="33.81" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="41.43" cy="36.35" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="41.43" cy="38.89" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="41.43" cy="41.43" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="41.43" cy="43.97" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="41.43" cy="46.51" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="43.97" cy="31.27" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="43.97" cy="33.81" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="43.97" cy="36.35" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="43.97" cy="38.89" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="43.97" cy="41.43" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="43.97" cy="43.97" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="43.97" cy="46.51" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="46.51" cy="31.27" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="46.51" cy="33.81" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="46.51" cy="36.35" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="46.51" cy="38.89" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="46.51" cy="41.43" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="46.51" cy="43.97" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="46.51" cy="46.51" r="0.42" fill="#fff" stroke="#b08a3a" stroke-width="0.12"/>
+<circle cx="31.27" cy="31.27" r="0.7" fill="#222"/>
+<circle cx="36.35" cy="31.27" r="0.7" fill="#b3261e"/>
+<circle cx="38.89" cy="31.27" r="0.7" fill="#8a5a00"/>
+<circle cx="31.27" cy="38.89" r="0.7" fill="#222"/>
+<circle cx="33.81" cy="38.89" r="0.7" fill="#7b3fa0"/>
+<circle cx="38.89" cy="41.43" r="0.7" fill="#e8590c"/>
+<circle cx="31.27" cy="43.97" r="0.7" fill="#b3261e"/>
+<text class="t s" x="39.0" y="29.4" text-anchor="middle">power board</text>
+<path d="M28.8,31.3 v15.4" stroke="#1f5fbf" stroke-width="0.2"/>
+<text class="t s" transform="translate(28.1,39.0) rotate(-90)" text-anchor="middle">column 0</text>
+</svg>
+<!--/fig:box-floor-->
+      </div>
+      <div class="lay" style="width:62mm">
+        <h4><i>b</i>On top, under the lid</h4>
+        <!--fig:box-upper-->
+<svg class="mm" xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 62.0 55.0" width="62.0mm" height="55.0mm" role="img" aria-label="Box, upper layer, actual size">
+<rect x="0" y="0" width="50" height="50" rx="3" fill="#d9d4c7" stroke="#222" stroke-width="0.25"/>
+<rect x="1.5" y="1.5" width="47.0" height="47.0" rx="2" fill="#f4f2ec"/>
+<path d="M6.5,1.5 v47.0 M1.5,6.5 h47.0" stroke="#dcd8cc" stroke-width="0.12"/>
+<path d="M11.5,1.5 v47.0 M1.5,11.5 h47.0" stroke="#dcd8cc" stroke-width="0.12"/>
+<path d="M16.5,1.5 v47.0 M1.5,16.5 h47.0" stroke="#dcd8cc" stroke-width="0.12"/>
+<path d="M21.5,1.5 v47.0 M1.5,21.5 h47.0" stroke="#dcd8cc" stroke-width="0.12"/>
+<path d="M26.5,1.5 v47.0 M1.5,26.5 h47.0" stroke="#dcd8cc" stroke-width="0.12"/>
+<path d="M31.5,1.5 v47.0 M1.5,31.5 h47.0" stroke="#dcd8cc" stroke-width="0.12"/>
+<path d="M36.5,1.5 v47.0 M1.5,36.5 h47.0" stroke="#dcd8cc" stroke-width="0.12"/>
+<path d="M41.5,1.5 v47.0 M1.5,41.5 h47.0" stroke="#dcd8cc" stroke-width="0.12"/>
+<path d="M46.5,1.5 v47.0 M1.5,46.5 h47.0" stroke="#dcd8cc" stroke-width="0.12"/>
+<rect class="gh" x="2.5" y="2.5" width="35.0" height="25.0" rx="0.5"/>
+<rect class="gh" x="5.5" y="32.0" width="16.0" height="13.0" rx="0.5"/>
+<rect class="gh" x="2.0" y="30.5" width="3.0" height="16.0" rx="0.5"/>
+<rect class="gh" x="22.0" y="30.5" width="2.0" height="16.0" rx="0.5"/>
+<rect class="gh" x="30.0" y="30.0" width="18.0" height="18.0" rx="0.5"/>
+<rect class="up" x="6.5" y="3.5" width="28.0" height="17.0" rx="0.5"/>
+<rect x="2.7" y="9.0" width="3.6" height="6" fill="#6b7280"/>
+<text class="t b" x="20.5" y="10.1" text-anchor="middle">TP4056</text>
+<text class="t" x="20.5" y="12.6" text-anchor="middle">taped on the battery</text>
+<text class="t s" x="7.7" y="18.1" text-anchor="start">◄ IN+ end</text>
+<text class="t s" x="33.5" y="18.1" text-anchor="end">B, OUT end ►</text>
+<rect class="up" x="13.5" y="21.0" width="12.0" height="6.0" rx="0.5"/>
+<text class="t" x="19.5" y="24.7" text-anchor="middle">gauge</text>
+<rect class="sw" x="38.5" y="7.1" width="10.0" height="12.8" rx="0.5"/>
+<rect x="48.5" y="11.7" width="8.0" height="3.6" rx="0.6" fill="#8a8f98" stroke="#222" stroke-width="0.2"/>
+<text class="t" x="43.5" y="13.1" text-anchor="middle">toggle</text>
+<text class="t" x="43.5" y="15.5" text-anchor="middle">switch</text>
+<rect class="up" x="1.5" y="29.5" width="22.5" height="18.0" rx="0.5"/>
+<rect x="0.7" y="35.0" width="7.5" height="7" rx="0.6" fill="#6b7280"/>
+<text class="t w s" x="4.5" y="39.3" text-anchor="middle">USB</text>
+<text class="t b" x="2.4" y="32.9" text-anchor="start">ESP32-C3</text>
+<text class="t" x="2.4" y="45.9" text-anchor="start">on the spacers</text>
+<rect x="19.0" y="30.0" width="9.5" height="17" fill="none" stroke="#b3261e" stroke-width="0.25" stroke-dasharray="0.9 0.6"/>
+<text class="t s" fill="#b3261e" transform="translate(26.1,38.5) rotate(-90)" text-anchor="middle">antenna: keep clear</text>
+</svg>
+<!--/fig:box-upper-->
+      </div>
+      <div class="lay" style="width:72mm">
+        <h4><i>c</i>From the side</h4>
+        <!--fig:box-side-->
+<svg class="mm" xmlns="http://www.w3.org/2000/svg" viewBox="-2 0 72.0 24.5" width="72.0mm" height="24.5mm" role="img" aria-label="Side view of the box on the bell, actual size">
+<rect x="-1" y="19.5" width="52" height="4" fill="#2a2f3a"/>
+<rect x="0" y="16.5" width="50" height="3" fill="#f6c9a6"/>
+<rect x="5" y="15.5" width="10" height="4" fill="#7a8290" stroke="#222" stroke-width="0.2"/>
+<rect x="20" y="15.5" width="10" height="4" fill="#7a8290" stroke="#222" stroke-width="0.2"/>
+<rect x="35" y="15.5" width="10" height="4" fill="#7a8290" stroke="#222" stroke-width="0.2"/>
+<path d="M0,16.5 V1.9000000000000004 M50,16.5 V1.9000000000000004" stroke="#222" stroke-width="0.5" fill="none"/>
+<rect x="0" y="15.5" width="5" height="1" fill="#d9d4c7"/>
+<rect x="15" y="15.5" width="5" height="1" fill="#d9d4c7"/>
+<rect x="30" y="15.5" width="5" height="1" fill="#d9d4c7"/>
+<rect x="45" y="15.5" width="5" height="1" fill="#d9d4c7"/>
+<path d="M-0.6,2.1999999999999993 H50.6" stroke="#0b7a75" stroke-width="0.5" stroke-dasharray="1.6 0.8"/>
+<rect class="plate" x="1.50" y="14.50" width="47.0" height="1.00" rx="0"/>
+<rect class="sp" x="2.00" y="10.00" width="3" height="4.50" rx="0.3"/>
+<rect class="sp" x="22.00" y="10.00" width="2" height="4.50" rx="0.3"/>
+<rect class="sens" x="5.50" y="12.50" width="16" height="2.00" rx="0.3"/>
+<rect class="up" x="1.50" y="9.00" width="22.5" height="1.00" rx="0.3"/>
+<rect class="usb" x="0.70" y="5.80" width="7.5" height="3.20" rx="0.3"/>
+<rect class="chip" x="10.50" y="7.70" width="4" height="1.30" rx="0.3"/>
+<rect class="pb" x="30.00" y="12.90" width="18" height="1.60" rx="0.3"/>
+<rect class="chip" x="32.50" y="10.10" width="2.5" height="2.80" rx="0.3"/>
+<rect class="chip" x="36.00" y="10.10" width="2.5" height="2.80" rx="0.3"/>
+<rect class="chip" x="39.50" y="10.10" width="2.5" height="2.80" rx="0.3"/>
+<rect class="chip" x="42.00" y="4.30" width="2.6" height="8.60" rx="0.3"/>
+<rect class="chip" x="45.00" y="4.30" width="2.6" height="8.60" rx="0.3"/>
+<path d="M50.8,2.20 L53.6,2.70" stroke="#5b6472" stroke-width="0.15" fill="none"/>
+<text class="t" x="54.1" y="3.30">clear lid</text>
+<path d="M50.8,7.50 L53.6,6.40" stroke="#5b6472" stroke-width="0.15" fill="none"/>
+<text class="t" x="54.1" y="7.00">C3 on spacers</text>
+<path d="M50.8,13.50 L53.6,10.10" stroke="#5b6472" stroke-width="0.15" fill="none"/>
+<text class="t" x="54.1" y="10.70">BMI160 in epoxy</text>
+<path d="M50.8,15.00 L53.6,13.80" stroke="#5b6472" stroke-width="0.15" fill="none"/>
+<text class="t" x="54.1" y="14.40">steel plate</text>
+<path d="M50.8,18.10 L53.6,17.50" stroke="#5b6472" stroke-width="0.15" fill="none"/>
+<text class="t" x="54.1" y="18.10">magnets + epoxy</text>
+<path d="M50.8,21.50 L53.6,21.20" stroke="#5b6472" stroke-width="0.15" fill="none"/>
+<text class="t" x="54.1" y="21.80">kettlebell</text>
+</svg>
+<!--/fig:box-side-->
+        <ul class="do">
+          <li><b>C3</b> on the spacers, USB at a cutout in the wall. No metal or tall part within 5 mm of its antenna end.</li>
+          <li>Switch through the wall that faces away from your forearm. Tape its pins.</li>
+          <li>Hot glue on the standing resistors and the transistor. Kapton over bare joints.</li>
+        </ul>
+        <p class="why"><b>Why</b>Any flex between sensor and bell shows up as noise. Flat on the plate, one sensor axis points straight out of the bell's face.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="strip bad push">
     <b class="t">If it goes wrong</b>
     <div><b>Gauge glows while charging, switch OFF</b>D2 is the wrong way round.</div>
     <div><b>TP4056 LED lit with no cable in</b>Transistor legs or D2 wrong: the battery is feeding its own charger.</div>
@@ -491,7 +1722,7 @@
     <span><span class="blink r"></span><b>TP4056 red</b> charging</span>
     <span><span class="blink b"></span><b>TP4056 blue</b> full, 4 to 5 h</span>
   </div>
-  <footer><span>Full guide and troubleshooting: docs/hardware/build-guide.md</span><span>Not bench-tested yet: step 9 is the test. Runtime (about 6 h) and the 3.5 V cut-off are estimates.</span></footer>
+  <footer><span>Power Kettle build sheet · side 2 of 2 · full guide: docs/hardware/build-guide.md</span><span>Not bench-tested yet: step 9 is the test. Runtime (about 6 h) and the 3.5 V cut-off are estimates.</span></footer>
 </div>
 
 </body>
