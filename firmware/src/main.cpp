@@ -20,6 +20,14 @@ namespace {
 
 using Store = pk::SampleStore<kRamSamples, kSegments, kFlashSectors, kSectorSamples>;
 using Core = pk::BoxCore<Store>;
+static_assert(kHistorySamples < kRamSamples, "the history must be smaller than the RAM ring");
+
+// A command as the NimBLE host task hands it to the loop, with the number of
+// the connection it was written on.
+struct QueuedCommand {
+  pk::Command cmd;
+  uint32_t connection;
+};
 
 Bmi160 imu;
 BleLink ble;
@@ -47,11 +55,21 @@ uint32_t last_send_ms = 0;
 uint32_t last_status_ms = 0;
 uint32_t last_imu_retry_ms = 0;
 uint32_t last_adv_check_ms = 0;
+// Number of the connection the stream is sent to: the one whose `start` or
+// `resume` was applied last.
+uint32_t stream_connection = 0;
 // millis() when the stream became `waiting` (link lost): the abandon timer
-// runs from here until `resume` or `start` clears `waiting`.
+// runs from here until `resume` or `start` clears `waiting`. Further link
+// losses while it waits do not move it.
 uint32_t waiting_since_ms = 0;
-bool status_due = false;
+// A command was applied: a status and a buffer value follow it.
+bool status_requested = false;
+// A status / a buffer notification still has to go out. Set once a second and
+// after every command; cleared only when the BLE stack took the notification.
+bool status_owed = false;
+bool buffer_owed = false;
 uint16_t battery_mv = 0;  // latest raw reading, reported in the status
+int16_t temp_raw = static_cast<int16_t>(0x8000);  // sensor temperature for the status
 pk::LowBattery low_battery(kLowBatteryMv, kLowBatteryClearMv);
 
 // Builds the store (on `dev`, or RAM only when null) and the core over it.
@@ -64,7 +82,10 @@ void build_core(pk::FlashDev* dev) {
 void IRAM_ATTR on_imu_int1() { imu_irq = true; }
 
 // Runs on the NimBLE host task: only hand the command to the loop.
-void on_command(const pk::Command& c) { xQueueSend(cmd_queue, &c, 0); }
+void on_command(const pk::Command& c, uint32_t connection) {
+  QueuedCommand q{c, connection};
+  xQueueSend(cmd_queue, &q, 0);
+}
 
 bool init_imu() {
   if (!imu.begin(Wire, kBmi160Addr) && !imu.begin(Wire, kBmi160AltAddr)) return false;
@@ -74,10 +95,11 @@ bool init_imu() {
   return true;
 }
 
-void start_stream() {
+// False when the command was ignored.
+bool start_stream() {
   if (!imu_ok) {
     Serial.println("[cmd] start ignored: IMU not available");
-    return;
+    return false;
   }
   imu.flush_fifo();
   prev_read_us = static_cast<uint64_t>(esp_timer_get_time());
@@ -87,6 +109,7 @@ void start_stream() {
   core->start(run_id != 0 ? run_id : 1);  // 0 means "no run since boot"
   last_poll_ms = last_send_ms = last_frame_ms = millis();
   Serial.println("[cmd] start");
+  return true;
 }
 
 void apply_config(const pk::Command& c) {
@@ -104,12 +127,37 @@ void apply_config(const pk::Command& c) {
   }
 }
 
-void process_commands() {
-  pk::Command c;
-  while (xQueueReceive(cmd_queue, &c, 0) == pdTRUE) {
+// A stream is sent to the connection that asked for it. Once that is not the
+// live connection any more (nobody is connected, or somebody else is), the
+// stream goes on into the store and nothing is sent until `resume` or `start`.
+// Advertising is restarted by BleLink's disconnect callback.
+void check_stream_link(uint32_t now) {
+  if (!core->streaming() || core->waiting()) return;
+  uint32_t live = ble.connection();
+  if (live != 0 && live == stream_connection) return;
+  core->link_lost();
+  waiting_since_ms = now;
+  Serial.println("[ble] link lost: stream continues into the buffer");
+}
+
+void process_commands(uint32_t now) {
+  QueuedCommand q;
+  while (xQueueReceive(cmd_queue, &q, 0) == pdTRUE) {
+    // Read after the command left the queue, so the command cannot be from a
+    // later connection than this one: if the numbers differ, the connection
+    // it was written on is gone, and whoever is connected now did not ask.
+    uint32_t live = ble.connection();
+    if (live == 0 || q.connection != live) {
+      Serial.println("[cmd] dropped: its connection is gone");
+      continue;
+    }
+    // If the stream belongs to an earlier connection, it waits before this
+    // connection's command is applied.
+    check_stream_link(now);
+    const pk::Command& c = q.cmd;
     switch (c.op) {
       case pk::Op::Start:
-        start_stream();
+        if (start_stream()) stream_connection = live;
         break;
       case pk::Op::Stop:
         core->stop();
@@ -117,6 +165,7 @@ void process_commands() {
         break;
       case pk::Op::Resume: {
         bool ok = core->resume(c.next_index);
+        if (ok) stream_connection = live;
         Serial.printf("[cmd] resume from %u: %s\n", static_cast<unsigned>(c.next_index),
                       ok ? "sending" : "ignored, not streaming");
         break;
@@ -131,7 +180,7 @@ void process_commands() {
         Serial.println("[cmd] invalid command rejected");
         break;
     }
-    status_due = true;  // status follows every command
+    status_requested = true;  // status follows every command
   }
 }
 
@@ -181,39 +230,55 @@ void resume_stream_after_reinit() {
   Serial.printf("[imu] stream resumed: ~%u frames skipped\n", static_cast<unsigned>(lost));
 }
 
-// Sends what the core has ready, oldest first. The core holds back a short
-// packet until kSendMaxAgeMs have passed since the last one went out.
+// Sends what the core has ready, oldest first, to the stream's connection.
+// The core holds back a short packet until kSendMaxAgeMs have passed since
+// the last one went out.
 void send_packets(uint32_t now) {
-  if (!ble.connected()) return;
+  if (ble.connection() != stream_connection) return;
   uint8_t pkt[pk::kImuHeader + pk::kMaxSamples * pk::kSampleBytes];
   for (int k = 0; k < kMaxPacketsPerLoop; ++k) {
     size_t len = core->next_packet(pkt, ble.max_samples(), now - last_send_ms >= kSendMaxAgeMs);
     if (len == 0) break;
-    if (!ble.send_imu(pkt, len)) break;  // congested: samples stay held, retry later
+    // Congested or the connection just went: samples stay held, retry later.
+    if (!ble.send_imu(pkt, len, stream_connection)) break;
     core->packet_sent();
     last_send_ms = now;
   }
 }
 
-void send_status() {
+// The slow readings of a status: taken once when a status falls due, not on
+// every try to send it.
+void measure_for_status() {
   battery_mv = read_battery_mv();
   low_battery.update(battery_mv);
-  pk::StatusFields f{};
-  f.flags = static_cast<uint8_t>((core->streaming() ? 1 : 0) | (low_battery.low() ? 2 : 0));
-  f.battery_mv = battery_mv;
-  f.odr_hz = odr_hz;
-  f.acc_range_g = acc_range_g;
-  f.gyro_range_dps = gyro_range_dps;
-  f.temp_raw = imu_ok ? imu.read_temp_raw() : static_cast<int16_t>(0x8000);
-  f.dropped = core->dropped();
-  f.sample_index = core->sample_index();
-  f.time_us = time_us;
-  uint8_t buf[pk::kStatusLen];
-  pk::encode_status(buf, f);
-  ble.send_status(buf, sizeof(buf));
-  uint8_t buffer[pk::kBufferLen];
-  pk::encode_buffer(buffer, core->buffer_fields());
-  ble.send_buffer(buffer, sizeof(buffer));
+  temp_raw = imu_ok ? imu.read_temp_raw() : static_cast<int16_t>(0x8000);
+}
+
+// Sends the status and the buffer value that are owed, the status first, each
+// with the state of this moment. What the BLE stack cannot take now (its
+// buffers are full during a catch-up) stays owed for the next loop pass.
+void send_owed_status() {
+  if (status_owed) {
+    pk::StatusFields f{};
+    f.flags = static_cast<uint8_t>((core->streaming() ? 1 : 0) | (low_battery.low() ? 2 : 0));
+    f.battery_mv = battery_mv;
+    f.odr_hz = odr_hz;
+    f.acc_range_g = acc_range_g;
+    f.gyro_range_dps = gyro_range_dps;
+    f.temp_raw = temp_raw;
+    f.dropped = core->dropped();
+    f.sample_index = core->sample_index();
+    f.time_us = time_us;
+    uint8_t buf[pk::kStatusLen];
+    pk::encode_status(buf, f);
+    if (!ble.send_status(buf, sizeof(buf))) return;  // the buffer value follows the status
+    status_owed = false;
+  }
+  if (buffer_owed) {
+    uint8_t buffer[pk::kBufferLen];
+    pk::encode_buffer(buffer, core->buffer_fields());
+    if (ble.send_buffer(buffer, sizeof(buffer))) buffer_owed = false;
+  }
 }
 
 }  // namespace
@@ -231,7 +296,7 @@ void setup() {
     build_core(nullptr);
     Serial.println("[flash] no pkring partition: RAM buffer only (reflash the full image)");
   }
-  cmd_queue = xQueueCreate(8, sizeof(pk::Command));
+  cmd_queue = xQueueCreate(8, sizeof(QueuedCommand));
 
   Wire.begin(kPinSda, kPinScl, kI2cClockHz);
   imu_ok = init_imu();
@@ -255,16 +320,13 @@ void loop() {
   // The slide switch is the only power control: nothing here sleeps or stops
   // advertising on its own; a stream stops on its own only after waiting
   // kAbandonMs for `resume`.
-  process_commands();
+  //
+  // First the link, then the commands: a stream whose connection is gone
+  // waits before a command of the next connection is applied, and a command
+  // written on a connection that is gone is dropped.
+  check_stream_link(now);
+  process_commands(now);
 
-  // Advertising is restarted by BleLink's disconnect callback. A stream keeps
-  // sampling into the store; nothing is sent until the client asks with
-  // `resume` (or `start`).
-  if (ble.take_disconnected()) {
-    core->link_lost();
-    waiting_since_ms = now;
-    if (core->streaming()) Serial.println("[ble] link lost: stream continues into the buffer");
-  }
   // Connected or not: a client that never asks for the stream again must not
   // keep the flash ring turning forever.
   if (core->waiting() && now - waiting_since_ms >= kAbandonMs) {
@@ -286,16 +348,23 @@ void loop() {
       // The FIFO was just emptied, so a sector erase has its whole ~200 ms.
       core->service();
     }
-    send_packets(now);
   } else {
     imu_irq = false;
   }
 
-  if (status_due || now - last_status_ms >= kStatusPeriodMs) {
-    status_due = false;
+  // The status and the buffer value go out before the IMU packets of this
+  // pass, and no IMU packet goes out while one of them is owed: a catch-up
+  // fills the BLE stack's buffers on every pass and would leave none for
+  // them, and the answer to a command reaches the client before any packet
+  // sent after the command.
+  if (status_requested || now - last_status_ms >= kStatusPeriodMs) {
+    status_requested = false;
     last_status_ms = now;
-    send_status();
+    measure_for_status();
+    status_owed = buffer_owed = true;
   }
+  if (status_owed || buffer_owed) send_owed_status();
+  if (!status_owed && !buffer_owed) send_packets(now);
 
   if (now - last_adv_check_ms >= kAdvCheckPeriodMs) {
     last_adv_check_ms = now;

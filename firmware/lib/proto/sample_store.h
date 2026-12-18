@@ -1,4 +1,5 @@
 #pragma once
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 
@@ -31,7 +32,11 @@ template <size_t N, size_t K, size_t S, size_t C>
 class SampleStore {
   static_assert(C <= 0xFFFF, "a directory entry counts samples in 16 bits");
  public:
-  SampleStore(FlashDev* flash, size_t history) : flash_(flash), history_(history) {}
+  // `history` must be smaller than the RAM ring: a ring that can never hold that many
+  // sent samples would send every sample of a live stream to flash.
+  SampleStore(FlashDev* flash, size_t history) : flash_(flash), history_(history) {
+    assert(history < N);
+  }
 
   // Forgets every sample; cursor = 0. The flash write position is kept.
   void clear() {
