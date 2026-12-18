@@ -54,7 +54,7 @@
 **Store rules** (`SampleStore`): the held samples are one log in index order: closed flash sectors (oldest), the staging sector (in RAM, not yet written), the RAM ring (newest).
 
 - A flash sector holds one run of consecutive indices, at most `C` samples; a directory in RAM gives each sector's first index and count. Nothing but samples is written to flash.
-- `push` when the RAM ring is full removes its oldest sample `e` first:
+- `push` first makes room, then stores the sample. Room for the index run: while the sample does not continue the newest run and all `K` runs are in use, the ring's oldest sample is removed (so the oldest run goes, whole). Room for the sample: if the ring is then full, its oldest sample is removed. Each removed sample `e` is handled the same way:
   1. flash log empty and `e` sent: `e` is discarded (the ring is the history);
   2. flash log empty and `e` unsent: `e` goes to staging (the flash log becomes active);
   3. flash log active, `e` sent, and the ring would still hold at least `history` sent samples after `e`: the whole flash log is forgotten and `e` is discarded;
@@ -64,7 +64,7 @@
 - `service()` erases the write sector ahead when the flash log is active and it is not erased yet; at most one erase per call.
 - Forgetting the flash log keeps the write position (wear goes round the ring) and whether that sector is erased.
 - With no flash device (null), an unsent sample pushed out of RAM is counted lost at once.
-- If a pushed sample does not continue the newest run and all `K` runs are in use, it is not stored and is counted lost.
+- A pushed sample is always stored. (Sent samples stay in the ring as history, so runs are freed only by removing samples: refusing the new sample instead would refuse every later one too.)
 - A flash read failure in `peek` counts that sector's unsent samples lost and moves the cursor past the sector.
 
 **Parity between firmware and simulator.** The C++ test program generates a trace (operations and their results), which is committed as `firmware/test/test_core/box_trace.inc`. The C++ test regenerates it and compares; the Kotlin test replays every operation against the Kotlin port and compares the same lines.
@@ -74,7 +74,7 @@
 1. The phone asks `resume` for an index the box no longer holds, or one it has not produced yet (out of step after a long drop or a box restart): the box sends from the oldest sample it holds, or waits for new samples; it never sends out of order. Tests: Task 2 `test_store_seek_before_oldest_and_past_newest`, Task 4 `test_core_resume_clamps`, Task 8 `twelveMinuteDropShowsOneExplicitGap`.
 2. Flash trouble: the box was not reflashed with the new partition table, or an erase, write or read fails. The box works from RAM, counts what it loses, and the stream never stalls. Tests: Task 3 `test_store_flash_failures_are_counted`, Task 2 `test_store_without_flash_counts_unsent_overflow`; Task 6 boot log line.
 3. Reconnect storms: the link drops again during catch-up, `resume` arrives twice, the web page sends `start` while the box is waiting. Order is kept, nothing before the asked index is sent, flash is not rewritten needlessly. Tests: Task 4 `test_core_link_lost_twice_and_double_resume`, Task 8 `repeatedDropsDuringCatchUp`, `startWhileWaitingBeginsNewRun`.
-4. Bursts of sensor loss while buffering (many gaps): index runs or sectors run out. Losses are counted and explicit, the store stays consistent. Tests: Task 2 `test_store_runs_exhausted`, Task 3 `test_store_gap_closes_sector_early`.
+4. Bursts of sensor loss while buffering (many gaps): index runs or sectors run out. Losses are counted and explicit, the store stays consistent. Tests: Task 2 `test_store_runs_exhausted`, `test_store_recovers_after_many_gaps`, Task 3 `test_store_runs_exhausted_spills_run_to_flash`, `test_store_gap_closes_sector_early`.
 5. A client that never comes back (app crashed, phone off) while the box streams: the flash must not be written forever and the box must accept a new `start`. Tests: Task 8 `abandonedStreamStops`; Task 6 loop rule.
 
 ---
@@ -208,11 +208,13 @@ Test fixture used in this task and the next: `using Store = SampleStore<8, 4, 4,
   - `test_store_keeps_history_and_discards_sent`: push 0..7; `send(19)` (first 0, n 8); push 8..11; `oldest() == 4`, `backlog() == 4`, `take_lost() == 0`; `seek(5)`; `backlog() == 7`; `send(19)` gives first 5, n 7.
   - `test_store_seek_before_oldest_and_past_newest`: same state (holding 4..11); `seek(1)`: `backlog() == 8`, `send(19)` first 4, n 8; `seek(500)`: `backlog() == 0`, `peek` returns 0; push 12: `peek` still returns 0 and `backlog() == 0` (12 < 500).
   - `test_store_gap_in_ram`: push 0, 1, 2, 10, 11; `send(19)` first 0, n 3, at_end false; `send(19)` first 10, n 2, at_end true; `seek(5)`; `send(19)` first 10.
-  - `test_store_runs_exhausted`: push 0, 10, 20, 30, 40: `take_lost() == 1`, `backlog() == 4`; push 31: `take_lost() == 0`, `backlog() == 5`.
+  - `test_store_runs_exhausted`: push 0, 10, 20, 30, 40: the oldest run (sample 0, unsent) made way: `take_lost() == 1`, `oldest() == 10`, `backlog() == 4`; push 41: `take_lost() == 0`, `backlog() == 5`.
+  - `test_store_runs_exhausted_sent_run_costs_nothing`: push 0, 1, 2, 10, 20, 30; `send(19)` (first 0, n 3); push 40: `take_lost() == 0`, `oldest() == 10`, `backlog() == 4`.
+  - `test_store_recovers_after_many_gaps`: `SampleStore<8, 2, 4, 4>`: push 0..6, then 20, then 100..109: `take_lost() == 10`, `oldest() == 102`, `backlog() == 8`, `send(19)` first 102, n 8, at_end true.
   - `test_store_without_flash_counts_unsent_overflow`: push 0..8: `take_lost() == 1`, `oldest() == 1`, `backlog() == 8`, `send(19)` first 1.
   - `test_store_clear`: push 0..5, `seek(3)`, `clear()`: `empty()`, `cursor() == 0`, `backlog() == 0`; push 0 works again (`oldest() == 0`).
 
-- [ ] **Step 3:** Run `pio test -e native -f test_store`. Expected: compile error. Implement the RAM tier and the null-flash rule in `sample_store.h` (use `RingBuffer<N>` and `Segments<K>`; the flash rules of Task 3 are not written yet). Run again. Expected: 7 pass.
+- [ ] **Step 3:** Run `pio test -e native -f test_store`. Expected: compile error. Implement the RAM tier and the null-flash rule in `sample_store.h` (use `RingBuffer<N>` and `Segments<K>`; the flash rules of Task 3 are not written yet). Run again. Expected: 9 pass.
 - [ ] **Step 4: Commit** (`store: RAM ring with send cursor and history`).
 
 ### Task 3: `SampleStore`, flash tier
@@ -233,13 +235,14 @@ Test fixture used in this task and the next: `using Store = SampleStore<8, 4, 4,
   - `test_store_rewind_into_flash`: push 0..11; send everything; `seek(2)`: `backlog() == 10`, `send(19)` first 2, n 2; `send(19)` first 4, n 8.
   - `test_store_flash_ring_full_loses_oldest`: push 0..23 without sending: `take_lost() == 4`, `oldest() == 4`, `backlog() == 20`, `fake.erases == 4`, `fake.writes == 4`; `send(19)` first 4, n 4 (cursor 8). `service()` true (`fake.erases == 5`). push 24..27: the sector forgotten now (4..7) was sent: `take_lost() == 0`, `oldest() == 8`. push 28..31: `take_lost() == 4`, `oldest() == 12`, `backlog() == 20`.
   - `test_store_sent_samples_in_lost_sector_not_counted`: push 0..11; `send(2)` twice (first 0, n 2; first 2, n 2; cursor 4); push 12..23: the forgotten sector 0..3 was sent, so `take_lost() == 0`, `oldest() == 4`.
+  - `test_store_runs_exhausted_spills_run_to_flash`: push 0, 1, 2, 3, 4, 10, 20, 30 (ring full, 4 runs), push 40: the oldest run went to flash and staging: `take_lost() == 0`, `oldest() == 0`, `backlog() == 9`, `flash_active()`, `fake.writes == 1`; sends with max 19 give first 0, n 4; first 4, n 1; first 10, n 1; first 20, n 1; first 30, n 1; first 40, n 1, at_end true.
   - `test_store_gap_closes_sector_early`: push 0, 1, 2, 10, 11, 12, 13, 14 (ring full), then push 15, 16, 17, 18: `fake.writes == 1`; `send(19)` first 0, n 3, at_end false; `send(19)` first 10, n 1 (staging); `send(19)` first 11, n 8.
   - `test_store_flash_failures_are_counted`: (a) `fake.fail_next = 1`, push 0..11: `take_lost() == 4`, `oldest() == 4`, `!flash_active()`; push 12..15: `take_lost() == 0`, `fake.writes == 1`, `oldest() == 4`. (b) fresh store and fake, push 0..11, `fake.fail_next = 1`, `send(19)` gives first 4, n 8; `take_lost() == 4`; `cursor() == 12` after it.
   - `test_store_clear_keeps_ring_position`: push 0..11 (sector 0 written), `clear()`, push 0..11: the second write went to sector 1 (`fake` records the last written sector), and `oldest() == 0`.
 
 - [ ] **Step 2:** Run `pio test -e native -f test_store`. Expected: the new tests fail (losses counted where flash should hold the samples).
 - [ ] **Step 3:** Implement the flash tier: directory `{uint32_t first; uint16_t count;}` per sector, tail sector, closed-sector count, staging array of `C` samples with its first index and count, and whether the write sector is erased. Follow the rules in "Design decisions" exactly; "unsent samples in a run `[f, f + c)`" is `c − clamp(cursor − f, 0, c)`.
-- [ ] **Step 4:** Run `pio test -e native -f test_store`. Expected: 17 pass. Run the whole `pio test -e native`. Expected: all pass.
+- [ ] **Step 4:** Run `pio test -e native -f test_store`. Expected: 20 pass. Run the whole `pio test -e native`. Expected: all pass.
 - [ ] **Step 5: Commit** (`store: flash ring behind the RAM ring`).
 
 ### Task 4: `BoxCore`
