@@ -7,12 +7,12 @@
 using CommandHandler = void (*)(const pk::Command&);
 
 // GATT peripheral "PowerKettle": imu_stream (notify), control (write),
-// status (read + notify). One central at a time.
+// status (read + notify), buffer (read + notify). One central at a time.
 //
 // NimBLE callbacks run on the NimBLE host task, not the Arduino loop task:
 // the CommandHandler is called from there, so it must only hand the command
-// over (e.g. through a FreeRTOS queue). connected()/max_samples() are safe to
-// call from the loop.
+// over (e.g. through a FreeRTOS queue). connected()/max_samples()/
+// take_disconnected() are safe to call from the loop.
 class BleLink {
  public:
   void begin(CommandHandler on_command);
@@ -27,6 +27,12 @@ class BleLink {
 
   // Updates the readable status value and notifies it (best effort).
   void send_status(const uint8_t* data, size_t len);
+
+  // Updates the readable buffer value and notifies it (best effort).
+  void send_buffer(const uint8_t* data, size_t len);
+
+  // True once after each disconnect (set in the disconnect callback).
+  bool take_disconnected();
 
   // Safety net for "the box must always be discoverable": call about once a
   // second from the loop. Advertising is restarted in the disconnect callback;

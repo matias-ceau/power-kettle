@@ -11,11 +11,13 @@ namespace {
 
 NimBLECharacteristic* g_imu = nullptr;
 NimBLECharacteristic* g_status = nullptr;
+NimBLECharacteristic* g_buffer = nullptr;
 CommandHandler g_on_command = nullptr;
 
 // Written from the NimBLE host task, read from the loop task.
 std::atomic<uint16_t> g_conn{BLE_HS_CONN_HANDLE_NONE};
 std::atomic<uint16_t> g_mtu{0};
+std::atomic<bool> g_disconnected{false};
 
 // Log only: the connection interval decides how many packets per second the
 // phone can take (the stream needs about 21), so it belongs in the serial log.
@@ -42,6 +44,7 @@ class ServerCallbacks : public NimBLEServerCallbacks {
   void onDisconnect(NimBLEServer*, NimBLEConnInfo&, int reason) override {
     g_conn = BLE_HS_CONN_HANDLE_NONE;
     g_mtu = 0;
+    g_disconnected = true;
     Serial.printf("[ble] disconnected, reason 0x%X; advertising\n", reason);
     NimBLEDevice::startAdvertising();
   }
@@ -91,6 +94,9 @@ void BleLink::begin(CommandHandler on_command) {
   g_status = svc->createCharacteristic(kUuidStatus, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
   uint8_t zero[pk::kStatusLen] = {};
   g_status->setValue(zero, sizeof(zero));
+  g_buffer = svc->createCharacteristic(kUuidBuffer, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
+  uint8_t zero_buffer[pk::kBufferLen] = {};
+  g_buffer->setValue(zero_buffer, sizeof(zero_buffer));
 
   // Flags + 128-bit service UUID fill most of the 31-byte advertising
   // payload, so the name goes into the scan response.
@@ -134,3 +140,11 @@ void BleLink::send_status(const uint8_t* data, size_t len) {
   uint16_t conn = g_conn;
   if (conn != BLE_HS_CONN_HANDLE_NONE) g_status->notify(data, len, conn);
 }
+
+void BleLink::send_buffer(const uint8_t* data, size_t len) {
+  g_buffer->setValue(data, len);  // what a GATT read returns
+  uint16_t conn = g_conn;
+  if (conn != BLE_HS_CONN_HANDLE_NONE) g_buffer->notify(data, len, conn);
+}
+
+bool BleLink::take_disconnected() { return g_disconnected.exchange(false); }
