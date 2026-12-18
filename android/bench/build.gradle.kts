@@ -20,6 +20,24 @@ android {
         versionName = "1"
     }
 
+    // Two builds of the same app: "large" asks Android for the large heap (it measures speed and
+    // cannot run out early); "normal" runs in the standard app heap (memory class), so a run that
+    // finishes there proves the analysis fits a normal app. Both install side by side.
+    flavorDimensions += "heap"
+    productFlavors {
+        create("large") {
+            dimension = "heap"
+            manifestPlaceholders["largeHeap"] = "true"
+            manifestPlaceholders["appLabel"] = "PowerKettle bench"
+        }
+        create("normal") {
+            dimension = "heap"
+            applicationIdSuffix = ".normal"
+            manifestPlaceholders["largeHeap"] = "false"
+            manifestPlaceholders["appLabel"] = "PowerKettle bench (normal memory)"
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

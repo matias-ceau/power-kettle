@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- largeHeap: a 30-minute session is ~720k samples held in primitive arrays. The bench
-         measures speed, so it asks for the large heap; its report also shows the standard heap
-         (memory class) so that part 3 can decide largeHeap vs a leaner pipeline. -->
+    <!-- largeHeap and the label come from the build flavor (build.gradle.kts): "large" asks for
+         the large heap, so the speed runs cannot run out of memory early; "normal" runs in the
+         standard app heap (memory class), where finishing a run proves the analysis fits it. -->
     <application
         android:allowBackup="false"
-        android:label="PowerKettle bench"
-        android:largeHeap="true"
+        android:label="${appLabel}"
+        android:largeHeap="${largeHeap}"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <!-- configChanges: rotating the phone mid-run keeps the activity (and the run's result). -->
         <activity

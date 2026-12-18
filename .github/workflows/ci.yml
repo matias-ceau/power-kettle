@@ -79,7 +79,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: powerkettle-bench-apk
-          path: android/bench/build/outputs/apk/debug/bench-debug.apk
+          # bench-large-debug.apk (large heap: speed) and bench-normal-debug.apk (standard heap)
+          path: android/bench/build/outputs/apk/*/debug/*.apk
 
   firmware:
     runs-on: ubuntu-latest
