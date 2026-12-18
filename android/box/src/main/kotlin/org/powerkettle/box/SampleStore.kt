@@ -75,7 +75,9 @@ class SampleStore(
     }
 
     /**
-     * The next run of consecutive samples at or after the cursor, from one part of the log only.
+     * The next run of consecutive samples at or after the cursor, from one part of the log only,
+     * except that a run continuing from staging into the ring's oldest run is read across that
+     * boundary.
      * Copies up to [max] samples into [out] (rows of 6), sets [peekFirst] and [peekAtEnd], and
      * returns the count (0 when nothing is held at or after the cursor).
      */
@@ -107,6 +109,16 @@ class SampleStore(
                 val off = u32(start - stageFirst).toInt()
                 for (k in 0 until n * 6) out[k] = staging[off * 6 + k]
                 peekFirst = start
+                // A run that continues from staging into the ring is read on into the ring's
+                // oldest run (never past it): while the ring is full of unsent samples every
+                // push stages one more, and a reader stopping at staging's end would never
+                // reach the ring.
+                if (n == avail && n < max && runN != 0 && runFirstAt(0) == end) {
+                    val ringAvail = runCountAt(0)
+                    val m = ringPeekAt(0, out, n, if (ringAvail < max - n) ringAvail else max - n)
+                    peekAtEnd = runN == 1 && m == ringAvail
+                    return n + m
+                }
                 peekAtEnd = runN == 0 && n == avail
                 return n
             }
@@ -119,7 +131,7 @@ class SampleStore(
             if (runEnd > cursor) {
                 val start = if (cursor > runF) cursor else runF
                 val avail = u32(runEnd - start).toInt()
-                val n = ringPeekAt(before + u32(start - runF).toInt(), out, if (avail < max) avail else max)
+                val n = ringPeekAt(before + u32(start - runF).toInt(), out, 0, if (avail < max) avail else max)
                 peekFirst = start
                 peekAtEnd = (i + 1 == runN) && n == avail
                 return n
@@ -213,13 +225,14 @@ class SampleStore(
     }
 
     // ---- ring
-    private fun ringPeekAt(offset: Int, out: ShortArray, max: Int): Int {
+    /** Copies up to [max] ring samples from [offset] after the front into [out] from row [outRow]. */
+    private fun ringPeekAt(offset: Int, out: ShortArray, outRow: Int, max: Int): Int {
         if (offset >= ringCount) return 0
         val avail = ringCount - offset
         val n = if (avail < max) avail else max
         for (i in 0 until n) {
             val p = ((ringHead + offset + i) % ramSamples) * 6
-            for (k in 0 until 6) out[i * 6 + k] = ring[p + k]
+            for (k in 0 until 6) out[(outRow + i) * 6 + k] = ring[p + k]
         }
         return n
     }

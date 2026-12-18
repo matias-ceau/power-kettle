@@ -50,10 +50,11 @@ class SampleStore {
   }
 
   // The next run of consecutive samples at or after the cursor, taken from one part of
-  // the log only (one flash sector, the staging sector, or one index run of the ring):
-  // copies up to `max`, sets *first to the first one's index and *at_end to whether
-  // the samples returned include the newest one held. Returns the count, 0 when
-  // nothing is held at or after the cursor. A flash sector that cannot be read counts
+  // the log only (one flash sector, the staging sector, or one index run of the ring),
+  // except that a run continuing from staging into the ring's oldest run is read across
+  // that boundary: copies up to `max`, sets *first to the first one's index and *at_end
+  // to whether the samples returned include the newest one held. Returns the count, 0
+  // when nothing is held at or after the cursor. A flash sector that cannot be read counts
   // its unsent samples lost and the cursor moves past it.
   size_t peek(Sample* out, size_t max, uint32_t* first, bool* at_end) {
     *first = cursor_;
@@ -85,6 +86,17 @@ class SampleStore {
         size_t n = avail < max ? avail : max;
         for (size_t k = 0; k < n; ++k) out[k] = staging_[start - stage_first_ + k];
         *first = start;
+        // A run that continues from staging into the ring is read on into the ring's
+        // oldest run (never past it): while the ring is full of unsent samples every
+        // push stages one more, and a reader stopping at staging's end would never
+        // reach the ring.
+        if (n == avail && n < max && !runs_.empty() && runs_.first(0) == end) {
+          size_t ring_avail = runs_.count(0);
+          size_t m = ring_avail < max - n ? ring_avail : max - n;
+          m = ring_.peek_at(0, out + n, m);
+          *at_end = runs_.size() == 1 && m == ring_avail;
+          return n + m;
+        }
         *at_end = runs_.empty() && n == avail;
         return n;
       }

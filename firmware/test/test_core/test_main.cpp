@@ -173,7 +173,7 @@ void test_core_link_lost_twice_and_double_resume() {
   TEST_ASSERT_TRUE(core.resume(0));
   Packet p = send(core, 4);
   TEST_ASSERT_EQUAL_UINT32(0, p.first);
-  TEST_ASSERT_EQUAL_UINT8(2, p.n);
+  TEST_ASSERT_EQUAL_UINT8(4, p.n);
   TEST_ASSERT_EQUAL_UINT16(0, p.seq);
   core.link_lost();
   feed(core, 3);
@@ -181,15 +181,15 @@ void test_core_link_lost_twice_and_double_resume() {
   TEST_ASSERT_TRUE(core.resume(4));
   p = send(core, 4);
   TEST_ASSERT_EQUAL_UINT32(4, p.first);
-  TEST_ASSERT_EQUAL_UINT8(1, p.n);
+  TEST_ASSERT_EQUAL_UINT8(4, p.n);
   TEST_ASSERT_EQUAL_UINT16(1, p.seq);
   p = send(core, 4);
-  TEST_ASSERT_EQUAL_UINT32(5, p.first);
+  TEST_ASSERT_EQUAL_UINT32(8, p.first);
   TEST_ASSERT_EQUAL_UINT8(4, p.n);
   TEST_ASSERT_EQUAL_UINT16(2, p.seq);
   p = send(core, 4);
-  TEST_ASSERT_EQUAL_UINT32(9, p.first);
-  TEST_ASSERT_EQUAL_UINT8(4, p.n);
+  TEST_ASSERT_EQUAL_UINT32(12, p.first);
+  TEST_ASSERT_EQUAL_UINT8(1, p.n);
   TEST_ASSERT_EQUAL_UINT16(3, p.seq);
   p = send(core, 4);
   TEST_ASSERT_EQUAL_UINT8(0, p.n);

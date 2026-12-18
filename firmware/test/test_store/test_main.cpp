@@ -32,7 +32,8 @@ struct Sent {
 };
 
 // peek then advance; the samples are checked against make_sample.
-static Sent send(Store& st, size_t max) {
+template <class St>
+static Sent send(St& st, size_t max) {
   Sample out[64];
   Sent r{0, 0, false};
   r.n = st.peek(out, max, &r.first, &r.at_end);
@@ -243,8 +244,10 @@ void test_store_flash_keeps_history_until_ram_has_it() {
   TEST_ASSERT_EQUAL_UINT32(8, st.backlog());
   st.seek(1);
   expect_sent(st, 19, 1, 3);
-  expect_sent(st, 19, 4, 2);  // staging
-  expect_sent(st, 19, 6, 8);  // cursor 14
+  Sent b = send(st, 19);  // staging 4..5, then on into the ring
+  TEST_ASSERT_EQUAL_UINT32(4, b.first);
+  TEST_ASSERT_EQUAL_UINT32(10, b.n);
+  TEST_ASSERT_TRUE(b.at_end);  // cursor 14
   push_range(st, 14, 15);
   TEST_ASSERT_FALSE(st.flash_active());
   TEST_ASSERT_EQUAL_UINT32(7, st.oldest());
@@ -339,8 +342,37 @@ void test_store_gap_closes_sector_early() {
   TEST_ASSERT_EQUAL_UINT32(0, a.first);
   TEST_ASSERT_EQUAL_UINT32(3, a.n);
   TEST_ASSERT_FALSE(a.at_end);
-  expect_sent(st, 19, 10, 1);  // staging
-  expect_sent(st, 19, 11, 8);
+  Sent b = send(st, 19);  // staging 10, then on into the ring
+  TEST_ASSERT_EQUAL_UINT32(10, b.first);
+  TEST_ASSERT_EQUAL_UINT32(9, b.n);
+  TEST_ASSERT_TRUE(b.at_end);
+}
+
+// The ring is full of unsent samples and the reader is at staging: every push moves
+// one sample into staging, but the read goes on into the ring, so the reader catches up.
+void test_store_reader_at_staging_reaches_the_ring() {
+  FakeFlash<8, 4> fake;
+  SampleStore<8, 4, 8, 4> st(&fake, 4);
+  for (uint32_t i = 0; i < 20; ++i) st.push(i, make_sample(i));
+  uint32_t next = 20;
+  size_t writes_after_10 = 0;
+  for (int round = 1; round <= 30; ++round) {
+    st.push(next, make_sample(next));
+    st.push(next + 1, make_sample(next + 1));
+    next += 2;
+    Sent r = send(st, 4);
+    if (round <= 10) {
+      TEST_ASSERT_EQUAL_UINT32(4, r.n);
+      TEST_ASSERT_EQUAL_UINT32(20 - 2 * round, st.backlog());
+    } else {
+      TEST_ASSERT_EQUAL_UINT32(2, r.n);
+    }
+    if (round == 10) writes_after_10 = fake.writes;
+  }
+  TEST_ASSERT_EQUAL_UINT32(0, st.backlog());
+  TEST_ASSERT_EQUAL_UINT32(0, st.take_lost());
+  TEST_ASSERT_FALSE(st.flash_active());
+  TEST_ASSERT_EQUAL_UINT32(writes_after_10, fake.writes);
 }
 
 void test_store_flash_failures_are_counted() {
@@ -400,6 +432,7 @@ int main(int, char**) {
   RUN_TEST(test_store_sent_samples_in_lost_sector_not_counted);
   RUN_TEST(test_store_runs_exhausted_spills_run_to_flash);
   RUN_TEST(test_store_gap_closes_sector_early);
+  RUN_TEST(test_store_reader_at_staging_reaches_the_ring);
   RUN_TEST(test_store_flash_failures_are_counted);
   RUN_TEST(test_store_clear_keeps_ring_position);
   return UNITY_END();
