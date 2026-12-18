@@ -17,6 +17,9 @@ import kotlin.test.fail
 class SimBoxTest {
     private val rows = 400_000
 
+    /** How far the phone may be behind the box's newest sample: one packet plus 50 ms at 400 Hz. */
+    private val maxBehind = 40L
+
     /** Rows whose values say where they come from: raw[r * 6 + k] = (r * 6 + k) % 30000. */
     private val source = Run(
         sampleIndex = LongArray(rows) { it.toLong() },
@@ -45,13 +48,31 @@ class SimBoxTest {
     private fun status(box: SimBox) = decodeStatus(box.readStatus())
     private fun buffer(box: SimBox) = decodeBufferState(box.readBuffer())
 
-    /** One run, no gaps, every sample from the source row of its index. */
-    private fun assertOneCleanRun(phone: TestPhone): Run {
+    private fun assertStreaming(box: SimBox) = assertEquals(1, status(box).flags and 1, "streaming")
+
+    /**
+     * [run] is the phone's current run and it is complete to its end: it starts at index 0, every
+     * index up to the phone's next one arrived or is an explicit gap, the box is still streaming,
+     * and the phone is behind the box's newest sample by at most one packet plus 50 ms.
+     * (Gaps only show between packets that arrived: samples that never come are invisible to them.)
+     */
+    private fun assertReachesEnd(run: Run, box: SimBox, phone: TestPhone) {
+        assertEquals(0L, run.sampleIndex[0], "first index")
+        assertEquals(phone.nextIndex, run.sampleIndex.last() + 1, "last index")
+        assertEquals(phone.nextIndex, run.n + gapTotal(run), "samples and gaps")
+        assertStreaming(box)
+        val behind = status(box).sampleIndex - phone.nextIndex
+        assertTrue(behind in 0..maxBehind, "phone is $behind samples behind the box")
+    }
+
+    /** One run, no gaps, every sample from the source row of its index, up to the box's newest. */
+    private fun assertOneCleanRun(box: SimBox, phone: TestPhone): Run {
         val runs = phone.recording().runs
         assertEquals(1, runs.size, "runs")
         val run = runs[0]
         assertEquals(emptyList(), run.gaps, "gaps")
         assertRowsMatch(run, source, 0)
+        assertReachesEnd(run, box, phone)
         return run
     }
 
@@ -61,6 +82,8 @@ class SimBoxTest {
         do {
             box.advance(1000)
             steps++
+            // backlog is 0 when not streaming: a stopped stream must not count as caught up
+            assertStreaming(box)
         } while (buffer(box).backlog >= 100 && steps <= limit)
         return steps
     }
@@ -73,6 +96,7 @@ class SimBoxTest {
     private fun assertStaysCaughtUp(box: SimBox, phone: TestPhone) {
         repeat(30) {
             box.advance(1000)
+            assertStreaming(box)
             assertTrue(buffer(box).backlog < 100, "backlog ${buffer(box).backlog}")
         }
         val writes = box.flashWrites
@@ -89,7 +113,7 @@ class SimBoxTest {
         val phone = TestPhone(box)
         phone.sync()
         box.advance(60_000)
-        val run = assertOneCleanRun(phone)
+        val run = assertOneCleanRun(box, phone)
         assertTrue(abs(run.n - 24_000) <= 19, "samples ${run.n}")
         assertEquals(0, box.flashErases)
         assertTrue(run.rateEstimated)
@@ -106,7 +130,7 @@ class SimBoxTest {
         box.advance(10_000)
         phone.sync()
         box.advance(30_000)
-        assertOneCleanRun(phone)
+        assertOneCleanRun(box, phone)
         assertEquals(0, box.flashWrites)
         assertTrue(phone.buffers.none { it.flashActive })
     }
@@ -121,11 +145,11 @@ class SimBoxTest {
         box.advance(60_000)
         phone.sync()
         box.advance(60_000)
-        assertOneCleanRun(phone)
+        assertOneCleanRun(box, phone)
         assertTrue(box.flashWrites > 0)
         assertTrue(catchUp(box, 60) <= 60, "not caught up")
         assertStaysCaughtUp(box, phone)
-        assertOneCleanRun(phone)
+        assertOneCleanRun(box, phone)
     }
 
     @Test
@@ -139,10 +163,9 @@ class SimBoxTest {
         phone.sync()
         val steps = catchUp(box, 120)
         assertTrue(steps <= 120, "caught up after $steps s")
-        assertOneCleanRun(phone)
         assertEquals(0L, status(box).droppedSamples)
         assertStaysCaughtUp(box, phone)
-        assertOneCleanRun(phone)
+        assertOneCleanRun(box, phone)
         assertEquals(0L, status(box).droppedSamples)
     }
 
@@ -167,6 +190,7 @@ class SimBoxTest {
         assertRowsMatch(run, source, 0)
         val arrived = run.sampleIndex.count { it in dropFrom until dropTo }
         assertTrue(arrived >= 228_000, "arrived $arrived of the drop")
+        assertReachesEnd(run, box, phone)
     }
 
     private fun rewind(forget: Int) {
@@ -182,7 +206,7 @@ class SimBoxTest {
         box.disconnect()
         phone.sync()
         box.advance(10_000)
-        assertOneCleanRun(phone)
+        assertOneCleanRun(box, phone)
     }
 
     @Test
@@ -209,7 +233,7 @@ class SimBoxTest {
         box.disconnect()
         phone.sync()
         box.advance(10_000)
-        assertOneCleanRun(phone)
+        assertOneCleanRun(box, phone)
 
         // Lost while the link stays up: the phone sees the jump and asks again.
         val box2 = SimBox(source)
@@ -220,7 +244,7 @@ class SimBoxTest {
         box2.advance(1000)
         assertEquals(0, box2.dropNotifications)
         box2.advance(10_000)
-        assertOneCleanRun(healer)
+        assertOneCleanRun(box2, healer)
     }
 
     @Test
@@ -239,7 +263,7 @@ class SimBoxTest {
         }
         phone.sync()
         box.advance(120_000)
-        assertOneCleanRun(phone)
+        assertOneCleanRun(box, phone)
     }
 
     @Test
@@ -260,7 +284,11 @@ class SimBoxTest {
         box.advance(1000)
         val next = phone.records.drop(before).first { it.type == REC_IMU }
         assertEquals(0L, decodeImuPacket(next.payload).firstIndex)
-        assertEquals(2, phone.recording().runs.size)
+        val runs = phone.recording().runs
+        assertEquals(2, runs.size)
+        assertEquals(emptyList(), runs[1].gaps)
+        assertRowsMatch(runs[1], source, box.runStartRow)
+        assertReachesEnd(runs[1], box, phone)
     }
 
     @Test
@@ -281,6 +309,8 @@ class SimBoxTest {
         assertTrue(box.runStartRow in 13_900L..14_100L, "runStartRow ${box.runStartRow}")
         assertRowsMatch(runs[0], source, 0)
         assertRowsMatch(runs[1], source, box.runStartRow)
+        assertEquals(emptyList(), runs[1].gaps)
+        assertReachesEnd(runs[1], box, phone)
     }
 
     @Test
@@ -299,7 +329,8 @@ class SimBoxTest {
         box.advance(1000)
         val runs = phone.recording().runs
         assertEquals(2, runs.size)
-        assertEquals(0L, runs[1].sampleIndex[0])
+        assertEquals(emptyList(), runs[1].gaps)
+        assertReachesEnd(runs[1], box, phone)
     }
 
     @Test
@@ -332,6 +363,7 @@ class SimBoxTest {
         assertEquals(50L, gapTotal(runs[0]))
         assertEquals(50L, status(box).droppedSamples)
         assertRowsMatch(runs[0], source, 0)
+        assertReachesEnd(runs[0], box, phone)
     }
 
     @Test
@@ -344,7 +376,7 @@ class SimBoxTest {
         val imu = phone.records.filter { it.type == REC_IMU }.map { decodeImuPacket(it.payload) }
         assertTrue(imu.size > 1900, "packets ${imu.size}")
         assertTrue(imu.all { it.n == 1 })
-        assertOneCleanRun(phone)
+        assertOneCleanRun(box, phone)
     }
 
     @Test
