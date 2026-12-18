@@ -30,6 +30,36 @@ static Sample make_sample(int16_t base) {
   return s;
 }
 
+void test_ring_buffer_peek_at() {
+  RingBuffer<4> r;
+  for (int i = 0; i < 4; ++i) r.push(make_sample(static_cast<int16_t>(10 * i)));
+  Sample out[5];
+  r.pop(out, 1);  // holds 10, 20, 30
+  TEST_ASSERT_EQUAL_UINT32(2, r.peek_at(1, out, 5));
+  TEST_ASSERT_EQUAL_INT16(20, out[0].v[0]);
+  TEST_ASSERT_EQUAL_INT16(30, out[1].v[0]);
+  TEST_ASSERT_EQUAL_UINT32(1, r.peek_at(1, out, 1));
+  TEST_ASSERT_EQUAL_UINT32(0, r.peek_at(3, out, 5));
+  r.push(make_sample(40));  // wraps around the storage
+  TEST_ASSERT_EQUAL_UINT32(3, r.peek_at(1, out, 5));
+  TEST_ASSERT_EQUAL_INT16(40, out[2].v[0]);
+}
+
+void test_segments_accessors() {
+  Segments<4> s;
+  s.append(5);
+  s.append(6);
+  s.append(9);
+  TEST_ASSERT_EQUAL_UINT32(2, s.size());
+  TEST_ASSERT_EQUAL_UINT32(5, s.first(0));
+  TEST_ASSERT_EQUAL_UINT32(2, s.count(0));
+  TEST_ASSERT_EQUAL_UINT32(9, s.first(1));
+  TEST_ASSERT_EQUAL_UINT32(1, s.count(1));
+  s.consume(2);  // oldest run gone: index 0 is now the run at 9
+  TEST_ASSERT_EQUAL_UINT32(1, s.size());
+  TEST_ASSERT_EQUAL_UINT32(9, s.first(0));
+}
+
 void test_encode_imu_golden() {
   Sample s[2] = {{{1, 2, 3, 4, 5, 6}}, {{-1, -2, -3, -4, -5, -6}}};
   uint8_t out[64];
@@ -294,6 +324,36 @@ void test_low_battery_hysteresis() {
   TEST_ASSERT_TRUE(changes <= 1);
 }
 
+static const uint8_t kGoldenBuffer[16] = {0x01, 0x03, 0x00, 0x00, 0x78, 0x56, 0x34, 0x12,
+                                          0xe8, 0x03, 0x00, 0x00, 0x70, 0x11, 0x01, 0x00};
+
+void test_encode_buffer_golden() {
+  BufferFields f{};
+  f.flags = 3;
+  f.run_id = 0x12345678;
+  f.oldest_index = 1000;
+  f.backlog = 70000;
+  uint8_t out[24];
+  std::memset(out, 0xAA, sizeof(out));
+  TEST_ASSERT_EQUAL_UINT32(16, encode_buffer(out, f));
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(kGoldenBuffer, out, 16);
+  TEST_ASSERT_EQUAL_UINT8(0xAA, out[16]);
+}
+
+void test_parse_resume() {
+  const uint8_t b[] = {0x05, 0xe8, 0x03, 0x00, 0x00};
+  Command c = parse_command(b, sizeof(b));
+  TEST_ASSERT_TRUE(c.op == Op::Resume);
+  TEST_ASSERT_EQUAL_UINT32(1000, c.next_index);
+  const uint8_t max[] = {0x05, 0xff, 0xff, 0xff, 0xff};
+  TEST_ASSERT_EQUAL_UINT32(0xFFFFFFFFu, parse_command(max, 5).next_index);
+  TEST_ASSERT_TRUE(parse_command(b, 4).op == Op::Invalid);
+  const uint8_t six[] = {0x05, 0, 0, 0, 0, 0};
+  TEST_ASSERT_TRUE(parse_command(six, 6).op == Op::Invalid);
+  const uint8_t start[] = {0x01};
+  TEST_ASSERT_EQUAL_UINT32(0, parse_command(start, 1).next_index);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_encode_imu_golden);
@@ -312,5 +372,9 @@ int main(int, char**) {
   RUN_TEST(test_low_battery_seed_and_threshold);
   RUN_TEST(test_low_battery_ignores_single_dip);
   RUN_TEST(test_low_battery_hysteresis);
+  RUN_TEST(test_encode_buffer_golden);
+  RUN_TEST(test_parse_resume);
+  RUN_TEST(test_ring_buffer_peek_at);
+  RUN_TEST(test_segments_accessors);
   return UNITY_END();
 }

@@ -12,6 +12,7 @@ constexpr size_t kMaxSamples = 19;
 constexpr size_t kImuHeader = 8;
 constexpr size_t kSampleBytes = 12;
 constexpr size_t kStatusLen = 28;
+constexpr size_t kBufferLen = 16;
 
 // Max samples per notification for a negotiated ATT MTU (3-byte ATT header).
 inline size_t max_samples_for_mtu(uint16_t mtu) {
@@ -33,6 +34,10 @@ inline void put_u64(uint8_t* p, uint64_t v) {
 }
 inline uint16_t get_u16(const uint8_t* p) {
   return static_cast<uint16_t>(p[0] | (p[1] << 8));
+}
+inline uint32_t get_u32(const uint8_t* p) {
+  return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) |
+         (static_cast<uint32_t>(p[2]) << 16) | (static_cast<uint32_t>(p[3]) << 24);
 }
 }  // namespace detail
 
@@ -80,17 +85,34 @@ inline size_t encode_status(uint8_t* out, const StatusFields& f) {
   return kStatusLen;
 }
 
-enum class Op : uint8_t { Invalid = 0, Start = 1, Stop = 2, SetConfig = 3, Ping = 4 };
+struct BufferFields {
+  uint8_t flags;  // bit0 waiting, bit1 flash
+  uint32_t run_id, oldest_index, backlog;
+};
+
+// Buffer packet (16 bytes, version 1). `out` must hold kBufferLen bytes.
+inline size_t encode_buffer(uint8_t* out, const BufferFields& f) {
+  out[0] = 1;  // version
+  out[1] = f.flags;
+  detail::put_u16(out + 2, 0);  // reserved
+  detail::put_u32(out + 4, f.run_id);
+  detail::put_u32(out + 8, f.oldest_index);
+  detail::put_u32(out + 12, f.backlog);
+  return kBufferLen;
+}
+
+enum class Op : uint8_t { Invalid = 0, Start = 1, Stop = 2, SetConfig = 3, Ping = 4, Resume = 5 };
 
 struct Command {
   Op op;
   uint16_t odr_hz;
   uint8_t acc_range_g;
   uint16_t gyro_range_dps;
+  uint32_t next_index;  // Resume only, 0 otherwise
 };
 
 inline Command parse_command(const uint8_t* b, size_t len) {
-  Command c{Op::Invalid, 0, 0, 0};
+  Command c{Op::Invalid, 0, 0, 0, 0};
   if (b == nullptr || len == 0) return c;
   switch (b[0]) {
     case 1:
@@ -101,6 +123,12 @@ inline Command parse_command(const uint8_t* b, size_t len) {
       break;
     case 4:
       if (len == 1) c.op = Op::Ping;
+      break;
+    case 5:
+      if (len == 5) {
+        c.op = Op::Resume;
+        c.next_index = detail::get_u32(b + 1);
+      }
       break;
     case 3: {
       if (len != 6) break;

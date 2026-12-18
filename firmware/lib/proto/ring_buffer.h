@@ -36,6 +36,15 @@ class RingBuffer {
     return n;
   }
 
+  // Like peek(), but starts `offset` samples after the front.
+  size_t peek_at(size_t offset, Sample* out, size_t max) const {
+    if (offset >= count_) return 0;
+    size_t avail = count_ - offset;
+    size_t n = avail < max ? avail : max;
+    for (size_t i = 0; i < n; ++i) out[i] = buf_[(head_ + offset + i) % N];
+    return n;
+  }
+
   // Discards up to `n` samples from the front; returns number discarded.
   size_t drop(size_t n) {
     if (n > count_) n = count_;

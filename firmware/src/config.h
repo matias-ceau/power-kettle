@@ -23,13 +23,22 @@ constexpr uint16_t kDefaultGyroRangeDps = 2000;
 constexpr uint8_t kFifoWatermarkFrames = 20;
 
 // Main loop timing / buffering.
-constexpr size_t kRingSamples = 1600;        // 4 s at 400 Hz
+// Sample store: RAM ring (20 s at 400 Hz), index runs, flash ring in the
+// `pkring` partition (672 sectors x 340 samples, 9.5 min), and how many sent
+// samples stay held for `resume` (10 s).
+constexpr size_t kRamSamples = 8000;
+constexpr size_t kSegments = 16;
+constexpr size_t kFlashSectors = 672;
+constexpr size_t kSectorSamples = 340;
+constexpr size_t kHistorySamples = 4000;
+// A stream left waiting for `resume` this long is stopped (flash is not written forever).
+constexpr uint32_t kAbandonMs = 30 * 60 * 1000;
 constexpr uint32_t kFifoPollMs = 25;         // fallback when INT1 edge is missed
 // Streaming but not one frame for this long (200 are due at 400 Hz): the
 // sensor was reset or the bus is down, so it is re-initialised.
 constexpr uint32_t kImuStallMs = 500;
 constexpr uint32_t kSendMaxAgeMs = 50;       // flush a partial packet after this
-constexpr int kMaxPacketsPerLoop = 4;
+constexpr int kMaxPacketsPerLoop = 8;
 constexpr uint32_t kStatusPeriodMs = 1000;
 constexpr uint32_t kAdvCheckPeriodMs = 1000;  // how often loop() checks the box is still discoverable
 // Low-battery warning (status flag + fast blink): on when the smoothed
@@ -45,4 +54,5 @@ constexpr const char* kUuidService = PK_UUID(1);
 constexpr const char* kUuidImuStream = PK_UUID(2);
 constexpr const char* kUuidControl = PK_UUID(3);
 constexpr const char* kUuidStatus = PK_UUID(4);
+constexpr const char* kUuidBuffer = PK_UUID(5);
 #undef PK_UUID

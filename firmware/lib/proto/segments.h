@@ -9,7 +9,7 @@ namespace pk {
 // contain gaps; an IMU packet must never span a gap or its `first_index`
 // would be wrong. Each segment is one contiguous run, oldest first.
 // At most K segments are tracked; when all are in use, a sample that would
-// start a new segment must be dropped too (see can_append).
+// start a new segment needs room first (see can_append).
 template <size_t K>
 class Segments {
  public:
@@ -27,6 +27,11 @@ class Segments {
     seg_[(head_ + n_) % K] = Segment{index, 1};
     ++n_;
   }
+
+  // Run `i`, 0 = oldest, i < size().
+  size_t size() const { return n_; }
+  uint32_t first(size_t i) const { return seg_[(head_ + i) % K].first; }
+  size_t count(size_t i) const { return seg_[(head_ + i) % K].count; }
 
   uint32_t front_first() const { return n_ ? seg_[head_].first : 0; }
   size_t front_count() const { return n_ ? seg_[head_].count : 0; }

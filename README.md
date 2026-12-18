@@ -17,6 +17,8 @@ build guide, firmware, web flasher and a "record raw data" page.
   [milestone 2, analysis core](docs/superpowers/plans/2026-10-14-m2-analysis-core.md)
 - Hardware build guide: [docs/hardware/build-guide.md](docs/hardware/build-guide.md)
   (with the [wiring diagram](docs/hardware/wiring.svg))
+- Bluetooth protocol and the box's buffer (what the firmware keeps through a
+  drop, and the `resume` command): [docs/hardware/ble-protocol.md](docs/hardware/ble-protocol.md)
 - Validation recording protocol: [docs/hardware/recording-protocol.md](docs/hardware/recording-protocol.md)
 - App (served by GitHub Pages): <https://matias-ceau.github.io/power-kettle/>
   - Flash the firmware (desktop Chrome): `.../flash.html`
