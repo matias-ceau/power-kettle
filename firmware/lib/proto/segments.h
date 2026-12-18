@@ -28,6 +28,11 @@ class Segments {
     ++n_;
   }
 
+  // Run `i`, 0 = oldest, i < size().
+  size_t size() const { return n_; }
+  uint32_t first(size_t i) const { return seg_[(head_ + i) % K].first; }
+  size_t count(size_t i) const { return seg_[(head_ + i) % K].count; }
+
   uint32_t front_first() const { return n_ ? seg_[head_].first : 0; }
   size_t front_count() const { return n_ ? seg_[head_].count : 0; }
 

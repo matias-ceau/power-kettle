@@ -30,6 +30,36 @@ static Sample make_sample(int16_t base) {
   return s;
 }
 
+void test_ring_buffer_peek_at() {
+  RingBuffer<4> r;
+  for (int i = 0; i < 4; ++i) r.push(make_sample(static_cast<int16_t>(10 * i)));
+  Sample out[5];
+  r.pop(out, 1);  // holds 10, 20, 30
+  TEST_ASSERT_EQUAL_UINT32(2, r.peek_at(1, out, 5));
+  TEST_ASSERT_EQUAL_INT16(20, out[0].v[0]);
+  TEST_ASSERT_EQUAL_INT16(30, out[1].v[0]);
+  TEST_ASSERT_EQUAL_UINT32(1, r.peek_at(1, out, 1));
+  TEST_ASSERT_EQUAL_UINT32(0, r.peek_at(3, out, 5));
+  r.push(make_sample(40));  // wraps around the storage
+  TEST_ASSERT_EQUAL_UINT32(3, r.peek_at(1, out, 5));
+  TEST_ASSERT_EQUAL_INT16(40, out[2].v[0]);
+}
+
+void test_segments_accessors() {
+  Segments<4> s;
+  s.append(5);
+  s.append(6);
+  s.append(9);
+  TEST_ASSERT_EQUAL_UINT32(2, s.size());
+  TEST_ASSERT_EQUAL_UINT32(5, s.first(0));
+  TEST_ASSERT_EQUAL_UINT32(2, s.count(0));
+  TEST_ASSERT_EQUAL_UINT32(9, s.first(1));
+  TEST_ASSERT_EQUAL_UINT32(1, s.count(1));
+  s.consume(2);  // oldest run gone: index 0 is now the run at 9
+  TEST_ASSERT_EQUAL_UINT32(1, s.size());
+  TEST_ASSERT_EQUAL_UINT32(9, s.first(0));
+}
+
 void test_encode_imu_golden() {
   Sample s[2] = {{{1, 2, 3, 4, 5, 6}}, {{-1, -2, -3, -4, -5, -6}}};
   uint8_t out[64];
@@ -344,5 +374,7 @@ int main(int, char**) {
   RUN_TEST(test_low_battery_hysteresis);
   RUN_TEST(test_encode_buffer_golden);
   RUN_TEST(test_parse_resume);
+  RUN_TEST(test_ring_buffer_peek_at);
+  RUN_TEST(test_segments_accessors);
   return UNITY_END();
 }
