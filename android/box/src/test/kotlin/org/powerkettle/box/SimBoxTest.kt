@@ -460,10 +460,52 @@ class SimBoxTest {
         assertEquals(50L, status(box).droppedSamples)
         val (from, to) = phone.goneForGood.single()
         assertEquals(from - 1 to to, runs[0].gaps[0])
-        // asked once; the box answered from the far side of the hole, and that settled it
-        assertEquals(1, phone.resumesWritten)
+        // asked twice; both times the box answered from the far side of the hole
+        assertEquals(2, phone.resumesWritten)
         assertRowsMatch(runs[0], source, 0)
         assertReachesEnd(runs[0], box, phone)
+    }
+
+    @Test
+    fun anAnswerWhoseFirstPacketIsLostAfterAReconnectIsAskedForAgain() {
+        val box = SimBox(source)
+        val phone = TestPhone(box)
+        phone.sync()
+        box.advance(20_000)
+        box.disconnect()
+        box.advance(3000)
+        phone.sync()
+        // The first packet of the answer never arrives: the answer seems to start too late.
+        box.dropNotifications = 1
+        box.advance(10_000)
+        assertEquals(0, box.dropNotifications)
+        assertEquals(emptyList(), phone.goneForGood)
+        assertEquals(2, phone.resumesWritten)
+        assertOneCleanRun(box, phone)
+        assertEquals(0L, status(box).droppedSamples)
+    }
+
+    @Test
+    fun anAnswerWhoseFirstPacketIsLostOnALiveLinkIsAskedForAgain() {
+        val box = SimBox(source)
+        val phone = TestPhone(box, healGaps = true)
+        phone.sync()
+        box.advance(20_000)
+        box.dropNotifications = 1
+        var waited = 0
+        while (phone.resumesWritten < 1 && waited < 2000) {
+            box.advance(5)
+            waited += 5
+        }
+        assertEquals(1, phone.resumesWritten)
+        // The first packet of the answer is lost on the way too.
+        box.dropNotifications = 1
+        box.advance(10_000)
+        assertEquals(0, box.dropNotifications)
+        assertEquals(emptyList(), phone.goneForGood)
+        assertEquals(2, phone.resumesWritten)
+        assertOneCleanRun(box, phone)
+        assertEquals(0L, status(box).droppedSamples)
     }
 
     @Test

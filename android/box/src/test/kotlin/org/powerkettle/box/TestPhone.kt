@@ -23,9 +23,11 @@ import kotlin.test.fail
  * box to `resume` that run (or starts a new one when the run is gone).
  *
  * It learns everything from notifications and reads, as a real client must: a control write
- * gives nothing back. With [healGaps] it also repairs a gap while connected: it asks for the
- * missing samples, keeps aside what arrives until the box goes back to them, and gives the gap
- * up when the box does not.
+ * gives nothing back. An answer that starts later than asked is asked for once more before the
+ * samples between are taken as gone: its first packet may have been lost on the way. With
+ * [healGaps] it also repairs a gap while connected: it asks for the missing samples, keeps
+ * aside what arrives until the box goes back to them, and gives the gap up when the box does
+ * not.
  */
 class TestPhone(private val box: SimBox, private val healGaps: Boolean = false) : SimBox.Listener {
     /** What would be written to the file: accepted IMU packets and statuses, never a replayed duplicate. */
@@ -75,6 +77,9 @@ class TestPhone(private val box: SimBox, private val healGaps: Boolean = false) 
     /** A `resume` was written twice: the box may then send the same samples twice. */
     private var duplicatesExpected = false
 
+    /** An answer started later than asked, and the same `resume` was written once more. */
+    private var askedOnceMore = false
+
     fun connect(mtu: Int = 247) {
         if (!box.connected) box.connect(this, mtu)
     }
@@ -102,6 +107,8 @@ class TestPhone(private val box: SimBox, private val healGaps: Boolean = false) 
         runId = 0
         nextIndex = 0
         waiting = Waiting.NEW_RUN
+        askedOnceMore = false
+        aside.clear()
         send(Command.Start)
     }
 
@@ -120,11 +127,28 @@ class TestPhone(private val box: SimBox, private val healGaps: Boolean = false) 
         nextIndex = firstIndex + n
     }
 
-    /** The replay starts with this packet. What lies between the index asked for and it is gone. */
+    /**
+     * The replay starts with this packet. If it starts later than asked, the same `resume` is
+     * written once more (the box may hold the samples: the first packet of its answer may have
+     * been lost on the way), and nothing is stored until the second answer. What lies between
+     * the index asked for and the second answer is gone.
+     */
     private fun replayStarts(packet: ByteArray, firstIndex: Long, n: Int) {
-        waiting = Waiting.NOTHING
         aside.clear() // the box sends those again
         if (firstIndex < nextIndex) fail("replay from $firstIndex, asked from $nextIndex")
+        if (firstIndex > nextIndex && !askedOnceMore) {
+            askedOnceMore = true
+            // The connection is live and the box is sending: the second answer is the first
+            // packet that goes back.
+            waiting = Waiting.REPLAY_WHILE_CONNECTED
+            aside.add(RawRecord(REC_IMU, box.timeMs.toDouble(), packet))
+            lastEnd = firstIndex + n
+            asked = 1
+            writeResume()
+            return
+        }
+        waiting = Waiting.NOTHING
+        askedOnceMore = false
         if (firstIndex > nextIndex) goneForGood.add(nextIndex to firstIndex)
         accept(packet, firstIndex, n)
     }
@@ -146,9 +170,10 @@ class TestPhone(private val box: SimBox, private val healGaps: Boolean = false) 
             writeResume()
             return
         }
-        // Asked twice and the stream never went back: the box has nothing to send again.
-        // The gap stays; what arrived since is kept.
+        // Asked twice and the stream never went back: the box has nothing to send again, or
+        // neither `resume` arrived. The gap stays; what arrived since is kept.
         waiting = Waiting.NOTHING
+        askedOnceMore = false
         goneForGood.add(nextIndex to decodeImuPacket(aside.first().payload).firstIndex)
         records.addAll(aside)
         aside.clear()
@@ -228,6 +253,7 @@ class TestPhone(private val box: SimBox, private val healGaps: Boolean = false) 
         waiting = Waiting.NOTHING
         aside.clear()
         duplicatesExpected = false
+        askedOnceMore = false
     }
 
     private companion object {

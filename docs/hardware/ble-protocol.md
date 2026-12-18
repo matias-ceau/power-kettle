@@ -162,7 +162,8 @@ the next index it needs (one past the last sample it stored).
    write `resume`, with response, with the next index it needs. Otherwise
    (not streaming, a different `run_id`, or `run_id` 0) start a run as above.
 4. The first IMU packet that arrives is the answer to the `resume`: the box
-   sends none while it waits.
+   sends none while it waits. If it starts above the index asked for, see
+   "When the answer starts later than asked".
 5. If a buffer notification still says `waiting` one second after the
    `resume` was written, write it again: the write was lost.
 6. If the notifications that follow the `resume` say not streaming, or carry
@@ -170,27 +171,48 @@ the next index it needs (one past the last sample it stored).
 
 ### When the answer starts later than asked
 
-If the first packet after `resume(i)` has a `first_index` above `i`, the
-samples from `i` up to that `first_index` are gone for good. The client
-records the gap, carries on from that `first_index`, and never asks for them
-again. The box has counted them in `dropped`.
+If the answer to `resume(i)` starts with a `first_index` above `i`, the box
+may still hold the samples between: the first packet of its answer may have
+been lost on the way. So the client asks once more before it accepts a gap:
+
+1. It stores nothing from this answer and writes the same `resume(i)` again,
+   with response.
+2. The box is sending now, so the second answer is found as in "Repairing a
+   gap while connected", steps 2 to 4: it is the first packet that goes
+   back. The packets until then are set aside, the one that started too late
+   first.
+3. If the second answer starts at `i`, nothing is missing. If it also starts
+   above `i`, the samples from `i` up to its `first_index` are gone for
+   good: the client records the gap, carries on from that `first_index`, and
+   never asks for them again.
+
+This holds after a reconnect and on a live connection alike. Nothing is
+stored between the two answers, so the file stays in index order.
+
+What `dropped` says about a gap the client accepts: samples the box no
+longer held, and samples lost in the sensor, are counted in `dropped`. The
+box cannot count what it sent and still holds. So a gap is not in `dropped`
+when the first packet of both answers was lost on the way, or when the
+client gave up because neither `resume` arrived (step 4 below).
 
 ### Repairing a gap while connected
 
 A jump in `first_index` on a live connection means packets were lost on the
 way, or samples were lost in the sensor. The client can ask for them again:
 
-1. Write `resume`, with response, with the next index it needs.
-2. Packets that were already on their way arrive first. They carry on where
-   the packet before them ended, or later. Set them aside.
+1. Do not store the packet that revealed the jump: set it aside. Write
+   `resume`, with response, with the next index the client needs.
+2. Packets that were already on their way arrive next. They carry on where
+   the packet before them ended, or later. Set them aside too.
 3. The answer is the first packet whose `first_index` is below the end
    (`first_index + n`) of the packet before it: the stream went back. Drop
-   what was set aside (the box sends it again) and treat this packet as in
-   "When the answer starts later than asked".
+   what was set aside (the box sends it again). If the answer starts at the
+   index asked for, store it and carry on; if it starts above, see "When the
+   answer starts later than asked".
 4. If the stream has not gone back two seconds after the `resume`, write it
-   once more. If it still has not gone back two seconds later, the box has
-   nothing to send again: keep what was set aside, record the gap before it
-   and carry on.
+   once more. If it still has not gone back two seconds later, either the
+   box has nothing to send again or neither `resume` arrived: keep what was
+   set aside, record the gap before it and carry on.
 
 ### What goes into the file
 
