@@ -6,11 +6,14 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 private fun hex(s: String): ByteArray = ByteArray(s.length / 2) { s.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
 
 private val IMU_GOLDEN = hex("3412e80300000201010002000300040005000600fffffefffdfffcfffbfffaff")
 private val STATUS_GOLDEN = hex("0101930f90011000d00700fe0700000040e20100ea16b04c02000000")
+
+private val goldenBuffer = byteArrayOf(0x01, 0x03, 0, 0, 0x78, 0x56, 0x34, 0x12, 0xe8.toByte(), 0x03, 0, 0, 0x70, 0x11, 0x01, 0)
 
 class ProtocolTest {
     @Test
@@ -96,5 +99,28 @@ class ProtocolTest {
         assertFailsWith<IllegalArgumentException> {
             encodeCommand(Command.SetConfig(odrHz = 400, accRangeG = 16, gyroRangeDps = 300))
         }
+    }
+
+    @Test
+    fun decodeBufferStateGolden() {
+        val s = decodeBufferState(goldenBuffer)
+        assertEquals(BufferState(version = 1, flags = 3, runId = 0x12345678, oldestIndex = 1000, backlog = 70000), s)
+        assertTrue(s.waiting)
+        assertTrue(s.flashActive)
+        assertEquals(0xFFFFFFFFL, decodeBufferState(goldenBuffer.copyOf().also { for (i in 4..7) it[i] = -1 }).runId)
+    }
+
+    @Test
+    fun decodeBufferStateRejectsWrongLengthAndVersion() {
+        assertFailsWith<IllegalArgumentException> { decodeBufferState(goldenBuffer.copyOf(15)) }
+        assertFailsWith<IllegalArgumentException> { decodeBufferState(goldenBuffer.copyOf().also { it[0] = 2 }) }
+    }
+
+    @Test
+    fun encodeResume() {
+        assertContentEquals(byteArrayOf(0x05, 0xe8.toByte(), 0x03, 0, 0), encodeCommand(Command.Resume(1000)))
+        assertContentEquals(byteArrayOf(0x05, -1, -1, -1, -1), encodeCommand(Command.Resume(0xFFFFFFFFL)))
+        assertFailsWith<IllegalArgumentException> { encodeCommand(Command.Resume(-1)) }
+        assertFailsWith<IllegalArgumentException> { encodeCommand(Command.Resume(0x100000000L)) }
     }
 }

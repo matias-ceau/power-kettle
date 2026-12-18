@@ -294,6 +294,36 @@ void test_low_battery_hysteresis() {
   TEST_ASSERT_TRUE(changes <= 1);
 }
 
+static const uint8_t kGoldenBuffer[16] = {0x01, 0x03, 0x00, 0x00, 0x78, 0x56, 0x34, 0x12,
+                                          0xe8, 0x03, 0x00, 0x00, 0x70, 0x11, 0x01, 0x00};
+
+void test_encode_buffer_golden() {
+  BufferFields f{};
+  f.flags = 3;
+  f.run_id = 0x12345678;
+  f.oldest_index = 1000;
+  f.backlog = 70000;
+  uint8_t out[24];
+  std::memset(out, 0xAA, sizeof(out));
+  TEST_ASSERT_EQUAL_UINT32(16, encode_buffer(out, f));
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(kGoldenBuffer, out, 16);
+  TEST_ASSERT_EQUAL_UINT8(0xAA, out[16]);
+}
+
+void test_parse_resume() {
+  const uint8_t b[] = {0x05, 0xe8, 0x03, 0x00, 0x00};
+  Command c = parse_command(b, sizeof(b));
+  TEST_ASSERT_TRUE(c.op == Op::Resume);
+  TEST_ASSERT_EQUAL_UINT32(1000, c.next_index);
+  const uint8_t max[] = {0x05, 0xff, 0xff, 0xff, 0xff};
+  TEST_ASSERT_EQUAL_UINT32(0xFFFFFFFFu, parse_command(max, 5).next_index);
+  TEST_ASSERT_TRUE(parse_command(b, 4).op == Op::Invalid);
+  const uint8_t six[] = {0x05, 0, 0, 0, 0, 0};
+  TEST_ASSERT_TRUE(parse_command(six, 6).op == Op::Invalid);
+  const uint8_t start[] = {0x01};
+  TEST_ASSERT_EQUAL_UINT32(0, parse_command(start, 1).next_index);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_encode_imu_golden);
@@ -312,5 +342,7 @@ int main(int, char**) {
   RUN_TEST(test_low_battery_seed_and_threshold);
   RUN_TEST(test_low_battery_ignores_single_dip);
   RUN_TEST(test_low_battery_hysteresis);
+  RUN_TEST(test_encode_buffer_golden);
+  RUN_TEST(test_parse_resume);
   return UNITY_END();
 }
