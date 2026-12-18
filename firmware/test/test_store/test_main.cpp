@@ -121,10 +121,41 @@ void test_store_runs_exhausted() {
   uint32_t idx[] = {0, 10, 20, 30, 40};
   for (uint32_t i : idx) st.push(i, make_sample(i));
   TEST_ASSERT_EQUAL_UINT32(1, st.take_lost());
+  TEST_ASSERT_EQUAL_UINT32(10, st.oldest());
   TEST_ASSERT_EQUAL_UINT32(4, st.backlog());
-  st.push(31, make_sample(31));
+  st.push(41, make_sample(41));
   TEST_ASSERT_EQUAL_UINT32(0, st.take_lost());
   TEST_ASSERT_EQUAL_UINT32(5, st.backlog());
+}
+
+void test_store_runs_exhausted_sent_run_costs_nothing() {
+  Store st(nullptr, kHistory);
+  uint32_t idx[] = {0, 1, 2, 10, 20, 30};
+  for (uint32_t i : idx) st.push(i, make_sample(i));
+  Sent a = send(st, 19);
+  TEST_ASSERT_EQUAL_UINT32(0, a.first);
+  TEST_ASSERT_EQUAL_UINT32(3, a.n);
+  st.push(40, make_sample(40));
+  TEST_ASSERT_EQUAL_UINT32(0, st.take_lost());
+  TEST_ASSERT_EQUAL_UINT32(10, st.oldest());
+  TEST_ASSERT_EQUAL_UINT32(4, st.backlog());
+}
+
+void test_store_recovers_after_many_gaps() {
+  SampleStore<8, 2, 4, 4> st(nullptr, kHistory);
+  for (uint32_t i = 0; i <= 6; ++i) st.push(i, make_sample(i));
+  st.push(20, make_sample(20));
+  for (uint32_t i = 100; i <= 109; ++i) st.push(i, make_sample(i));
+  TEST_ASSERT_EQUAL_UINT32(10, st.take_lost());
+  TEST_ASSERT_EQUAL_UINT32(102, st.oldest());
+  TEST_ASSERT_EQUAL_UINT32(8, st.backlog());
+  Sample out[19];
+  uint32_t first;
+  bool at_end;
+  size_t n = st.peek(out, 19, &first, &at_end);
+  TEST_ASSERT_EQUAL_UINT32(102, first);
+  TEST_ASSERT_EQUAL_UINT32(8, n);
+  TEST_ASSERT_TRUE(at_end);
 }
 
 void test_store_without_flash_counts_unsent_overflow() {
@@ -156,6 +187,8 @@ int main(int, char**) {
   RUN_TEST(test_store_seek_before_oldest_and_past_newest);
   RUN_TEST(test_store_gap_in_ram);
   RUN_TEST(test_store_runs_exhausted);
+  RUN_TEST(test_store_runs_exhausted_sent_run_costs_nothing);
+  RUN_TEST(test_store_recovers_after_many_gaps);
   RUN_TEST(test_store_without_flash_counts_unsent_overflow);
   RUN_TEST(test_store_clear);
   return UNITY_END();

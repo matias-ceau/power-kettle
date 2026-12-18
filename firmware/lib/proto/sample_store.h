@@ -35,14 +35,13 @@ class SampleStore {
     lost_ = 0;
   }
 
-  // `index` is greater than every index held. An unsent sample pushed out of the
-  // ring, or a sample that cannot be stored, is counted lost.
+  // `index` is greater than every index held. Makes room first (the oldest samples go
+  // while all K index runs are in use and this one starts a new run, then while the
+  // ring is full), then stores the sample: a pushed sample is always stored. An unsent
+  // sample that has to go is counted lost.
   void push(uint32_t index, const Sample& s) {
     next_ = index + 1;
-    if (!runs_.can_append(index)) {
-      ++lost_;
-      return;
-    }
+    while (!runs_.can_append(index)) evict_oldest();
     if (ring_.size() == N) evict_oldest();
     ring_.push(s);
     runs_.append(index);
