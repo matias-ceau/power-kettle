@@ -22,6 +22,12 @@ class SampleStore(
     private val sectorSamples: Int,
     private val history: Int,
 ) {
+    init {
+        require(history in 0 until ramSamples) {
+            "the history ($history samples) must be smaller than the RAM ring ($ramSamples)"
+        }
+    }
+
     var flashErases = 0
     var flashWrites = 0
 

@@ -1,10 +1,12 @@
 package org.powerkettle.box
 
+import org.powerkettle.analysis.Command
 import org.powerkettle.analysis.REC_IMU
 import org.powerkettle.analysis.Run
 import org.powerkettle.analysis.decodeBufferState
 import org.powerkettle.analysis.decodeImuPacket
 import org.powerkettle.analysis.decodeStatus
+import org.powerkettle.analysis.encodeCommand
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -125,14 +127,13 @@ class SimBoxTest {
      * arrive, and then it sees the drop.
      */
     private fun uncleanDrop(box: SimBox, packets: Int) {
-        box.dropNotifications = packets
+        box.disconnectAfterLosing(packets)
         var waited = 0
-        while (box.dropNotifications > 0 && waited < 1000) {
+        while (box.connected && waited < 1000) {
             box.advance(5)
             waited += 5
         }
-        assertEquals(0, box.dropNotifications)
-        box.disconnect()
+        assertFalse(box.connected)
     }
 
     @Test
@@ -306,14 +307,7 @@ class SimBoxTest {
         val phone = TestPhone(box)
         phone.sync()
         box.advance(20_000)
-        box.dropNotifications = 5
-        var waited = 0
-        while (box.dropNotifications > 0 && waited < 1000) {
-            box.advance(5)
-            waited += 5
-        }
-        assertEquals(0, box.dropNotifications)
-        box.disconnect()
+        uncleanDrop(box, 5)
         phone.sync()
         box.advance(10_000)
         assertOneCleanRun(box, phone)
@@ -359,6 +353,7 @@ class SimBoxTest {
         box.advance(20_000)
         val oldRun = phone.runId
         phone.startNewRun()
+        box.advance(5)
         val b = buffer(box)
         assertNotEquals(oldRun, b.runId)
         assertEquals(phone.runId, b.runId)
@@ -408,8 +403,9 @@ class SimBoxTest {
         assertEquals(0L, buffer(box).backlog)
         val oldRun = phone.runId
         phone.sync()
-        assertNotEquals(oldRun, phone.runId)
         box.advance(1000)
+        assertNotEquals(oldRun, phone.runId)
+        assertEquals(buffer(box).runId, phone.runId)
         val runs = phone.recording().runs
         assertEquals(2, runs.size)
         assertEquals(emptyList(), runs[1].gaps)
@@ -447,6 +443,336 @@ class SimBoxTest {
         assertEquals(50L, status(box).droppedSamples)
         assertRowsMatch(runs[0], source, 0)
         assertReachesEnd(runs[0], box, phone)
+    }
+
+    @Test
+    fun aGapThatCannotBeHealedIsAcceptedAndThePhoneFollowsAgain() {
+        val box = SimBox(source)
+        val phone = TestPhone(box, healGaps = true)
+        phone.sync()
+        box.advance(10_000)
+        box.sensorLoss(50)
+        box.advance(30_000)
+        val runs = phone.recording().runs
+        assertEquals(1, runs.size)
+        assertEquals(1, runs[0].gaps.size, "gaps ${runs[0].gaps}")
+        assertEquals(50L, gapTotal(runs[0]))
+        assertEquals(50L, status(box).droppedSamples)
+        val (from, to) = phone.goneForGood.single()
+        assertEquals(from - 1 to to, runs[0].gaps[0])
+        // asked once; the box answered from the far side of the hole, and that settled it
+        assertEquals(1, phone.resumesWritten)
+        assertRowsMatch(runs[0], source, 0)
+        assertReachesEnd(runs[0], box, phone)
+    }
+
+    @Test
+    fun aDropLongerThanTheBufferIsCountedAndThePhoneFollowsAgain() {
+        val box = SimBox(source)
+        val phone = TestPhone(box, healGaps = true)
+        phone.sync()
+        box.advance(30_000)
+        uncleanDrop(box, 10)
+        box.advance(720_000)
+        phone.sync()
+        box.advance(180_000)
+        val runs = phone.recording().runs
+        assertEquals(1, runs.size)
+        val run = runs[0]
+        assertTrue(run.gaps.isNotEmpty())
+        // Everything the phone did not get is counted, the packets in the air at the drop too.
+        assertEquals(status(box).droppedSamples, gapTotal(run))
+        assertEquals(gapTotal(run), phone.goneForGood.sumOf { (from, to) -> to - from })
+        assertRowsMatch(run, source, 0)
+        assertReachesEnd(run, box, phone)
+    }
+
+    @Test
+    fun aNewRunIsKnownByItsChangedRunId() {
+        val box = SimBox(source)
+        val phone = TestPhone(box)
+        phone.sync()
+        box.advance(10_000)
+        val oldRun = phone.runId
+        assertNotEquals(0L, oldRun)
+        val before = phone.records.count { it.type == REC_IMU }
+        // The start never arrives: the buffer notifications that follow still carry the old
+        // run, and its packets keep coming. None of that is the new run.
+        box.dropControlWrites = 1
+        phone.startNewRun()
+        box.advance(3000)
+        assertEquals(oldRun, buffer(box).runId)
+        assertTrue(phone.buffers.takeLast(3).all { it.runId == oldRun })
+        assertEquals(0L, phone.runId)
+        assertEquals(before, phone.records.count { it.type == REC_IMU })
+        // This one arrives.
+        phone.startNewRun()
+        box.advance(2000)
+        assertNotEquals(oldRun, phone.runId)
+        assertEquals(buffer(box).runId, phone.runId)
+        val runs = phone.recording().runs
+        assertEquals(2, runs.size)
+        assertEquals(emptyList(), runs[1].gaps)
+        assertRowsMatch(runs[1], source, box.runStartRow)
+        assertReachesEnd(runs[1], box, phone)
+    }
+
+    @Test
+    fun aControlWriteTakesEffectAtTheNextTick() {
+        val box = SimBox(source)
+        val phone = TestPhone(box)
+        phone.connect()
+        box.writeControl(byteArrayOf(1))
+        assertEquals(0, status(box).flags and 1)
+        assertEquals(0L, buffer(box).runId)
+        assertTrue(phone.buffers.isEmpty())
+        assertEquals(null, phone.lastStatus)
+        box.advance(5)
+        assertStreaming(box)
+        assertEquals(1, phone.buffers.size)
+        assertEquals(buffer(box).runId, phone.buffers[0].runId)
+        assertEquals(1, phone.lastStatus!!.flags and 1)
+    }
+
+    @Test
+    fun aLostResumeIsWrittenAgain() {
+        val box = SimBox(source)
+        val phone = TestPhone(box)
+        phone.sync()
+        box.advance(30_000)
+        box.disconnect()
+        box.advance(20_000)
+        box.dropControlWrites = 1
+        phone.sync()
+        box.advance(900)
+        assertEquals(1, phone.resumesWritten)
+        assertTrue(buffer(box).waiting)
+        box.advance(30_000)
+        assertEquals(2, phone.resumesWritten)
+        assertFalse(buffer(box).waiting)
+        assertOneCleanRun(box, phone)
+    }
+
+    @Test
+    fun aWriteFromAConnectionThatIsGoneIsDropped() {
+        val box = SimBox(source)
+        val phone = TestPhone(box)
+        phone.sync()
+        box.advance(10_000)
+        box.disconnect()
+        box.advance(5000)
+        // The resume is written, and the link drops before the box gets to it.
+        phone.sync()
+        box.disconnect()
+        // Somebody else connects and says nothing: the stream must not be sent to them.
+        val silent = TestPhone(box)
+        silent.connect()
+        box.advance(5000)
+        assertTrue(buffer(box).waiting)
+        assertTrue(silent.records.none { it.type == REC_IMU })
+        box.disconnect()
+        phone.sync()
+        box.advance(10_000)
+        assertOneCleanRun(box, phone)
+    }
+
+    @Test
+    fun everyPacketOnTheWireHasItsOwnSeq() {
+        val box = SimBox(source)
+        val phone = TestPhone(box, healGaps = true)
+        phone.sync()
+        box.advance(20_000)
+        box.dropNotifications = 3
+        box.advance(10_000)
+        assertEquals(0, box.dropNotifications)
+        assertTrue(phone.resumesWritten >= 1)
+        phone.arrivedSeqs.zipWithNext { a, b ->
+            assertTrue(((b - a) and 0xFFFF) in 1..4, "seq $a is followed by $b")
+        }
+        assertOneCleanRun(box, phone)
+    }
+
+    @Test
+    fun aGapDuringCatchUpIsHealedWhilePacketsAreOnTheirWay() {
+        val box = SimBox(source)
+        val phone = TestPhone(box, healGaps = true)
+        phone.sync()
+        box.advance(30_000)
+        box.disconnect()
+        box.advance(60_000)
+        // Three packets a tick: when the phone sees the gap and asks, more packets of the
+        // old sequence are already on their way and arrive before the replay.
+        box.packetsPerSecond = 600
+        phone.sync()
+        box.advance(1000)
+        assertTrue(buffer(box).backlog > 10_000, "backlog ${buffer(box).backlog}")
+        box.dropNotifications = 1
+        box.advance(30_000)
+        assertEquals(1, phone.resumesWritten - 1, "one resume for the reconnect, one for the gap")
+        assertEquals(emptyList(), phone.goneForGood)
+        assertOneCleanRun(box, phone)
+        assertEquals(0L, status(box).droppedSamples)
+    }
+
+    @Test
+    fun aLostResumeForAGapIsWrittenAgain() {
+        val box = SimBox(source)
+        val phone = TestPhone(box, healGaps = true)
+        phone.sync()
+        box.advance(20_000)
+        box.dropNotifications = 1
+        box.dropControlWrites = 1
+        box.advance(1900)
+        assertEquals(1, phone.resumesWritten)
+        box.advance(10_000)
+        // asked again after two seconds, and the box went back
+        assertEquals(2, phone.resumesWritten)
+        assertEquals(emptyList(), phone.goneForGood)
+        assertOneCleanRun(box, phone)
+    }
+
+    @Test
+    fun aGapIsGivenUpWhenTheBoxNeverGoesBack() {
+        val box = SimBox(source)
+        val phone = TestPhone(box, healGaps = true)
+        phone.sync()
+        box.advance(20_000)
+        // One packet is lost, and both requests for it too.
+        box.dropNotifications = 1
+        box.dropControlWrites = 2
+        box.advance(30_000)
+        assertEquals(2, phone.resumesWritten)
+        val runs = phone.recording().runs
+        assertEquals(1, runs.size)
+        // The lost packet is the only thing missing: what arrived while asking was kept.
+        assertEquals(1, runs[0].gaps.size, "gaps ${runs[0].gaps}")
+        assertTrue(gapTotal(runs[0]) in 1L..19L, "gap of ${gapTotal(runs[0])}")
+        val (from, to) = phone.goneForGood.single()
+        assertEquals(from - 1 to to, runs[0].gaps[0])
+        assertRowsMatch(runs[0], source, 0)
+        assertReachesEnd(runs[0], box, phone)
+    }
+
+    private fun waitingBox(): Pair<SimBox, TestPhone> {
+        val box = SimBox(source, SimBoxConfig(abandonMs = 120_000))
+        val phone = TestPhone(box)
+        phone.sync()
+        box.advance(10_000)
+        box.disconnect()
+        box.advance(80_000)
+        // Somebody connects, says nothing and goes: a second link loss while waiting.
+        TestPhone(box).connect()
+        box.advance(1000)
+        box.disconnect()
+        return box to phone
+    }
+
+    @Test
+    fun anotherDropWhileWaitingDoesNotRestartTheCountdown() {
+        val (box, phone) = waitingBox()
+        box.advance(38_000) // 119 s after the first drop
+        assertStreaming(box)
+        assertTrue(buffer(box).waiting)
+        // still resumable just before the time is up
+        phone.sync()
+        assertTrue(catchUp(box, 60) <= 60, "not caught up")
+        box.advance(5000)
+        assertOneCleanRun(box, phone)
+
+        val (late, _) = waitingBox()
+        late.advance(40_000) // 121 s after the first drop
+        assertEquals(0, status(late).flags and 1)
+        assertFalse(buffer(late).waiting)
+    }
+
+    @Test
+    fun setConfigStopsTheStream() {
+        val box = SimBox(source)
+        val phone = TestPhone(box)
+        phone.sync()
+        box.advance(5000)
+        assertStreaming(box)
+        val seen = phone.buffers.size
+        box.writeControl(encodeCommand(Command.SetConfig(200, 8, 500)))
+        box.advance(5)
+        assertEquals(0, status(box).flags and 1)
+        assertEquals(0L, buffer(box).backlog)
+        // answered at once, not at the next full second
+        assertEquals(seen + 1, phone.buffers.size)
+        assertEquals(0, phone.lastStatus!!.flags and 1)
+        val imu = phone.records.count { it.type == REC_IMU }
+        box.advance(5000)
+        assertEquals(imu, phone.records.count { it.type == REC_IMU })
+    }
+
+    @Test
+    fun invalidBytesAreIgnoredButAnswered() {
+        // no notifications by the clock, so that each one seen answers a write
+        val box = SimBox(source, SimBoxConfig(statusPeriodMs = 3_600_000))
+        val phone = TestPhone(box)
+        phone.sync()
+        box.advance(5000)
+        for (bytes in listOf(byteArrayOf(9), byteArrayOf(), byteArrayOf(5, 0, 0), byteArrayOf(1, 1), byteArrayOf(3, 0x2c, 1, 16, 0xd0.toByte(), 7))) {
+            val seen = phone.buffers.size
+            val runId = buffer(box).runId
+            box.advance(100)
+            assertEquals(seen, phone.buffers.size, "a notification without a command")
+            box.writeControl(bytes)
+            box.advance(5)
+            assertEquals(seen + 1, phone.buffers.size, "no answer to ${bytes.toList()}")
+            assertStreaming(box)
+            assertEquals(runId, buffer(box).runId)
+        }
+        box.advance(5000)
+        assertOneCleanRun(box, phone)
+    }
+
+    @Test
+    fun parseControlReadsEachCommand() {
+        assertEquals(Command.Start, parseControl(byteArrayOf(1)))
+        assertEquals(Command.Stop, parseControl(byteArrayOf(2)))
+        assertEquals(Command.Ping, parseControl(byteArrayOf(4)))
+        assertEquals(Command.Resume(1000), parseControl(byteArrayOf(5, 0xe8.toByte(), 3, 0, 0)))
+        assertEquals(Command.Resume(0xFFFFFFFFL), parseControl(byteArrayOf(5, -1, -1, -1, -1)))
+        // 400 Hz, 16 g, 2000 dps
+        assertEquals(Command.SetConfig(400, 16, 2000), parseControl(byteArrayOf(3, 0x90.toByte(), 1, 16, 0xd0.toByte(), 7)))
+        assertEquals(Command.SetConfig(100, 2, 125), parseControl(byteArrayOf(3, 100, 0, 2, 125, 0)))
+        assertEquals(Command.SetConfig(800, 8, 1000), parseControl(byteArrayOf(3, 0x20, 3, 8, 0xe8.toByte(), 3)))
+        // what encodeCommand writes is read back
+        for (c in listOf(Command.Start, Command.Stop, Command.Ping, Command.Resume(123_456), Command.SetConfig(200, 4, 250))) {
+            assertEquals(c, parseControl(encodeCommand(c)))
+        }
+    }
+
+    @Test
+    fun parseControlRejectsWrongLengthsAndValues() {
+        assertEquals(null, parseControl(byteArrayOf()))
+        for (op in listOf(1, 2, 4)) {
+            assertEquals(null, parseControl(byteArrayOf(op.toByte(), 0)), "op $op with a second byte")
+        }
+        assertEquals(null, parseControl(byteArrayOf(5)))
+        assertEquals(null, parseControl(byteArrayOf(5, 0, 0, 0)))
+        assertEquals(null, parseControl(byteArrayOf(5, 0, 0, 0, 0, 0)))
+        assertEquals(null, parseControl(byteArrayOf(3, 0x90.toByte(), 1, 16, 0xd0.toByte())))
+        assertEquals(null, parseControl(byteArrayOf(3, 0x90.toByte(), 1, 16, 0xd0.toByte(), 7, 0)))
+        // 300 Hz, 3 g and 100 dps do not exist
+        assertEquals(null, parseControl(byteArrayOf(3, 0x2c, 1, 16, 0xd0.toByte(), 7)))
+        assertEquals(null, parseControl(byteArrayOf(3, 0x90.toByte(), 1, 3, 0xd0.toByte(), 7)))
+        assertEquals(null, parseControl(byteArrayOf(3, 0x90.toByte(), 1, 16, 100, 0)))
+        for (op in listOf(0, 6, 7, 0x7f, 0xff)) {
+            assertEquals(null, parseControl(byteArrayOf(op.toByte())), "op $op")
+            assertEquals(null, parseControl(ByteArray(5).also { it[0] = op.toByte() }), "op $op, 5 bytes")
+        }
+    }
+
+    @Test
+    fun historyMustBeSmallerThanTheRing() {
+        assertFailsWith<IllegalArgumentException> { SimBoxConfig(ramSamples = 8000, historySamples = 8000) }
+        assertFailsWith<IllegalArgumentException> { SimBoxConfig(ramSamples = 100) }
+        assertFailsWith<IllegalArgumentException> { SampleStore(8, 4, 4, 4, 8) }
+        assertFailsWith<IllegalArgumentException> { SampleStore(8, 4, 4, 4, -1) }
+        SampleStore(8, 4, 4, 4, 7)
+        SimBoxConfig(ramSamples = 8000, historySamples = 7999)
     }
 
     @Test
