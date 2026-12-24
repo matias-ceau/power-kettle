@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 import java.io.IOException
-import kotlin.concurrent.thread
+import java.util.concurrent.Executors
 
 /**
  * The process's one [RecorderEngine] and the thread it lives on. The engine, the files and the
@@ -16,8 +16,10 @@ import kotlin.concurrent.thread
  */
 object Recorder {
     private const val TICK_MS = 200L
+    private const val KEEP_ZIP_MS = 24 * 3_600_000L
 
     private val handler: Handler by lazy { Handler(HandlerThread("recorder").apply { start() }.looper) }
+    private val exports by lazy { Executors.newSingleThreadExecutor() }
     private val flow = MutableStateFlow(RecorderState())
     val state: StateFlow<RecorderState> get() = flow
 
@@ -86,12 +88,13 @@ object Recorder {
 
     /**
      * Zips a session that is not being recorded into the cache. [then] gets the file, or null
-     * with the reason. On a thread of its own: it takes seconds, and the recorder must not wait.
+     * with the reason. One at a time, on a thread of its own: it takes seconds, and the recorder
+     * must not wait. Only old zips are deleted: another app may still be reading the last one.
      */
     fun export(id: String, then: (File?, String?) -> Unit) {
-        thread(name = "export") {
+        exports.execute {
             val into = File(appContext.cacheDir, "exports")
-            into.listFiles()?.forEach { it.delete() }
+            into.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > KEEP_ZIP_MS }?.forEach { it.delete() }
             try {
                 then(store.export(id, into), null)
             } catch (e: IOException) {
