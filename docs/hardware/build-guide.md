@@ -520,9 +520,10 @@ sends them when the phone asks again. These checks prove that on the real
 box. Nothing here has run on hardware yet, so your
 numbers are the first.
 
-Checks 1 and 2 need only the box and the record page. **Checks 3 to 7 wait
-for the Android app (part 3)**, because only the app asks the box to send
-again after a drop. The record page does not: after a drop it starts a new
+Checks 1 and 2 need only the box and the record page. **Checks 3 to 7 need
+the Android app** (README, "The Android app"), because only the app asks the
+box to send again after a drop. The app itself has only been tried with a
+simulated box: these checks are its first real ones too. The record page does not: after a drop it starts a new
 run, as before.
 
 What you need: the box with the new firmware (section 6), a computer with the
@@ -549,6 +550,12 @@ For every drop test below: start a recording in the app, wait about 20
 seconds, then do the drop as written, wait until the app has caught up, tap
 Stop and save, and read the summary the app shows (number of runs, number of
 gaps).
+
+In the app: tap Connect, then Start. The first line says the state of the link
+("catching up: N samples still on the box" is the backlog). After Stop the
+session's line in the list is the summary: "Complete, no gaps" means 1 run and
+0 gaps, otherwise each loss has its own line. `dropped` is "lost by the box"
+on the recording screen.
 
 ### The checks
 
@@ -589,7 +596,8 @@ gaps).
    about every second.
 
    **5a. Stop during a catch-up.** Phone Bluetooth off for 3 minutes, then
-   on. When the app has been catching up for about 10 seconds, tap Stop.
+   on. When the app has been catching up for about 10 seconds, tap Stop
+   and confirm with "Stop now".
 6. **Twelve-minute drop.** Phone Bluetooth off for 12 minutes, then on. This
    is more than the box can hold, so it must lose the oldest part and say so.
 7. **Box switched off and on in the middle of a session.** Charge the

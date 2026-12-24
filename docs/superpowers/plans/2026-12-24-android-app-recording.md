@@ -64,22 +64,22 @@ A gap inside a run is the jump in `first_index`, as the format defines; no secon
 5. The Bluetooth thread, the UI thread and the recorder thread share nothing but posted messages and one state flow.
 
 ### Task 1: `BoxClient` in `:box`
-- [ ] Tests (`BoxClientTest`): restored run resumes with no gap; a store that throws does not advance the index and the packet comes again; a lost `start` is written again after 5 s; a bad packet throws and changes nothing.
-- [ ] Implement; `TestPhone` delegates to it with its public surface unchanged; `SimBoxTest` untouched and green. Protocol document: the `start` rule.
+- [x] Tests (`BoxClientTest`): restored run resumes with no gap; a store that throws does not advance the index and the packet comes again; a lost `start` is written again after 5 s; a bad packet throws and changes nothing.
+- [x] Implement; `TestPhone` delegates to it with its public surface unchanged; `SimBoxTest` untouched and green. Protocol document: the `start` rule.
 
 ### Task 2: `:app` module and storage
-- [ ] Tests (`SessionStoreTest`): bytes equal `writeRawLog`; a cut at every byte of the last records recovers the records before it; zeros and garbage tails; a failed partial write leaves only whole records; summary, rebuild, unfinished detection, zip.
-- [ ] Implement `SessionFile`, `SessionScan`, `SessionStore`.
+- [x] Tests (`SessionStoreTest`): bytes equal `writeRawLog`; a cut at every byte of the last records recovers the records before it; zeros and garbage tails; a failed partial write leaves only whole records; summary, rebuild, unfinished detection, zip.
+- [x] Implement `SessionFile`, `SessionScan`, `SessionStore`.
 
 ### Task 3: `RecorderEngine`
-- [ ] Tests (`RecorderEngineTest`, against `SimTransport` in virtual time): a clean minute; a 1-minute drop; kill mid-record then resume; late resume (12 minutes); restarted box; full disk then room; full disk to the end; silent link; stop live, during catch-up, without a link; lost notifications; failed connection attempts; refused start.
-- [ ] Implement the engine and `SimTransport`.
+- [x] Tests (`RecorderEngineTest`, against `SimTransport` in virtual time): a clean minute; a 1-minute drop; kill mid-record then resume; late resume (12 minutes); restarted box; full disk then room; full disk to the end; silent link; stop live, during catch-up, without a link; lost notifications; failed connection attempts; refused start.
+- [x] Implement the engine and `SimTransport`.
 
 ### Task 4: Android glue and screen
-- [ ] `BleTransport`, `RecorderService`, `MainActivity` (Compose), share, debug controls (drop, restart). Lint clean.
+- [x] `BleTransport`, `RecorderService`, `MainActivity` (Compose), share, debug controls (drop, restart). Lint clean.
 
 ### Task 5: Emulator
-- [ ] Instrumented smoke test: connect to the simulated box, record through a drop with the app in the background and the screen off, stop, read the file back. By hand: kill the process while recording, look at what comes back.
+- [x] Instrumented smoke test: connect to the simulated box, record through a drop with the app in the background and the screen off, stop, read the file back. By hand: kill the process while recording, look at what comes back.
 
 ### Task 6: CI and documents
-- [ ] CI job `app`: JVM tests, lint, debug APK artifact, instrumented test compiled. README: install, run with the simulated box, what is untested. Build guide: names of the app's screen elements in section 8a. Rulings.
+- [x] CI job `app`: JVM tests, lint, debug APK artifact, instrumented test compiled. README: install, run with the simulated box, what is untested. Build guide: names of the app's screen elements in section 8a. Rulings.
