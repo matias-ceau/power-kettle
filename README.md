@@ -19,6 +19,8 @@ build guide, firmware, web flasher and a "record raw data" page.
   (with the [wiring diagram](docs/hardware/wiring.svg))
 - Bluetooth protocol and the box's buffer (what the firmware keeps through a
   drop, and the `resume` command): [docs/hardware/ble-protocol.md](docs/hardware/ble-protocol.md)
+- Android app: [design](docs/superpowers/specs/2026-12-13-android-app-design.md),
+  [plan of the first part](docs/superpowers/plans/2026-12-24-android-app-recording.md)
 - Validation recording protocol: [docs/hardware/recording-protocol.md](docs/hardware/recording-protocol.md)
 - App (served by GitHub Pages): <https://matias-ceau.github.io/power-kettle/>
   - Flash the firmware (desktop Chrome): `.../flash.html`
@@ -82,6 +84,48 @@ a 30-minute session on the phone. Install and run instructions are in
 [android/bench/README.md](android/bench/README.md); CI builds the APK
 (`powerkettle-bench-apk` artifact).
 
+## The Android app
+
+`android/app` records whole sessions: screen on or off, app in the background,
+through Bluetooth drops. This is its first part: it records and says what is
+missing. It does not analyse, speak or show a history yet (check a recording
+with the command line above).
+
+**The box is not built yet, so the app has never talked to one.** It is tested
+against a simulated box only (on the JVM, and on an Android 16 emulator). The
+Bluetooth part compiles and nothing more is known about it. The first checks
+with the real box are checks 3 to 7 of section 8a in the
+[build guide](docs/hardware/build-guide.md).
+
+**Install** (Android 12 or later):
+
+1. On GitHub: Actions, workflow "CI", latest run of `main`, artifact
+   `powerkettle-app-debug-apk`. Download and unzip it on the phone.
+2. Open `app-debug.apk` and allow installing from this source when asked.
+
+Each CI build is signed with a throw-away key, so a newer one does not install
+over an older one: uninstall first, and **share the sessions you want to keep
+before that, uninstalling deletes them**. (A release key is a later step.)
+
+**Try it without the box:** tap **Simulated box**, then **Start**. The app
+records a simulated workout in real time. **Drop link** and **Restart box**
+make things go wrong: watch the link line and the gap counts, press Home, lock
+the screen. **Stop**, then **Share** the session: a zip with `raw.pkraw`,
+which `powerkettle analyse` reads. These sessions are marked "simulated".
+
+**With the box** (once built): switch it on, tap **Connect**, allow "Nearby
+devices", then **Start**. If the app was closed while recording, Android
+normally starts it again and it goes on by itself; otherwise the session is in
+the list with **Continue** and **Finish**.
+
+Build and test:
+
+```bash
+cd android && ./gradlew :app:testDebugUnitTest          # recorder, storage, recovery (JVM)
+cd android && ./gradlew :app:assembleDebug              # app/build/outputs/apk/debug/
+cd android && ./gradlew :app:connectedDebugAndroidTest  # needs an emulator or a phone; uninstalls the app
+```
+
 ## Repository layout
 
 | Path | Contents |
@@ -89,6 +133,8 @@ a 30-minute session on the phone. Install and run instructions are in
 | `firmware/` | PlatformIO project (C++) for the ESP32-C3. Build and flash: `cd firmware && pio run -e c3 -t upload` |
 | `android/analysis/` | The current analysis: pure Kotlin/JVM library, tested against the Python oracle |
 | `android/cli/` | Desktop command line (`info`, `analyse`) on the Kotlin analysis |
+| `android/box/` | The app's side of the Bluetooth protocol (`BoxClient`) and the simulated box |
+| `android/app/` | The Android app |
 | `android/bench/` | Speed-check app for the phone ([README](android/bench/README.md)) |
 | `powerkettle/` | Python package (stdlib + numpy only), frozen reference and oracle generator |
 | `tests/` | pytest tests for the Python package and the oracle generator (`tests/oracle/`); `tests/browser/`: checks of the pages in Chromium |
@@ -100,7 +146,7 @@ a 30-minute session on the phone. Install and run instructions are in
 
 ```bash
 pip install -e '.[dev]' && pytest          # Python tests
-cd android && ./gradlew :analysis:test :cli:test   # Kotlin tests (see below)
+cd android && ./gradlew :analysis:test :cli:test :box:test   # Kotlin tests (see below)
 cd android && ./gradlew :analysis:slowTest # 30-minute timings in a 256 MB heap (about a minute)
 cd android && ./gradlew :analysis:heapCheck # 30-minute memory guard (batch, gaps, live; ~20 s)
 cd android && ./gradlew :analysis:speedCheck # 30-minute timings, warm medians per stage (~1 min)
@@ -113,6 +159,6 @@ node tests/browser/offline.cjs             # the pages in Chromium (see tests/br
 The Kotlin tests need **JDK 17** and, for the oracle they compare against,
 **Python 3 with numpy and pytest** (`pip install numpy pytest`; the oracle
 generator imports a pytest module). Name the two modules as above: a plain
-`./gradlew test` also configures the `:bench` app, which needs an **Android
+`./gradlew test` also configures the `:bench` and `:app` apps, which need an **Android
 SDK** (`ANDROID_HOME`); with one, `./gradlew :bench:assembleDebug` builds the
 speed-check APK.

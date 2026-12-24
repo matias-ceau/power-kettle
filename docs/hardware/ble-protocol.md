@@ -141,6 +141,9 @@ changes nothing; the notifications that follow tell the client to send
 
 ## What a client does
 
+These rules are implemented once, in `android/box/.../BoxClient.kt`; the
+Android app uses it, and the tests run it against the simulated box.
+
 The client remembers two things about the run it records: its `run_id`, and
 the next index it needs (one past the last sample it stored).
 
@@ -153,6 +156,10 @@ the next index it needs (one past the last sample it stored).
    needed is 0. IMU packets that arrive before it belong to the old run and
    are not stored. (A notification made just before the box applied `start`
    can arrive after the write, so "the next notification" is not enough.)
+4. If a buffer notification still carries the old `run_id` five seconds after
+   the write, the write was lost: write `start` again.
+5. If a later notification says not streaming although the client did not ask
+   for it, the box ended the stream: start a run again.
 
 ### Reconnecting to a run that is still going
 
