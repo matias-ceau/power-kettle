@@ -29,7 +29,8 @@ class CalibrationError(message: String) : IllegalArgumentException(message)
 
 data class CalibrationConfig(
     val stillSeconds: Double = 2.0,
-    val gyroStillMax: Double = 0.05, // rad/s
+    val gyroStillTol: Double = 0.05, // rad/s, around the window's own mean (the sensor's offset)
+    val gyroOffsetMax: Double = 0.2, // rad/s, largest |mean gyro| taken as an offset (11 deg/s)
     val accStillTol: Double = 0.03, // fraction of g
     val gTolerance: Double = 0.02, // fraction of g, beyond which a warning is issued
     val normalAxis: Int = 2, // sensor axis normal to the box base (= bell outward)
@@ -82,9 +83,13 @@ private fun rowNorms(m: Mat): DoubleArray = DoubleArray(m.rows) { i ->
 private fun finiteRow(m: Mat, i: Int): Boolean = m[i, 0].isFinite() && m[i, 1].isFinite() && m[i, 2].isFinite()
 
 /**
- * First run of `stillSeconds` where every sample is valid, the (0.1 s averaged) |gyro| stays
- * below `gyroStillMax` and the averaged |acc| stays within `accStillTol` of the window's own mean
- * |acc| (stability, not closeness to g: a mis-scaled accelerometer is reported by [calibrate]).
+ * First run of `stillSeconds` where every sample is valid and the (0.1 s averaged) readings are
+ * steady around the window's own means: each gyro axis within `gyroStillTol`, |acc| and each
+ * acceleration axis within `accStillTol` of the mean |acc|. Steadiness, not closeness to 0 or g: a
+ * gyro at rest reads its offset (the BMI160's is commonly around 3 deg/s, more than the 0.05 rad/s
+ * that algorithm 3 and the Python allow in all), and a mis-scaled accelerometer is reported by
+ * [calibrate]. A slow steady turn also reads as a constant rate; it is told from an offset by
+ * gravity, which moves over the acceleration axes, and by `gyroOffsetMax`.
  * Returns a range of exactly `stillSeconds`; throws [CalibrationError] when there is none (and on
  * a run too short to hold one).
  */
@@ -99,8 +104,8 @@ fun findStillWindow(imu: ImuData, cfg: CalibrationConfig = CalibrationConfig()):
     stillWindowIn(imu, cfg, min(n, STILL_SEARCH_FIRST_ROWS))?.let { return it }
     if (n > STILL_SEARCH_FIRST_ROWS) stillWindowIn(imu, cfg, n)?.let { return it }
     throw CalibrationError(
-        "no still window of ${pyFixed(cfg.stillSeconds, 1)} s found (|gyro| < ${pyStr(cfg.gyroStillMax)} rad/s, " +
-            "|acc| steady within ${pyFixed(100 * cfg.accStillTol, 0)} %): start the recording with the bell " +
+        "no still window of ${pyFixed(cfg.stillSeconds, 1)} s found (gyro steady within ${pyStr(cfg.gyroStillTol)} rad/s " +
+            "and below ${pyStr(cfg.gyroOffsetMax)} rad/s, acc steady within ${pyFixed(100 * cfg.accStillTol, 0)} %): start the recording with the bell " +
             "standing still on the floor")
 }
 
@@ -117,25 +122,39 @@ private fun stillWindowIn(imu: ImuData, cfg: CalibrationConfig, len: Int): IntRa
         val acc = movingMean(Mat(n, 3, DoubleArray(n * 3) { nanToNum(imu.acc.data[it]) }), k)
         val gyro = movingMean(Mat(n, 3, DoubleArray(n * 3) { nanToNum(imu.gyro.data[it]) }), k)
         val mag = rowNorms(acc)
-        val gyroMag = rowNorms(gyro)
-        val calm = DoubleArray(mag.size) {
-            if (allValid[it] > 1.0 - 1e-9 && gyroMag[it] < cfg.gyroStillMax) 1.0 else 0.0
-        }
+        val calm = DoubleArray(mag.size) { if (allValid[it] > 1.0 - 1e-9) 1.0 else 0.0 }
         val w = nNeed - k + 1 // consecutive smoothed flags that cover nNeed samples
         if (mag.size >= w) {
             val runCalm = movingMean(calm, w)
             val mean = movingMean(mag, w)
-            val hi = slidingMax(mag, w)
-            val lo = slidingMin(mag, w)
-            for (s in mean.indices) {
-                val tol = cfg.accStillTol * mean[s]
-                if (runCalm[s] > 1.0 - 1e-9 && hi[s] - mean[s] < tol && mean[s] - lo[s] < tol) {
-                    return s until s + nNeed
-                }
+            val still = BooleanArray(mean.size) { runCalm[it] > 1.0 - 1e-9 }
+            // One signal at a time, so that only one set of window arrays is held (a 30-minute run).
+            keepSteady(still, mag, mean, w) { cfg.accStillTol * mean[it] }
+            val offsetSq = DoubleArray(mean.size)
+            for (j in 0 until 3) {
+                val a = DoubleArray(acc.rows) { acc[it, j] }
+                keepSteady(still, a, movingMean(a, w), w) { cfg.accStillTol * mean[it] }
+                val g = DoubleArray(gyro.rows) { gyro[it, j] }
+                val offset = movingMean(g, w)
+                keepSteady(still, g, offset, w) { cfg.gyroStillTol }
+                for (s in offsetSq.indices) offsetSq[s] += offset[s] * offset[s]
+            }
+            for (s in still.indices) {
+                if (still[s] && sqrt(offsetSq[s]) < cfg.gyroOffsetMax) return s until s + nNeed
             }
         }
     }
     return null
+}
+
+/** Clears [still] at every window of [w] samples of [x] that strays from its [mean] by [tol] (of the window) or more. */
+private inline fun keepSteady(still: BooleanArray, x: DoubleArray, mean: DoubleArray, w: Int, tol: (Int) -> Double) {
+    val hi = slidingMax(x, w)
+    val lo = slidingMin(x, w)
+    for (s in still.indices) {
+        val t = tol(s)
+        if (!(hi[s] - mean[s] < t && mean[s] - lo[s] < t)) still[s] = false
+    }
 }
 
 /**

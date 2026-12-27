@@ -135,9 +135,42 @@ class CalibrationTest {
         val e = assertFailsWith<CalibrationError> { findStillWindow(imu, CalibrationConfig()) }
         assertContains(e.message!!, "no still window of 2.0 s found")
         assertEquals(
-            "no still window of 2.0 s found (|gyro| < 0.05 rad/s, |acc| steady within 3 %): start the " +
-                "recording with the bell standing still on the floor", e.message)
+            "no still window of 2.0 s found (gyro steady within 0.05 rad/s and below 0.2 rad/s, acc steady " +
+                "within 3 %): start the recording with the bell standing still on the floor", e.message)
         assertFailsWith<CalibrationError> { calibrate(imu, bell) }
+    }
+
+    /** [imu] with [offset] (rad/s per axis) added to the gyro. */
+    private fun offset(imu: ImuData, offset: DoubleArray) = ImuData(
+        imu.t, imu.acc, Mat(imu.gyro.rows, 3, DoubleArray(imu.gyro.data.size) { imu.gyro.data[it] + offset[it % 3] }),
+        imu.valid, imu.saturated, imu.fs, imu.firstIndex)
+
+    @Test
+    fun gyroOffsetIsCalibratedNotRejected() {
+        val imu = session(*rsr)
+        for (dps in listOf(3.0, 5.0)) {
+            val w = Math.toRadians(dps)
+            for (o in listOf(doubleArrayOf(w, 0.0, 0.0), doubleArrayOf(0.0, -w, 0.0), doubleArrayOf(w, w, w))) {
+                val cal = calibrate(offset(imu, o), bell)
+                assertEquals(findStillWindow(imu), cal.still, "$dps deg/s")
+                assertVec(DoubleArray(3) { truthBias[it] + o[it] }, cal.gyroBias, 0.003, "$dps deg/s")
+            }
+        }
+    }
+
+    @Test
+    fun steadyRotationIsNotStill() {
+        val rest = session(true to 3)
+        // faster than any offset (about the vertical, where gravity shows nothing)
+        assertFailsWith<CalibrationError> { findStillWindow(offset(rest, DoubleArray(3) { 0.3 * truthUp[it] })) }
+        // as slow as an offset, but gravity turns with it: 0.1 rad/s about the horizontal sensor z
+        val acc = Mat(rest.acc.rows, 3)
+        for (i in 0 until acc.rows) {
+            acc[i, 0] = G * sin(0.1 * rest.t[i])
+            acc[i, 1] = G * sqrt(1 - sin(0.1 * rest.t[i]) * sin(0.1 * rest.t[i]))
+        }
+        val turning = ImuData(rest.t, acc, rest.gyro, rest.valid, rest.saturated, rest.fs, 0L)
+        assertFailsWith<CalibrationError> { findStillWindow(offset(turning, doubleArrayOf(0.0, 0.0, 0.1))) }
     }
 
     @Test

@@ -33,6 +33,9 @@ jobs:
           key: pio-${{ runner.os }}-${{ hashFiles('firmware/platformio.ini') }}
           restore-keys: pio-${{ runner.os }}-
       - run: pip install platformio
+      # CI is a separate workflow that this one does not wait for.
+      - run: pio test -e native
+        working-directory: firmware
       - run: pio run -e c3
         working-directory: firmware
       - run: bash scripts/merge_bin.sh

@@ -86,7 +86,7 @@ class PipelineTest {
         assertEquals(truth.map { it.hand }, reps.map { it.hand })
         assertEquals(3, clean.sets.size)
         assertEquals(ALGORITHM_VERSION, clean.algorithmVersion)
-        assertEquals("3", ALGORITHM_VERSION)
+        assertEquals("4", ALGORITHM_VERSION)
         assertTrue(reps.all { it.flags.isEmpty() })
     }
 
@@ -125,6 +125,27 @@ class PipelineTest {
         val res = analyseRun(sim, cfg = AnalysisConfig(powerFloorW = 1e6))
         assertEquals(0, res.metrics.qualifying)
         assertEquals(26, clean.metrics.qualifying)
+    }
+
+    /** The BMI160's gyro offset is commonly around 3 deg/s: it must not change the result, saved or live. */
+    @ParameterizedTest
+    @ValueSource(doubles = [3.0, -5.0])
+    fun gyroOffsetDoesNotChangeTheResult(dps: Double) {
+        val counts = Math.rint(dps * 32768 / sim.gyroRangeDps).toInt()
+        val raw = ShortArray(sim.raw.size) {
+            if (it % 6 < 3) sim.raw[it] else (sim.raw[it] + counts).coerceIn(-32768, 32767).toShort()
+        }
+        val run = edited(sim, raw)
+        val live = LiveAnalyser(BellProfile(), AnalysisConfig(), run.rateHz, run.accRangeG, run.gyroRangeDps)
+        val liveReps = ArrayList<RepEvent>()
+        for (a in 0 until run.n step 100) {
+            val b = minOf(run.n, a + 100)
+            for (e in live.feed(run.sampleIndex[a], raw.copyOfRange(6 * a, 6 * b))) if (e is RepEvent) liveReps.add(e)
+        }
+        assertEquals(truth.map { it.kind to it.hand }, liveReps.map { it.kind to it.hand })
+        val reps = repsOf(analyseRun(run))
+        assertEquals(truth.map { it.kind to it.hand }, reps.map { it.kind to it.hand })
+        for ((got, want) in reps.zip(repsOf(clean))) approx(want.powerW, got.powerW, rel = 0.02)
     }
 
     // ------------------------------------------------------------------ flags and labels
@@ -252,7 +273,7 @@ class PipelineTest {
         val s = clean.summary()
         assertJsonSafe(s)
         assertEquals(s, Json.parseToJsonElement(s.toString()))
-        assertEquals("3", s["algorithm_version"]!!.jsonPrimitive.content)
+        assertEquals("4", s["algorithm_version"]!!.jsonPrimitive.content)
         assertEquals(26, s["reps"]!!.jsonArray.size)
         assertEquals(3, s["sets"]!!.jsonArray.size)
         val rep = s["reps"]!!.jsonArray[0].jsonObject

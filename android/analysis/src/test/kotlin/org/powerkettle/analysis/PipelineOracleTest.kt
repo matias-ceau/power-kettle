@@ -82,7 +82,7 @@ class PipelineOracleTest {
             val run = scenarioRun(sc)
             if ("error" in expected.jsonObject) {
                 val e = assertFailsWith<CalibrationError>(sc) { analyseRun(run) }
-                assertEquals(expected.jsonObject["error"]!!.jsonPrimitive.content, e.message, "$sc error")
+                assertEquals(expectedError(expected.jsonObject["error"]!!.jsonPrimitive.content), e.message, "$sc error")
                 return@dynamicTest
             }
             val res = analyseRun(run)

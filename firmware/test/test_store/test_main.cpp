@@ -21,7 +21,8 @@ static Sample make_sample(uint32_t i) {
 }
 
 // Pushes indices a..b-1.
-static void push_range(Store& st, uint32_t a, uint32_t b) {
+template <class St>
+static void push_range(St& st, uint32_t a, uint32_t b) {
   for (uint32_t i = a; i < b; ++i) st.push(i, make_sample(i));
 }
 
@@ -478,7 +479,7 @@ void test_store_seek_counts_sent_samples_lost_with_flash() {
     expect_sent(st, 7, 0, 7);  // cursor 7
     push_range(st, 8, 12);     // 0..3 written to flash
     TEST_ASSERT_EQUAL_UINT32(1, fake.writes);
-    fake.fail_next = 1;        // the erase for 4..7 fails
+    fake.fail_next = 2;        // the erase for 4..7 fails, and the one in the next sector
     push_range(st, 12, 16);
     TEST_ASSERT_EQUAL_UINT32(1, st.take_lost());  // 7 was unsent
     TEST_ASSERT_EQUAL_UINT32(0, st.oldest());
@@ -511,7 +512,7 @@ void test_store_flash_failures_are_counted() {
   {
     FakeFlash<4, 4> fake;
     Store st(&fake, kHistory);
-    fake.fail_next = 1;  // the first erase fails
+    fake.fail_next = 2;  // the first erase fails, and the one in the next sector
     push_range(st, 0, 12);
     TEST_ASSERT_EQUAL_UINT32(4, st.take_lost());
     TEST_ASSERT_EQUAL_UINT32(4, st.oldest());
@@ -530,6 +531,65 @@ void test_store_flash_failures_are_counted() {
     TEST_ASSERT_EQUAL_UINT32(4, st.take_lost());
     TEST_ASSERT_EQUAL_UINT32(12, st.cursor());
   }
+}
+
+// One failed erase or write costs nothing: the samples go to the next sector.
+void test_store_one_failure_loses_nothing() {
+  FakeFlash<4, 4> fake;
+  Store st(&fake, kHistory);
+  fake.fail_next = 1;
+  push_range(st, 0, 16);
+  TEST_ASSERT_EQUAL_UINT32(0, st.take_lost());
+  TEST_ASSERT_EQUAL_UINT32(2, fake.last_written);
+  expect_sent(st, 19, 0, 4);
+  expect_sent(st, 19, 4, 4);
+  expect_sent(st, 19, 8, 8);
+}
+
+// A sector that never works costs its own room only, wherever it is in the ring and
+// whether the erase or the write fails, with and without erasing ahead.
+void test_store_bad_sector_costs_only_its_own_room() {
+  for (int mode = 0; mode < 4; ++mode) {
+    for (size_t bad = 0; bad < 8; ++bad) {
+      FakeFlash<8, 4> fake;
+      (mode & 1 ? fake.bad_erase : fake.bad_write)[bad] = true;
+      SampleStore<8, 4, 8, 4> st(&fake, kHistory);
+      uint32_t lost = 0;
+      for (uint32_t i = 0; i < 200; ++i) {
+        st.push(i, make_sample(i));
+        if (mode & 2) st.service();
+        lost += st.take_lost();
+        // 8 in RAM and at least 6 of the 7 closed sectors; the write that fails after an
+        // erase ahead, or the skip, may have freed one sector early
+        if (i >= 60) TEST_ASSERT_GREATER_OR_EQUAL_UINT32(8 + 5 * 4, st.backlog());
+        if (i < 28) TEST_ASSERT_EQUAL_UINT32(0, lost);
+      }
+      TEST_ASSERT_EQUAL_UINT32(200, lost + st.backlog());
+      TEST_ASSERT_EQUAL_UINT32(lost, st.oldest());  // only the oldest went
+      uint32_t next = lost;
+      while (next < 200) {
+        Sent r = send(st, 19);
+        TEST_ASSERT_EQUAL_UINT32(next, r.first);
+        TEST_ASSERT_GREATER_THAN_UINT32(0, r.n);
+        next += r.n;
+      }
+      TEST_ASSERT_EQUAL_UINT32(0, st.backlog());
+    }
+  }
+}
+
+// Erasing ahead steps past a bad sector, but when nothing can be erased it gives up
+// until the next write: what is held must not be given up for it.
+void test_store_service_gives_up_when_no_sector_erases() {
+  FakeFlash<8, 4> fake;
+  SampleStore<8, 4, 8, 4> st(&fake, kHistory);
+  push_range(st, 0, 24);  // four sectors written
+  TEST_ASSERT_EQUAL_UINT32(4, fake.writes);
+  for (bool& b : fake.bad_erase) b = true;
+  for (int i = 0; i < 100; ++i) TEST_ASSERT_FALSE(st.service());
+  TEST_ASSERT_EQUAL_UINT32(0, st.take_lost());
+  TEST_ASSERT_EQUAL_UINT32(0, st.oldest());
+  TEST_ASSERT_EQUAL_UINT32(24, st.backlog());
 }
 
 void test_store_clear_keeps_ring_position() {
@@ -572,6 +632,9 @@ int main(int, char**) {
   RUN_TEST(test_store_seek_counts_sent_samples_lost_with_flash);
   RUN_TEST(test_store_remembers_as_many_given_up_runs_as_index_runs);
   RUN_TEST(test_store_flash_failures_are_counted);
+  RUN_TEST(test_store_one_failure_loses_nothing);
+  RUN_TEST(test_store_bad_sector_costs_only_its_own_room);
+  RUN_TEST(test_store_service_gives_up_when_no_sector_erases);
   RUN_TEST(test_store_clear_keeps_ring_position);
   return UNITY_END();
 }

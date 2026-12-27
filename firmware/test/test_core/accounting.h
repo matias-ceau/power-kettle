@@ -36,7 +36,8 @@ inline Sample sample_for(uint32_t i) {
   return s;
 }
 
-// A FakeFlash whose erases and writes fail `fail_pct` times in a hundred. Reads work.
+// A FakeFlash whose erases and writes fail `fail_pct` times in a hundred, and always in
+// the sectors set bad. Reads work.
 template <size_t S, size_t C>
 struct FailingFlash : FakeFlash<S, C> {
   Rng* rng = nullptr;
@@ -54,12 +55,14 @@ struct FailingFlash : FakeFlash<S, C> {
 // Runs `ops` random operations on a store of the given shape. Returns an empty string,
 // or what went wrong.
 template <size_t N, size_t K, size_t S, size_t C>
-std::string run(uint32_t seed, size_t history, uint32_t fail_pct, bool with_flash, long ops) {
+std::string run(uint32_t seed, size_t history, uint32_t fail_pct, bool with_flash, long ops,
+                size_t bad_sectors = 0) {
   using Store = SampleStore<N, K, S, C>;
   Rng rng{seed};
   auto flash = std::make_unique<FailingFlash<S, C>>();
   flash->rng = &rng;
   flash->fail_pct = fail_pct;
+  for (size_t i = 0; i < bad_sectors; ++i) (i % 2 == 0 ? flash->bad_erase : flash->bad_write)[1 + i] = true;
   auto store = std::make_unique<Store>(with_flash ? flash.get() : nullptr, history);
   BoxCore<Store> core(*store);
   core.start(1);
@@ -178,6 +181,9 @@ inline std::string run_all(uint32_t seeds, long ops) {
     check("16/4/6/8 history 6, flash failing", run<16, 4, 6, 8>(seed, 6, 10, true, ops));
     check("8/3/4/4 history 3, flash failing", run<8, 3, 4, 4>(seed, 3, 10, true, ops));
     check("8/2/4/4 history 7, flash failing", run<8, 2, 4, 4>(seed, 7, 25, true, ops));
+    check("16/4/6/8 history 6, one bad sector", run<16, 4, 6, 8>(seed, 6, 0, true, ops, 1));
+    check("8/3/8/4 history 3, three bad sectors", run<8, 3, 8, 4>(seed, 3, 0, true, ops, 3));
+    check("8/2/4/4 history 7, no good sector but one", run<8, 2, 4, 4>(seed, 7, 5, true, ops, 3));
     if (!e.empty()) return e;
   }
   return "";

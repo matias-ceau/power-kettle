@@ -62,3 +62,13 @@ val GAP_REP: Map<String, Int> = mapOf("gap_pull" to 3)
  * (Sets split at an unbridged gap are checked against the truth in every scenario.)
  */
 val PATHS_CHECKED_AGAINST_TRUTH: Set<String> = setOf("put_down", "put_down_swing")
+
+/**
+ * The error message expected where Python's is [python]: its own, except that the still window's
+ * test is described as algorithm 4 has it (the gyro steady around its offset). The runs without a
+ * still window, and every window found in the scenarios, are the same.
+ */
+fun expectedError(python: String): String = python.replace(
+    "(|gyro| < 0.05 rad/s, |acc| steady within 3 %)",
+    "(gyro steady within 0.05 rad/s and below 0.2 rad/s, acc steady within 3 %)",
+)
