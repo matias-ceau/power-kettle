@@ -543,6 +543,7 @@ out.
 | `[cmd] resume from N: sending` | The phone came back and asked for the samples from number N. Good. |
 | `[cmd] resume from N: ignored, not streaming` | The box was not recording any more (for example it gave up after 30 minutes of waiting). The app should then send `start` and begin a new run. |
 | `[cmd] dropped: its connection is gone` | A command from the phone arrived just as its connection ended, and the box ignored it. The app sends it again after it reconnects. Harmless. |
+| `[flash] longest sector erase N ms` | After `resume` and `stop`: the longest time the flash storage has needed to clear one sector since the box was switched on. The box cannot read the sensor meanwhile. |
 | `[imu] FIFO loss: ~N frames skipped` | The box was too late reading the sensor and lost samples. **This is the line to watch for.** |
 | `[ble] no resume for 30 min: stream stopped` | The phone never came back and the box gave up (check 8). |
 
@@ -623,8 +624,10 @@ on the recording screen.
 | 3 | App summary | **1 run, 0 gaps.** Serial log: `link lost`, then `resume from`. |
 | 4 | App summary | **1 run, 0 gaps.** |
 | 4 | Serial log | **No** `[imu] FIFO loss` line anywhere between `link lost` and `resume from`. |
+| 4 | Serial log | `[flash] longest sector erase N ms`, printed after `resume from`: N is **below 100**. Write N down and send it to the developer either way: the sensor's memory holds about 200 ms at 400 Hz but only about 106 ms at 800 Hz. |
 | 4a | App summary | **1 run, 0 gaps.** |
 | 4a | Serial log | `link lost`, then `resume from`, and **no** `[imu] FIFO loss` line between them. |
+| 5 | Serial log | N of the last `[flash] longest sector erase N ms` line, after Stop: note it as in check 4 (many more sectors have been cleared by now). |
 | 5 | App summary | **1 run, 0 gaps.** |
 | 5 | Catch-up | The app's catch-up display ends, with the link staying connected the whole time. About 2 minutes is expected; somewhat longer is not a fail by itself, but send the time to the developer. |
 | 5 | Backlog number during catch-up | It keeps moving: a new, smaller value about every second until it is near zero. |
@@ -647,6 +650,7 @@ on the recording screen.
 | 4, 4a or 5: a `[imu] FIFO loss` line (the app then shows a gap too) | **Write down the numbers and send them to the developer**: the length of the drop, the exact log lines with their text, how many gaps the app shows, how long catch-up took. The firmware design is revisited then (flash erasing too slowly for the sensor's small memory is the likely cause), as the design says. |
 | 4, 4a or 5: a gap, **no** `[imu] FIFO loss` line, and the box's `dropped` count in the app is 0 | The box did not keep samples it had already sent, so the phone could not ask for them again. This is not slow flash: it is a fault in the firmware. Report it with the length and kind of the drop (Bluetooth off or walking away), the size of the gap and the log. |
 | 4, 4a or 5: a gap, **no** `[imu] FIFO loss` line, and `dropped` is above 0 | The box lost samples it had stored (a flash write failed, or it held less than it should). Send the same numbers. |
+| 4 or 5: the longest sector erase is 100 ms or more, without a `FIFO loss` line | Recording at 400 Hz is fine up to about 180 ms. Send the number to the developer: 800 Hz must not be used with this board until the firmware is changed. |
 | 5: the backlog number stands still for 5 seconds or more during catch-up, with the link still connected | The stream is crowding out the box's once-a-second report. Send the log, the phone model and how long the number stood still. |
 | 5a: Stop does nothing, or takes much longer than 2 seconds | The same crowding, this time of the phone's command. Note whether `[cmd] stop` appears in the log and when, and send that. |
 | 5: catch-up takes much more than 2 minutes | Send the time and the phone model to the developer. Check the phone is within 1 m and the app is in front. |
@@ -764,6 +768,7 @@ one-time setup in the repository settings:
 
 | Symptom | Likely cause and fix |
 |---|---|
+| The serial log shows `[boot] Power Kettle` again in the middle of a session, on USB power, perhaps after `Task watchdog got triggered` | The firmware hung for 5 seconds and restarted itself. The recording goes on as a second run. Send the log to the developer. |
 | Nothing happens when switched on (USB unplugged), no LED | Battery flat or not connected: check OUT+ to OUT− (0 V on a new board until a charger has been plugged in once). Then follow the chain with the switch ON: switch output (battery voltage), C3 5V (about 0.3 V less), C3 3V3 (about 3.3 V). The first place the voltage is missing is the fault. If all the voltages are there but the LED is dark, the firmware is not on the C3 yet (section 6); if it is, press RST. |
 | LED keeps restarting or the connection drops on battery, fine on USB | Battery below about 3.5 V: charge it. If it happens on a full battery, D1 is dropping too much (use a 1N5817 or 1N5819, not an ordinary 1N400x), or a thin or long battery wire is sagging. A 100 µF or larger capacitor across C3 5V and GND can help. |
 | Battery drains fast with the switch ON, TP4056 LED lit without a cable | The transistor is not switching off, so the battery is feeding the charger. Check the S8550's leg order, that D2's stripe points away from the switch, and that the 220 Ω goes to the sense point (D2's striped end). |

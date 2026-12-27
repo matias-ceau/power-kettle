@@ -8,8 +8,8 @@ more carefully they are made and labelled, the better the analysis will be, so
 it is worth doing slowly and exactly once.
 
 You need: the finished device on the bell (see
-[build-guide.md](build-guide.md)), an Android phone with Chrome, a tape
-measure, a table or sturdy surface at a known height, and a flat floor space.
+[build-guide.md](build-guide.md)), an Android phone (Android 12 or later) with
+the Power Kettle app, a tape measure, a table or sturdy surface at a known height, and a flat floor space.
 Allow about 45 minutes in total.
 
 ## 1. Measure the bell profile (once)
@@ -39,27 +39,32 @@ the spec's are only my own earlier measurements.
 
 ## 2. Phone and device setup
 
+Record with the **Android app**, not with the web page: when Bluetooth drops,
+the box keeps up to about 9 minutes of samples and the app fetches them
+afterwards, while the web page loses them. The app has only been tried with a
+simulated box so far, so do checks 3 to 7 of section 8a in the
+[build guide](build-guide.md) before you record here. If the app does not work
+for you, use the web page (section 9).
+
 1. Charge the device fully (slide switch OFF, cable in the C3), unplug, switch on, and note the battery reading.
-2. On the phone: Bluetooth and location on, battery saver off, Chrome open,
-   screen timeout long. Keep the phone **within 2 to 3 m** of the bell, on a
+2. On the phone: install the app (README, "The Android app") and allow its
+   notifications, so that it can tell you when it stops recording. Bluetooth
+   on, battery saver off, some free storage. Keep the phone **within 2 to 3 m** of the bell, on a
    chair or table where it is safe from the bell (not on the floor in the
-   swing path).
-3. Open <https://matias-ceau.github.io/power-kettle/record.html>. No internet
-   where you train is fine: once the page has been opened with internet on
-   this phone, it also opens without, and recording and saving never need
-   internet.
-4. Tap **Connect** and choose **PowerKettle** (LED goes solid). The panel at
-   the top of the page says **Ready**.
+   swing path). The app goes on recording with the screen locked, and it needs
+   no internet.
+3. Open the app and tap **Connect**. Allow "Nearby devices" when asked. The
+   LED on the box goes solid.
 
 ## 3. The rules for every clip
 
-A "clip" is one recording: from **Start recording** to **Stop & save**. Make
+A "clip" is one recording: from **Start** to **Stop**. Make
 several shorter clips (suggested plan below) rather than one huge one: if
 something goes wrong, you lose less.
 
 For **every clip**:
 
-1. Tap **Start recording**.
+1. Tap **Start**.
 2. Put the bell **upright on the floor, untouched, for 5 seconds**. (Tap the
    `rest` marker just before, so the 5 s rest is labelled.) The analysis uses
    this still period to calibrate the sensor: it works out which way is up and
@@ -74,23 +79,30 @@ For **every clip**:
    `lost count` and carry on.
 5. **Rest at least 10 seconds** (bell on the floor, not touched) between
    sets.
-6. Finish with the bell upright on the floor for 5 s, then tap **Stop & save**.
+6. Finish with the bell upright on the floor for 5 s, then tap **Stop**. If
+   the app asks because samples are still on the box, wait until it has
+   caught up.
 7. If you make a mistake or something odd happens (dropped bell, wrong hand),
    tap a free-text marker describing it right away, e.g. `oops: dropped bell
    rep 4`. Do not delete anything. A labelled mistake is still useful.
 
-Marker buttons on the page (they appear once a recording runs): `snatch L`,
+Marker buttons in the app (they appear once a recording runs): `snatch L`,
 `snatch R`, `swing 2H`, `swing L`, `swing R`, `rest`, `overhead hold`,
 `table lift`, plus a free-text box with an **Add** button.
 
-If the panel turns amber and says **Link lost**, the phone has lost the box.
-Leave the page alone: it keeps trying and carries on recording by itself when
-the link is back. Tap a free-text marker such as `link lost in set 2`
-afterwards, because the seconds in between are missing from the file.
+If the app says that the **link is lost**, leave it alone and carry on: the box
+keeps the samples, and the app reconnects and fetches them by itself. Markers
+work meanwhile and get the right time. Do not switch the box off, that empties
+its memory.
 
-If the panel turns red and says **No data**, the box is still connected but
-its samples are not arriving. Move the phone closer. If it stays red, tap
-**Stop & save**, switch the box off and on, connect again and repeat the set.
+If the phone sounds and says **NOT recording**, its storage is full. Free some
+space: the app then goes on by itself, and if that took less than about 9
+minutes nothing is lost. A marker tapped while it cannot write is not saved;
+the app says so.
+
+If the app was closed in the middle of a clip, Android normally starts it again
+and it goes on by itself. If not, the clip is in the list with **Continue** and
+**Finish**.
 
 The `L` and `R` in `snatch L` / `swing L` mean the hand holding the bell.
 `swing 2H` means a two-handed swing.
@@ -126,11 +138,89 @@ on a stack of books, side-on) for comparing paths later. Say the clip name and
 tap a free-text marker such as `video start` while filming so you can line the
 two up roughly.
 
-## 6. Saving and getting the files off the phone
+## 6. Getting the files off the phone
 
-At the end of each clip tap **Stop & save**. The file is named
-`pk-YYYYMMDD-HHMMSS.pkraw` (phone's local time). Check the message in the
-panel at the top: it says "Saved pk-... (N kB). Clip length m:ss."
+After **Stop** the clip is in the app's list, with its losses if there were any
+("Complete, no gaps" is what you want). Nothing needs saving: the file was
+written while you recorded.
+
+For each clip tap **Share** and pick **Drive** (folder `PowerKettle`, create it
+if it is not there). What is shared is a zip. Check that all of them appear in
+Drive, and keep them in the app until you have checked the files on your
+computer. **Uninstalling the app deletes its sessions**, and a newer build from
+GitHub can only be installed after uninstalling: share first.
+
+## 7. Getting files to your computer and checking them
+
+1. Download the zips and `bell-profile.txt` from Drive into one folder on your
+   computer and unpack the zips. Each holds a folder named after the clip,
+   with the recording in `raw.pkraw`.
+2. Install the analysis tool once:
+
+   ```bash
+   pip install git+https://github.com/matias-ceau/power-kettle
+   ```
+
+3. For each clip run:
+
+   ```bash
+   python -m powerkettle info CLIP_FOLDER/raw.pkraw
+   ```
+
+   It prints the duration, number of runs, number of samples, the estimated
+   sample rate, gaps and dropped samples, and every marker with its time.
+
+**What a good clip looks like**
+
+- `runs: 1`. A lost link does not start a new run; a box that was switched off
+  or restarted does, and the seconds in between are lost.
+- Rate close to 400 Hz (about 396 to 404).
+- `gaps: 0 (0 samples dropped)`. A gap means that the box had to drop samples:
+  the link was away for more than about 9 minutes, or the box has a fault
+  (build guide, section 8a). Note it.
+- The markers list matches what you did, in order, with the free-text markers
+  showing your table height and the partial-rep note.
+
+Keep a short notes file (`session-notes.txt`) with, for each clip: the clip's
+name, the date, what you did, anything that went wrong, and the starting and
+ending battery readings. That is the information that makes the recordings
+usable months from now.
+
+## 8. Checklist
+
+- [ ] Bell profile measured, `bell-profile.txt` saved
+- [ ] Table height measured
+- [ ] Clip A: table lifts x5 (marker with height)
+- [ ] Clip B: swing 2H x10, swing L x10, swing R x10
+- [ ] Clip C: snatch L x10, snatch R x10
+- [ ] Clip D: overhead hold 5 s x3, set with a partial rep (noted)
+- [ ] Every clip starts and ends with the bell upright on the floor for 5 s
+- [ ] At least 10 s rest between sets
+- [ ] All files uploaded to Drive, checked with `python -m powerkettle info`
+
+## 9. If you have to use the web page
+
+The clips, markers and rules are the same. What differs:
+
+**Before.** Use Chrome, with location on too and a long screen timeout: the
+page must stay open in front. Open
+<https://matias-ceau.github.io/power-kettle/record.html>. Once it has been
+opened with internet on this phone, it also opens without, and recording and
+saving never need internet. Tap **Connect** and choose **PowerKettle**: the
+panel at the top says **Ready**. A clip goes from **Start recording** to
+**Stop & save**.
+
+**While recording.** If the panel turns amber and says **Link lost**, leave the
+page alone: it carries on by itself when the link is back, as a second run.
+**The seconds in between are missing from the file**, so tap a free-text marker
+such as `link lost in set 2` afterwards. If the panel turns red and says **No
+data**, the box is connected but its samples are not arriving. Move the phone
+closer. If it stays red, tap **Stop & save**, switch the box off and on,
+connect again and repeat the set.
+
+**Saving.** The file is named `pk-YYYYMMDD-HHMMSS.pkraw` (phone's local time).
+Check the message in the panel at the top: it says "Saved pk-... (N kB). Clip
+length m:ss."
 
 What happens next depends on the phone. Android Chrome will most likely just
 **download** the file (the share sheet rarely accepts a file type it does not
@@ -160,50 +250,7 @@ recording started ... was not saved" with **Save it** and **Discard**. The
 saved file is named `pk-...-recovered.pkraw` and holds the clip up to about
 the last second before the mishap.
 
-## 7. Getting files to your computer and checking them
-
-1. Download the `.pkraw` files and `bell-profile.txt` from Drive into one
-   folder on your computer.
-2. Install the analysis tool once:
-
-   ```bash
-   pip install git+https://github.com/matias-ceau/power-kettle
-   ```
-
-3. For each file run:
-
-   ```bash
-   python -m powerkettle info pk-20261020-101500.pkraw
-   ```
-
-   It prints the duration, number of runs, number of samples, the estimated
-   sample rate, gaps and dropped samples, and every marker with its time.
-
-**What a good clip looks like**
-
-- `runs: 1`. A second run means Bluetooth dropped and the page reconnected
-  automatically (the panel showed "Link lost"): every reconnect re-sends
-  start, which begins a new run, and the data between the drop and the
-  reconnect is lost.
-- Rate close to 400 Hz (about 396 to 404).
-- `gaps: 0 (0 samples dropped)`. A few gaps are acceptable but note them; they
-  usually mean the phone was too far or Chrome went to the background.
-- The markers list matches what you did, in order, with the free-text markers
-  showing your table height and the partial-rep note.
-
-Keep a short notes file (`session-notes.txt`) with, for each clip: the file
-name, the date, what you did, anything that went wrong, and the starting and
-ending battery readings. That is the information that makes the recordings
-usable months from now.
-
-## 8. Checklist
-
-- [ ] Bell profile measured, `bell-profile.txt` saved
-- [ ] Table height measured
-- [ ] Clip A: table lifts x5 (marker with height)
-- [ ] Clip B: swing 2H x10, swing L x10, swing R x10
-- [ ] Clip C: snatch L x10, snatch R x10
-- [ ] Clip D: overhead hold 5 s x3, set with a partial rep (noted)
-- [ ] Every clip starts and ends with the bell upright on the floor for 5 s
-- [ ] At least 10 s rest between sets
-- [ ] All files uploaded to Drive, checked with `python -m powerkettle info`
+**Checking.** `python -m powerkettle info pk-20261020-101500.pkraw`, as in
+section 7. `runs: 2` or more means that the link dropped. A few gaps are
+acceptable but note them; they usually mean the phone was too far or Chrome
+went to the background.
