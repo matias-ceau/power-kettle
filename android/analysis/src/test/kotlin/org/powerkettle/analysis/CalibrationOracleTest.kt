@@ -38,7 +38,7 @@ class CalibrationOracleTest {
                 val e = try {
                     calibrate(imu, BellProfile()); fail("$sc: expected CalibrationError")
                 } catch (e: CalibrationError) { e }
-                assertEquals(expected["error"]!!.jsonPrimitive.content, e.message, "$sc error message")
+                assertEquals(expectedError(expected["error"]!!.jsonPrimitive.content), e.message, "$sc error message")
                 continue
             }
             val calib = calibrate(imu, BellProfile(), CalibrationConfig())

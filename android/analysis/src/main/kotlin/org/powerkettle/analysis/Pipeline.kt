@@ -28,7 +28,7 @@ import kotlinx.serialization.json.JsonObject
  * [SessionResult.summary] is the JSON form (`Summary.kt`).
  */
 
-const val ALGORITHM_VERSION = "3" // 2: put-down tops counted; 3: stretches split at unbridged gaps
+const val ALGORITHM_VERSION = "4" // 2: put-down tops counted; 3: stretches split at unbridged gaps; 4: gyro offset allowed at rest
 val KINDS: List<String> = listOf("snatch", "swing", "other")
 val SNATCH_HANDS: List<String> = listOf("L", "R", "?") // a snatch's hand; swing and other always have "-"
 const val WARN_NOMINAL_RATE = "sample rate nominal (no status data)"

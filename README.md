@@ -4,7 +4,7 @@ A small sensor that sticks to a 32 kg kettlebell and measures **power**, the
 way a cycling power meter does for a bike, plus velocity, work, rep counts and
 rep paths. A BMI160 motion sensor and an ESP32-C3 stream raw data over
 Bluetooth to a phone. The analysis that is being developed is the **Kotlin**
-one in `android/analysis` (algorithm version 3), which will run in the Android
+one in `android/analysis` (algorithm version 4), which will run in the Android
 app; a desktop command line and a speed-check app for the phone are built on it.
 The earlier Python package `powerkettle`, its command line and the Colab
 notebook are kept as a frozen reference (see below). This repository has the
@@ -45,7 +45,7 @@ The Kotlin analysis in `android/analysis` (package `org.powerkettle.analysis`)
 is the current one. It started as a port of the Python package, which is its
 test oracle: a script runs the Python analysis on simulated sessions and the
 Kotlin tests must reproduce the results (algorithm 1), then deliberately
-differ where algorithms 2 and 3 improve on it. The decisions are in
+differ where algorithms 2 to 4 improve on it. The decisions are in
 [the rulings](docs/superpowers/decisions/2026-10-14-m1-m2-rulings.md).
 
 The Python package `powerkettle/`, its command line and the Colab notebook are
