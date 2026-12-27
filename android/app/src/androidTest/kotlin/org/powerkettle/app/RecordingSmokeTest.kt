@@ -56,7 +56,10 @@ class RecordingSmokeTest {
         waitFor("samples", 10_000) { (state.session?.samples ?: 0) > 2000 }
         val id = state.session!!.id
 
-        screen.onNodeWithText("Drop link 15 s").performClick()
+        screen.onNodeWithText("snatch L").performScrollTo().performClick()
+        waitFor("marker", 5000) { state.session!!.lastMarker?.text == "snatch L" }
+
+        screen.onNodeWithText("Drop link 15 s").performScrollTo().performClick()
         waitFor("drop", 5000) { state.linkLostMs != null }
         device.pressHome()
         device.sleep()
@@ -77,7 +80,9 @@ class RecordingSmokeTest {
         waitFor("end", 5000) { state.session == null }
 
         val raw = File(target.filesDir, "sessions/$id/raw.pkraw")
-        val run = toRecording(readRawLog(raw.readBytes())).runs.single()
+        val recording = toRecording(readRawLog(raw.readBytes()))
+        assertEquals(listOf("snatch L"), recording.markers.map { it.second })
+        val run = recording.runs.single()
         assertEquals(emptyList<Pair<Long, Long>>(), run.gaps)
         assertTrue("samples ${run.n}", run.n > 27 * 400)
         screen.waitUntil(5000) { screen.onAllNodesWithText("Complete, no gaps").fetchSemanticsNodes().isNotEmpty() }

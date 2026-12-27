@@ -39,6 +39,9 @@ class RecorderService : Service() {
     private var commanded = false
     private var lastStartId = 0
 
+    /** The alert about a problem is shown; null: not known, one may be left from before a kill. */
+    private var alerted: Boolean? = null
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -70,16 +73,14 @@ class RecorderService : Service() {
             ACTION_CONTINUE -> Recorder.continueSession(intent.getStringExtra(EXTRA_ID) ?: "", done)
             ACTION_STOP -> Recorder.command(done) { it.stop() }
             // Restarted by Android after the process died.
-            null -> Recorder.continueLatest(done)
+            null -> Recorder.continueInterrupted(done)
         }
         return START_STICKY
     }
 
     /** Android does not let the service run: a session cut off by a kill waits for the lifter. */
     private fun refused(): Int {
-        Recorder.list { sessions ->
-            if (sessions.any { !it.finished }) notifications.notify(INTERRUPTED_ID, interrupted())
-        }
+        Recorder.ifInterrupted { notifications.notify(INTERRUPTED_ID, interrupted()) }
         stopSelf()
         return START_NOT_STICKY
     }
@@ -91,6 +92,7 @@ class RecorderService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
+        notifications.cancel(PROBLEM_ID)
         if (wakeLock.isHeld) wakeLock.release()
         super.onDestroy()
     }
@@ -103,11 +105,28 @@ class RecorderService : Service() {
     private fun show(state: RecorderState) {
         // Renewed at every update; the limit is for a recorder that has hung.
         if (state.session != null) wakeLock.acquire(WAKE_MS) else if (wakeLock.isHeld) wakeLock.release()
+        alert(problemAlert(state))
         if (state.busy) {
             notifications.notify(NOTIFICATION_ID, notification(state))
         } else if (commanded) {
             end()
         }
+    }
+
+    /** A notification of its own: Android plays no sound when the quiet, running one is updated. */
+    private fun alert(problem: String?) {
+        if (alerted == (problem != null)) return
+        alerted = problem != null
+        if (problem == null) return notifications.cancel(PROBLEM_ID)
+        notifications.notify(
+            PROBLEM_ID,
+            NotificationCompat.Builder(this, CHANNEL_PROBLEM)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("NOT recording")
+                .setContentText(problem)
+                .setContentIntent(openApp())
+                .build(),
+        )
     }
 
     private fun notification(state: RecorderState): Notification {
@@ -119,7 +138,7 @@ class RecorderService : Service() {
             else -> "Recording ${clock((now - p.startedMs) / 1000)}"
         }
         val lines = listOf(linkText(state, now)) + (p?.let(::lossLines) ?: emptyList())
-        val builder = NotificationCompat.Builder(this, if (state.storageProblem != null) CHANNEL_PROBLEM else CHANNEL_RECORDING)
+        val builder = NotificationCompat.Builder(this, CHANNEL_RECORDING)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(if (state.simulated) "$title (simulated box)" else title)
             .setContentText(lines.first())
@@ -158,6 +177,7 @@ class RecorderService : Service() {
         private const val CHANNEL_PROBLEM = "problem"
         private const val NOTIFICATION_ID = 1
         private const val INTERRUPTED_ID = 2
+        private const val PROBLEM_ID = 3
         private const val NOTIFY_MS = 1000L
         private const val WAKE_MS = 10 * 60_000L
 

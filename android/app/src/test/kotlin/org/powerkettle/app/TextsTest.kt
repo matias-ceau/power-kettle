@@ -2,6 +2,7 @@ package org.powerkettle.app
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class TextsTest {
@@ -31,6 +32,15 @@ class TextsTest {
         assertTrue("keeps recording" in linkText(away, 60_000.0))
         assertTrue("being lost" in linkText(away, 600_000.0))
         assertTrue("nothing is being saved" in linkText(away.copy(storageProblem = "full"), 0.0))
+    }
+
+    /** Its own notification: an update of the quiet one makes no sound. */
+    @Test
+    fun aStorageProblemIsAnAlertOnlyWhileItLasts() {
+        val fine = RecorderState(session = Progress("a", 0.0, false, 0, 0, 0, 0, 0, 0, false))
+        assertNull(problemAlert(fine))
+        assertNull(problemAlert(RecorderState(message = "x")))
+        assertEquals("Free some storage: No space left on device", problemAlert(fine.copy(storageProblem = "No space left on device")))
     }
 
     @Test

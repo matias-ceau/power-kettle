@@ -4,6 +4,7 @@ import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.put
 import org.powerkettle.analysis.Command
 import org.powerkettle.analysis.REC_EVENT
+import org.powerkettle.analysis.REC_MARKER
 import org.powerkettle.analysis.Status
 import org.powerkettle.analysis.decodeBufferState
 import org.powerkettle.analysis.decodeStatus
@@ -33,6 +34,7 @@ class RecorderEngine(
         var lastSyncMs = 0.0
         var linkLostMs: Double? = null
         var stopTappedMs: Double? = null
+        var lastMarker: Marker? = null
 
         /** One past the last sample taken before the stop was asked for (estimated). */
         var stopTarget = 0L
@@ -146,6 +148,22 @@ class RecorderEngine(
         s.stopTappedMs = now
         s.stopTarget = s.writer?.tally?.indexAt(now) ?: 0
         checkStop()
+        update()
+    }
+
+    /** Labels this moment of the session with [text]; says so when it cannot be written. */
+    fun marker(text: String) {
+        val s = session ?: return
+        val label = text.trim().take(MARKER_MAX_CHARS)
+        if (label.isEmpty()) return
+        val now = nowMs()
+        guarded { s.writer?.append(REC_MARKER, now, label.toByteArray()) }
+        if (s.writer != null) {
+            s.lastMarker = Marker(label, now)
+            message = null
+        } else {
+            message = "The marker \"$label\" was not saved: the phone cannot write"
+        }
         update()
     }
 
@@ -295,6 +313,7 @@ class RecorderEngine(
     private fun begin(open: OpenSession): Session {
         val s = Session(open.id, open.startedMs, open.simulated, open.writer)
         session = s
+        store.setActive(s.id)
         adopt(s, open)
         return s
     }
@@ -422,6 +441,7 @@ class RecorderEngine(
         }
         closeWriter()
         session = null
+        store.setActive(null) // closed or not: the lifter ended it
         storageProblem = null
         sessionsVersion++
         if (problem == null) store.writeSummary(s.id)
@@ -439,7 +459,7 @@ class RecorderEngine(
             val t = w.tally
             s.progress = Progress(
                 s.id, s.startedMs, s.simulated, t.samples, t.runs, t.gaps, t.missing, t.lostBetweenRuns,
-                behind = t.notReceivedAt(now), stopping = s.stopTappedMs != null,
+                behind = t.notReceivedAt(now), stopping = s.stopTappedMs != null, lastMarker = s.lastMarker,
             )
         }
         publish(
@@ -473,5 +493,6 @@ class RecorderEngine(
         /** How long, and for how many samples, a stop waits for what was taken before it. */
         const val DRAIN_MS = 1500L
         const val DRAIN_MAX_SAMPLES = 800L
+        const val MARKER_MAX_CHARS = 200
     }
 }
