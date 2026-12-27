@@ -18,7 +18,7 @@ import org.junit.jupiter.api.TestFactory
  * The batch pipeline against the oracle, per scenario: (a) `motionStages` after `calibrateRun`
  * equals the `motion/` arrays and `motion/anchors.json` (q up to sign, the rest within the global
  * tolerance, anchors and the suspect mask exactly), and `calibrateRun`'s warnings equal
- * `calibration.json`'s; (b) `analyseRun(run).summary()` equals `result.json` (deep JSON
+ * `calibration.json`'s; (b) `analyseRun(run, cfg = PYTHON_CONFIG).summary()` equals `result.json` (deep JSON
  * comparison, key order included, `algorithm_version` skipped; the scenarios of
  * [RESULT_CHECKED_AGAINST_TRUTH] against the simulator's truth) and each rep's path equals
  * Python's in `paths.json` (the rep with the same low), except in a set split at an unbridged gap
@@ -45,7 +45,7 @@ class PipelineOracleTest {
                 Oracle.json(sc, "calibration.json").jsonObject["warnings"]!!.jsonArray.map { it.jsonPrimitive.content },
                 warnings, "$sc calibrateRun warnings",
             )
-            val m = motionStages(imu, calib, bell, AnalysisConfig())
+            val m = motionStages(imu, calib, bell, PYTHON_CONFIG)
             assertEquals(sc in SPLIT_AT_GAP, m.stretches.any { it.afterGap }, "$sc: a stretch split at a gap")
             val changed = if (sc in CHANGED_BY_SPLIT) splitRows(m.stretches, imu.t.size) else emptyList()
             val row = outside(changed)
@@ -81,11 +81,11 @@ class PipelineOracleTest {
             val expected = Oracle.json(sc, "result.json")
             val run = scenarioRun(sc)
             if ("error" in expected.jsonObject) {
-                val e = assertFailsWith<CalibrationError>(sc) { analyseRun(run) }
+                val e = assertFailsWith<CalibrationError>(sc) { analyseRun(run, cfg = PYTHON_CONFIG) }
                 assertEquals(expectedError(expected.jsonObject["error"]!!.jsonPrimitive.content), e.message, "$sc error")
                 return@dynamicTest
             }
-            val res = analyseRun(run)
+            val res = analyseRun(run, cfg = PYTHON_CONFIG)
             // algorithm 2 / 3 counts or splits what the oracle (algorithm 1) does not
             if (sc in RESULT_CHECKED_AGAINST_TRUTH) assertRepsMatchTruth(sc, res)
             else Oracle.assertJsonClose(expected, res.summary(), "$sc result")

@@ -181,6 +181,13 @@ class MetricsTest {
     }
 
     @Test
+    fun repsWithoutATrustedPowerNeverQualify() {
+        val s = makeSet(listOf(makeRep(300.0), makeRep(900.0, flags = setOf("implausible")), makeRep(300.0, flags = setOf("gap"))))
+        assertEquals(1, setMetrics(s, 250.0).qualifying)
+        assertEquals(1, setMetrics(s).qualifying)
+    }
+
+    @Test
     fun otherRepsNeverQualify() {
         val s = makeSet(listOf(makeRep(300.0), makeRep(900.0, kind = "other", hand = "-")))
         assertEquals(1, setMetrics(s, 250.0).qualifying)

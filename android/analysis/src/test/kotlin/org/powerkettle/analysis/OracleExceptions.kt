@@ -7,11 +7,20 @@ package org.powerkettle.analysis
  */
 
 /**
+ * The configuration of every comparison with Python: the power of the acceleration as measured
+ * (algorithm 5 takes the detrend's constant from it: `segmentPower`, checked against the truth in
+ * PipelineTest and IntegrateTest). Everything else runs as in the app.
+ */
+val PYTHON_CONFIG = AnalysisConfig(detrendPower = false)
+
+/**
  * Live analysis, scenario -> number of leading events that match Python's; the rest diverge by
  * the `peakSign` ruling (Anchors.kt: a sign no θ maximum decides stays undecided, where Python
  * takes +1 and carries the raw eigenvector). `lie_on_side`: see `LiveOracleTest`.
+ * `tremor_free_hold`, `live_quiet_hold`: Python ends the set in the middle of a tremor-free overhead hold (after the
+ * calibration, the set's start and its three snatches); what follows is checked against the batch.
  */
-val LIVE_DIVERGES_AFTER: Map<String, Int> = mapOf("lie_on_side" to 8)
+val LIVE_DIVERGES_AFTER: Map<String, Int> = mapOf("lie_on_side" to 8, "tremor_free_hold" to 5, "live_quiet_hold" to 5)
 
 /**
  * The scenarios with a stretch split at an unbridged gap (Task 16, algorithm 3; the Python oracle

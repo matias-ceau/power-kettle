@@ -28,7 +28,9 @@ import kotlinx.serialization.json.JsonObject
  * [SessionResult.summary] is the JSON form (`Summary.kt`).
  */
 
-const val ALGORITHM_VERSION = "4" // 2: put-down tops counted; 3: stretches split at unbridged gaps; 4: gyro offset allowed at rest
+const val ALGORITHM_VERSION = "5"
+// 2: put-down tops counted; 3: stretches split at unbridged gaps; 4: gyro offset allowed at rest;
+// 5: power from the detrended acceleration, implausible reps do not qualify
 val KINDS: List<String> = listOf("snatch", "swing", "other")
 val SNATCH_HANDS: List<String> = listOf("L", "R", "?") // a snatch's hand; swing and other always have "-"
 const val WARN_NOMINAL_RATE = "sample rate nominal (no status data)"
@@ -81,7 +83,13 @@ data class AnalysisConfig(
     val anchors: AnchorConfig = AnchorConfig(),
     val classifier: ClassifierConfig = ClassifierConfig(),
     val powerFloorW: Double? = null,
+    /** [segmentPower]; false: [power] on the acceleration as measured, as algorithm 4 and the Python (oracle tests). */
+    val detrendPower: Boolean = true,
 )
+
+/** The power of the velocity [v] of [segmentVelocity] on [anchors], as [AnalysisConfig.detrendPower] says. */
+internal fun AnalysisConfig.powerOf(aCom: Mat, v: Mat, t: DoubleArray, anchors: List<Anchor>, massKg: Double): DoubleArray =
+    if (detrendPower) segmentPower(aCom, v, t, anchors, massKg) else power(aCom, v, massKg)
 
 /**
  * A label correction of one rep: [kind] and [hand] may be absent (null). [phoneMs], the phone
@@ -297,7 +305,7 @@ internal fun motionStagesWith(
     ) { c, resets -> addTiltResets(c.q, c.kin.aCom, c.anchors, imu, static, sd.regions, resets) }
     val v = segmentVelocity(m.kin.aCom, imu.t, m.anchors)
     val pos = segmentPosition(v, imu.t, m.anchors)
-    val p = power(m.kin.aCom, v, bell.massKg)
+    val p = cfg.powerOf(m.kin.aCom, v, imu.t, m.anchors, bell.massKg)
     val suspect = BooleanArray(n)
     val open = markSuspect(suspect, m.q, m.kin.aCom, m.anchors, m.stretches, imu, static, sd.regions)
     if (suspect0) {
@@ -612,7 +620,7 @@ private fun batchResult(
     val anchors = withTops(m.anchors, putDownTops(t, m.fs, calib, m.q, m.aCom, m.anchors, m.stretches, cfg.anchors) { m.heldWins })
     val v = segmentVelocity(m.aCom, t, anchors)
     val pos = segmentPosition(v, t, anchors)
-    val sets = buildSets(anchors, t, m.valid, m.saturated, m.q, calib, v, pos, power(m.aCom, v, bell.massKg), cfg.classifier, m.suspect)
+    val sets = buildSets(anchors, t, m.valid, m.saturated, m.q, calib, v, pos, cfg.powerOf(m.aCom, v, t, anchors, bell.massKg), cfg.classifier, m.suspect)
     if (!labels.isNullOrEmpty()) applyLabels(sets.flatMap { it.reps }, labels, m.firstIndex, m.fs)
 
     val bounds = segmentSets(m.anchors) // one per run of non-rest anchors, as setStretches

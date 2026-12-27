@@ -86,7 +86,7 @@ class PipelineTest {
         assertEquals(truth.map { it.hand }, reps.map { it.hand })
         assertEquals(3, clean.sets.size)
         assertEquals(ALGORITHM_VERSION, clean.algorithmVersion)
-        assertEquals("4", ALGORITHM_VERSION)
+        assertEquals("5", ALGORITHM_VERSION)
         assertTrue(reps.all { it.flags.isEmpty() })
     }
 
@@ -148,6 +148,34 @@ class PipelineTest {
         for ((got, want) in reps.zip(repsOf(clean))) approx(want.powerW, got.powerW, rel = 0.02)
     }
 
+    private fun powerErrors(res: SessionResult) = repsOf(res).zip(truth).map { (r, t) -> r.powerW / t.powerW - 1 }
+
+    /** The worst rep was 1.6 % off when the power used the acceleration as measured. */
+    @Test
+    fun everyRepsPowerIsNearTheTruth() {
+        val worst = powerErrors(clean).maxOf { abs(it) }
+        assertTrue(worst < 0.006, "worst rep ${100 * worst} % off")
+    }
+
+    /**
+     * An accelerometer offset of 40 mg, which turns with the bell: only the part that is constant
+     * over a segment can be told and removed. The worst rep was 5.3 % off before (algorithm 4).
+     */
+    @ParameterizedTest
+    @ValueSource(ints = [0, 1, 2])
+    fun accelerometerOffsetCostsLessThanFourPercent(axis: Int) {
+        for (sign in listOf(1, -1)) {
+            val counts = sign * Math.rint(0.04 * 32768 / sim.accRangeG).toInt()
+            val raw = ShortArray(sim.raw.size) {
+                if (it % 6 != axis) sim.raw[it] else (sim.raw[it] + counts).coerceIn(-32768, 32767).toShort()
+            }
+            val res = analyseRun(edited(sim, raw))
+            assertEquals(truth.map { it.kind to it.hand }, repsOf(res).map { it.kind to it.hand })
+            val worst = powerErrors(res).maxOf { abs(it) }
+            assertTrue(worst < 0.04, "axis $axis, sign $sign: worst rep ${100 * worst} % off")
+        }
+    }
+
     // ------------------------------------------------------------------ flags and labels
     /**
      * A 40-sample gap mid-concentric: that rep is flagged "gap" and left out of the power
@@ -166,11 +194,12 @@ class PipelineTest {
         for (i in reps.indices) {
             if (i == gapRep) continue
             assertEquals(Triple(truth[i].kind, truth[i].hand, emptySet<String>()), Triple(reps[i].kind, reps[i].hand, reps[i].flags.toSet()), "rep $i")
-            approx(ref[i].powerW, reps[i].powerW, rel = 1e-4, what = "rep $i power")
+            // the bridged gap leaves a small tilt: the rep after it is up to 0.2 % higher or lower, and so its power
+            approx(ref[i].powerW, reps[i].powerW, rel = 2.5e-3, what = "rep $i power")
         }
         val others = ref.filterIndexed { i, c -> c.kind == tr.kind && i != gapRep }.map { it.powerW }
         assertEquals(others.size, res.metrics.byKind.getValue(tr.kind).n)
-        approx(mean(others), res.metrics.byKind.getValue(tr.kind).avg, rel = 1e-4)
+        approx(mean(others), res.metrics.byKind.getValue(tr.kind).avg, rel = 2.5e-3)
     }
 
     @Test
@@ -273,7 +302,7 @@ class PipelineTest {
         val s = clean.summary()
         assertJsonSafe(s)
         assertEquals(s, Json.parseToJsonElement(s.toString()))
-        assertEquals("4", s["algorithm_version"]!!.jsonPrimitive.content)
+        assertEquals("5", s["algorithm_version"]!!.jsonPrimitive.content)
         assertEquals(26, s["reps"]!!.jsonArray.size)
         assertEquals(3, s["sets"]!!.jsonArray.size)
         val rep = s["reps"]!!.jsonArray[0].jsonObject

@@ -25,7 +25,9 @@ package org.powerkettle.analysis
  * core of every rest window. NaN velocity propagates until the next restart; there is no origin
  * (NaN) before the first restart.
  *
- * Power: P = m (a_com + g z) . v. Rep power = concentric work / concentric duration.
+ * Power: P = m (a_com + g z) . v, with the constant that the detrend takes from a segment's velocity
+ * taken from its a_com too (algorithm 5, [segmentPower]), so that force and velocity describe the
+ * same motion. Rep power = concentric work / concentric duration.
  *
  * Pipeline: detectAnchors cannot tell a quiet overhead hold from a floor rest; callers run
  * segmentVelocity and segmentPosition, then refineRests (which needs the height), then both once
@@ -173,6 +175,37 @@ fun anchoredMeanAcceleration(aCom: Mat, t: DoubleArray, anchors: List<Anchor>, l
 /** (N,) power delivered to the bell, W: m (a_com + g z) . v. */
 fun power(aCom: Mat, v: Mat, massKg: Double): DoubleArray = DoubleArray(aCom.rows) { i ->
     massKg * (aCom[i, 0] * v[i, 0] + aCom[i, 1] * v[i, 1] + (aCom[i, 2] + G) * v[i, 2])
+}
+
+/**
+ * [power] with a_com less, over each segment between consecutive anchors, its mean there: the
+ * constant error (accelerometer offset, tilt) that [segmentVelocity] removes from [v] by its ramp
+ * (a segment starts and ends at zero velocity, so its true mean is 0). Without this, force
+ * and velocity describe two different motions: single reps were up to 1.6 % off, and 5.3 % with
+ * 40 mg of accelerometer offset (now 0.5 % and 3.7 %; an offset turns with the bell, so only a
+ * part of it is constant over a segment). [v] is that of [segmentVelocity] on the same
+ * [anchors].
+ */
+fun segmentPower(aCom: Mat, v: Mat, t: DoubleArray, anchors: List<Anchor>, massKg: Double): DoubleArray {
+    val p = power(aCom, v, massKg)
+    val m = edgeSamples(sampleRate(t))
+    val sorted = anchors.sorted()
+    val c = DoubleArray(3)
+    for (k in 0 until sorted.size - 1) {
+        val s = coreEnd(sorted[k], m)
+        val e = coreStart(sorted[k + 1], m)
+        if (e - s < 2) continue
+        c.fill(0.0)
+        for (i in s until e) {
+            val dt = t[i + 1] - t[i]
+            for (j in 0 until 3) c[j] += 0.5 * (aCom[i + 1, j] + aCom[i, j]) * dt
+        }
+        val span = t[e] - t[s]
+        for (i in s + 1 until e) { // v is 0 at both ends; a segment with a NaN stays NaN
+            p[i] -= massKg * (c[0] * v[i, 0] + c[1] * v[i, 1] + c[2] * v[i, 2]) / span
+        }
+    }
+    return p
 }
 
 /**

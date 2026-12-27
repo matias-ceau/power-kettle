@@ -225,6 +225,9 @@ SCENARIOS: dict[str, Scenario] = {
     "put_down": Scenario([Rest(3), Snatch(6, "R", put_down=True), Rest(5)], SimConfig(),
                          _identity),
     "put_down_swing": Scenario([Rest(3), Swing(8, put_down=True), Rest(5)], SimConfig(), _identity),
+    # a hold without tremor, long enough to outlive the window that held the snatch's low (live)
+    "live_quiet_hold": Scenario([Rest(3), Snatch(3), Hold(8), Snatch(3), Rest(4)],
+                                SimConfig(tremor_amp=0.0), _identity),
     "live_long_hold": Scenario([Rest(3), Snatch(3), Hold(60), Snatch(3), Rest(4)], SimConfig(),
                                _identity),
 }

@@ -75,11 +75,19 @@ class LiveOracleTest {
         }
     }
 
+    /** The events of a tremor-free hold's scenario after its third snatch: the set goes on through the hold, as in the [batch]. */
+    private fun quietHoldTail(got: List<JsonElement>, batch: SessionResult) {
+        val reps = batch.sets.single().reps
+        val events = got.map { it.jsonArray[1].jsonObject }
+        assertEquals(List(reps.size - 3) { "rep" } + "set_end", events.map { it["type"]!!.jsonPrimitive.content })
+        assertEquals(reps.drop(3).map { it.kind to it.hand }, events.dropLast(1).map { it["kind"]!!.jsonPrimitive.content to it["hand"]!!.jsonPrimitive.content })
+    }
+
     @TestFactory
     fun liveEventsAndFinishMatchPython(): List<DynamicTest> = Oracle.scenarios().map { sc ->
         DynamicTest.dynamicTest(sc) {
             val run = scenarioRun(sc)
-            val live = liveFor(run)
+            val live = liveFor(run, cfg = PYTHON_CONFIG)
             val fed = feedAll(live, run).events
             val got = json(fed)
             val want = Oracle.json(sc, "live_events.json").jsonArray
@@ -112,7 +120,8 @@ class LiveOracleTest {
             } else {
                 for (k in 0 until upTo) Oracle.assertJsonClose(want[k], got[k], "$sc event $k")
                 assertNotEquals(want.drop(upTo), got.drop(upTo), "$sc: the divergence is gone, drop it from LIVE_DIVERGES_AFTER")
-                lieOnSideTail(want.drop(upTo), got.drop(upTo), live.finish())
+                if (sc == "lie_on_side") lieOnSideTail(want.drop(upTo), got.drop(upTo), live.finish())
+                else quietHoldTail(got.drop(upTo), live.finish())
             }
 
             val finish = Oracle.json(sc, "live_finish.json")

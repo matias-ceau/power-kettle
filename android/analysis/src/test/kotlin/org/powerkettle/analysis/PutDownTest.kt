@@ -37,7 +37,7 @@ class PutDownTest {
 
         // no side effect on the other reps: they equal the Python oracle's (algorithm 1) exactly
         val want = Oracle.json(sc, "result.json").jsonObject["reps"]!!.jsonArray
-        val got = batch.summary()["reps"]!!.jsonArray
+        val got = analyseRun(scenarioRun(sc), cfg = PYTHON_CONFIG).summary()["reps"]!!.jsonArray
         assertEquals(n - 1, want.size)
         for (k in 0 until n - 1) Oracle.assertJsonClose(want[k], got[k], "$sc rep $k")
 

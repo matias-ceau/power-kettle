@@ -20,8 +20,8 @@ import org.junit.jupiter.params.provider.ValueSource
 
 const val CHUNK = 19 // samples per BLE packet
 
-fun liveFor(run: Run, prior: Calibration? = null): LiveAnalyser = LiveAnalyser(
-    BellProfile(), AnalysisConfig(), run.rateHz, run.accRangeG, run.gyroRangeDps,
+fun liveFor(run: Run, prior: Calibration? = null, cfg: AnalysisConfig = AnalysisConfig()): LiveAnalyser = LiveAnalyser(
+    BellProfile(), cfg, run.rateHz, run.accRangeG, run.gyroRangeDps,
     rateEstimated = run.rateEstimated, priorCalib = prior,
 )
 
@@ -373,6 +373,20 @@ class LiveTest {
             approx(r.apexM, e.apexM, rel = 0.0, abs = 0.02, what = "apex $j")
         }
         assertEquals(batch.summary(), live.finish().summary())
+    }
+
+    /**
+     * An 8 s overhead hold without tremor reads as a rest. Once the low before it has left the
+     * window nothing there says how high the bell is: the set must go on all the same.
+     */
+    @Test
+    fun quietHoldDoesNotEndTheSet() {
+        val run = scenarioRun("live_quiet_hold")
+        val batch = analyseRun(run)
+        val events = feedAll(liveFor(run), run).events
+        assertEquals(batch.sets.size, ofType<SetStart>(events).size)
+        assertEquals(batch.sets.map { it.reps.size }, ofType<SetEnd>(events).map { it.second.metrics.repsByKindHand.values.sum() })
+        assertEquals(batchReps(batch).map { it.kind }, ofType<RepEvent>(events).map { it.second.kind })
     }
 
     @Test
