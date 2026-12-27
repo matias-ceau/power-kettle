@@ -101,7 +101,8 @@ How much the box holds:
   lets a client ask again for packets that were on their way when the link
   broke. The box holds less than that only after a link loss of more than
   about 9 minutes (the flash is full and its oldest part is overwritten),
-  when a flash sector fails, or when the box has no flash partition (then
+  when flash sectors fail (one bad sector costs only its own room, under a
+  second of samples), or when the box has no flash partition (then
   sent samples are held only as long as they stay in RAM).
 - Sent samples the box has given up are not counted when they go: the client
   probably has them. They are counted in `dropped`, and flagged in the next

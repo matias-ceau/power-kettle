@@ -7,8 +7,8 @@ private fun u32(v: Long): Long = v and U32
 /**
  * Holds the samples of one stream in index order and remembers how far they were sent: closed
  * flash sectors (oldest), the staging sector, then the RAM ring (newest). Flash is an in-memory
- * array that never fails; [flashErases] and [flashWrites] count the device calls the firmware
- * store would make. A sample is six shorts; the cursor is a sample index ("sent" = index < cursor).
+ * array; [flashErases] and [flashWrites] count the device calls of the firmware store that
+ * succeed. A sector for which `sectorWorks` says false cannot be erased. A sample is six shorts; the cursor is a sample index ("sent" = index < cursor).
  *
  * A sent sample is given up only while the ring holds [history] newer sent ones (or when the
  * flash ring is full). It is not counted lost then: it normally arrived. The store remembers
@@ -21,6 +21,7 @@ class SampleStore(
     private val flashSectors: Int,
     private val sectorSamples: Int,
     private val history: Int,
+    private val sectorWorks: (Int) -> Boolean = { true },
 ) {
     init {
         require(history in 0 until ramSamples) {
@@ -58,6 +59,7 @@ class SampleStore(
     private var writeSector = 0
     private var closed = 0
     private var writeErased = false
+    private var skips = 0 // sectors skipped since the last flush
     private val staging = ShortArray(sectorSamples * 6)
     private var stageFirst = 0L
     private var stageCount = 0
@@ -212,12 +214,16 @@ class SampleStore(
     /** The flash log holds samples: a closed sector, or staged samples. */
     fun flashActive(): Boolean = closed > 0 || stageCount > 0
 
-    /** Erases the write sector ahead while the flash log is active; at most one erase per call. */
+    /**
+     * Erases the write sector ahead while the flash log is active; at most one erase per call. A
+     * sector that cannot be erased is skipped; after [MAX_SKIPS] of them it stops trying until the
+     * next write.
+     */
     fun service(): Boolean {
-        if (!flashActive() || writeErased) return false
-        flashErase()
-        writeErased = true
-        return true
+        if (!flashActive() || writeErased || skips >= MAX_SKIPS) return false
+        writeErased = flashErase()
+        if (!writeErased) skipSector()
+        return writeErased
     }
 
     /** Samples lost since the last call: unsent ones that had to go, and sent ones given up that a later [seek] asked for. */
@@ -274,8 +280,10 @@ class SampleStore(
     }
 
     // ---- flash
-    private fun flashErase() {
+    private fun flashErase(): Boolean {
+        if (!sectorWorks(writeSector)) return false
         flashErases++
+        return true
     }
 
     private fun flashWrite() {
@@ -386,13 +394,45 @@ class SampleStore(
         if (stageCount == sectorSamples) flush()
     }
 
+    /**
+     * Writes the staged samples to the write sector and closes it. A sector that fails is skipped
+     * and the next one is tried, until [MAX_SKIPS] were skipped since the last flush (one is always
+     * tried); then the staged samples are given up.
+     */
     private fun flush() {
-        if (!writeErased) flashErase()
-        for (k in 0 until stageCount * 6) flash[writeSector * sectorSamples * 6 + k] = staging[k]
-        flashWrite()
-        writeErased = false
-        dirFirst[writeSector] = stageFirst
-        dirCount[writeSector] = stageCount
+        var ok: Boolean
+        do {
+            ok = writeErased || flashErase()
+            writeErased = false
+            if (ok) {
+                for (k in 0 until stageCount * 6) flash[writeSector * sectorSamples * 6 + k] = staging[k]
+                flashWrite()
+                closeSector(stageFirst, stageCount)
+            } else {
+                skipSector()
+            }
+        } while (!ok && skips < MAX_SKIPS)
+        if (!ok) {
+            lost = u32(lost + unsent(stageFirst, stageCount))
+            noteSentGone(stageFirst, stageCount)
+        }
+        stageCount = 0
+        skips = 0
+    }
+
+    /** The write sector does not work now: the writer goes on to the next one. */
+    private fun skipSector() {
+        skips++
+        closeSector(0, 0)
+    }
+
+    /**
+     * Closes the write sector ([count] 0: skipped). When all sectors are then closed the oldest is
+     * forgotten. Skipped sectors are not kept as the oldest: closed sector 0 always holds samples.
+     */
+    private fun closeSector(first: Long, count: Int) {
+        dirFirst[writeSector] = first
+        dirCount[writeSector] = count
         writeSector = (writeSector + 1) % flashSectors
         closed++
         if (closed == flashSectors) {
@@ -401,12 +441,17 @@ class SampleStore(
             noteSentGone(dirFirst[o], dirCount[o])
             closed--
         }
-        stageCount = 0
+        while (closed > 0 && dirCount[closedSector(0)] == 0) closed--
     }
 
     /** Drops every closed sector and the staged samples; the write position is kept. */
     private fun forgetFlashLog() {
         closed = 0
         stageCount = 0
+    }
+
+    private companion object {
+        /** Sectors skipped between two writes: as `kMaxSkips` in the firmware. */
+        const val MAX_SKIPS = 2
     }
 }

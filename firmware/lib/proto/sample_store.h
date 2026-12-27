@@ -182,10 +182,12 @@ class SampleStore {
   bool flash_active() const { return closed_ > 0 || stage_count_ > 0; }
 
   // Erases the write sector ahead of the writer while the flash log is active; at most
-  // one erase per call. True when it erased.
+  // one erase per call. True when it erased. A sector that cannot be erased is skipped;
+  // after kMaxSkips of them it stops trying until the next write.
   bool service() {
-    if (flash_ == nullptr || !flash_active() || write_erased_) return false;
+    if (flash_ == nullptr || !flash_active() || write_erased_ || skips_ >= kMaxSkips) return false;
     write_erased_ = flash_->erase(write_sector_);
+    if (!write_erased_) skip_sector();
     return write_erased_;
   }
 
@@ -198,6 +200,11 @@ class SampleStore {
   }
 
  private:
+  // Sectors skipped between two writes. Bounded: an erase can take long, and each skip
+  // costs the room of a sector, which must not go on when the whole flash fails.
+  static constexpr size_t kMaxSkips = 2;
+
+  // A closed sector; `count` 0: it was skipped because it could not be erased or written.
   struct DirEntry {
     uint32_t first;
     uint16_t count;
@@ -316,29 +323,51 @@ class SampleStore {
   }
 
   // Writes the staged samples to the write sector (erasing it first unless erased
-  // ahead) and closes it. When all S sectors are then closed, the oldest is forgotten
-  // and its unsent samples counted lost. If the erase or the write fails, the staged
-  // unsent samples are counted lost. Sent samples that go either way are remembered
-  // as given up. Staging is empty afterwards.
+  // ahead) and closes it. A sector that cannot be erased or written is skipped and the
+  // next one is tried, until kMaxSkips were skipped since the last flush (one is always
+  // tried); then the staged unsent samples are counted lost. Sent samples that go are
+  // remembered as given up. Staging is empty afterwards.
   void flush() {
-    bool ok = write_erased_ || flash_->erase(write_sector_);
-    if (ok) ok = flash_->write(write_sector_, staging_, stage_count_);
-    write_erased_ = false;
-    if (ok) {
-      dir_[write_sector_] = DirEntry{stage_first_, static_cast<uint16_t>(stage_count_)};
-      write_sector_ = (write_sector_ + 1) % S;
-      ++closed_;
-      if (closed_ == S) {
-        const DirEntry& oldest = dir_[closed_sector(0)];
-        lost_ += unsent(oldest.first, oldest.count);
-        note_sent_gone(oldest.first, oldest.count);
-        --closed_;
+    bool ok = false;
+    do {
+      ok = write_erased_ || flash_->erase(write_sector_);
+      if (ok) ok = flash_->write(write_sector_, staging_, stage_count_);
+      write_erased_ = false;
+      if (ok) {
+        close_sector(DirEntry{stage_first_, static_cast<uint16_t>(stage_count_)});
+      } else {
+        skip_sector();
       }
-    } else {
+    } while (!ok && skips_ < kMaxSkips);
+    if (!ok) {
       lost_ += unsent(stage_first_, stage_count_);
       note_sent_gone(stage_first_, stage_count_);
     }
     stage_count_ = 0;
+    skips_ = 0;
+  }
+
+  // The write sector does not work now: the writer goes on to the next one. It is tried
+  // again when the ring comes round.
+  void skip_sector() {
+    ++skips_;
+    close_sector(DirEntry{0, 0});
+  }
+
+  // Closes the write sector with `d`. When all S sectors are then closed, the oldest is
+  // forgotten and its unsent samples counted lost, its sent ones remembered as given up.
+  // Skipped sectors are not kept as the oldest: closed sector 0 always holds samples.
+  void close_sector(const DirEntry& d) {
+    dir_[write_sector_] = d;
+    write_sector_ = (write_sector_ + 1) % S;
+    ++closed_;
+    if (closed_ == S) {
+      const DirEntry& oldest = dir_[closed_sector(0)];
+      lost_ += unsent(oldest.first, oldest.count);
+      note_sent_gone(oldest.first, oldest.count);
+      --closed_;
+    }
+    while (closed_ > 0 && dir_[closed_sector(0)].count == 0) --closed_;
   }
 
   // Drops every closed sector and the staged samples; the write position and whether
@@ -366,6 +395,7 @@ class SampleStore {
   size_t write_sector_ = 0;  // next sector to write
   size_t closed_ = 0;        // closed sectors held
   bool write_erased_ = false;  // write_sector_ erased since its last write
+  size_t skips_ = 0;           // sectors skipped since the last flush
   Sample staging_[C];
   uint32_t stage_first_ = 0;
   size_t stage_count_ = 0;
