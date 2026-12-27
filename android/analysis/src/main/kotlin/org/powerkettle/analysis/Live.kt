@@ -39,8 +39,10 @@ import kotlinx.serialization.json.JsonObject
  * least floorMaxHeightM above the low that has ended or lasted LOCKOUT_CONFIRM_S; swing top: θ
  * risen prominenceDeg above its minimum since the low and the bell falling faster than
  * DESCENT_MIN_MS; otherwise, late, the window's own top anchor), [SetEnd] when the floor rest
- * after the set is confirmed; a [Warning] for each gap in the sample indices. `toJson()` gives
- * Python's event dicts.
+ * after the set is confirmed (a rest that continues a lockout, by the height gained since, is a
+ * tremor-free overhead hold and ends nothing: once the low before it has left the window,
+ * [refineRests] cannot tell, and Python ends the set there); a [Warning] for each gap in the
+ * sample indices. `toJson()` gives Python's event dicts.
  *
  * Samples must arrive in order. Rows already received (a duplicate or overlapping packet, e.g. a
  * BLE retransmit) are dropped; a packet whose first index lies more than RING_TOLERANCE_SAMPLES
@@ -237,7 +239,8 @@ class LiveAnalyser(
     private var resting = false
     private var after = -1 // anchors ending at or before this row are dealt with
     private var low: Int? = null // low of the pending rep
-    private var restEnd: Int? = null // last row of the latest floor rest passed
+    private var restEnd: Int? = null // last row of the latest rest passed (on the floor, or a hold that reads as one)
+    private var heldHeight: Double? = null // height over its low of the lockout at row [after]; null: not in one
     private var setStart: Int? = null // first row of the coming / current set
     private var inSet = false
     private var nSets = 0
@@ -499,7 +502,7 @@ class LiveAnalyser(
         // local row -> its stretch piece's forward (in a rest: the stretch after it)
         val win = Window(
             w0, imu, cal, m, { i -> (m.stretches.firstOrNull { i < it.s1 } ?: m.stretches.last()).forward }, bell.massKg,
-            heightCheck,
+            cfg, heightCheck,
         )
         val anchors = m.anchors.map { Anchor(it.i0 + w0, it.i1 + w0, it.kind) }
         val events = advance(win, anchors)
@@ -536,8 +539,15 @@ class LiveAnalyser(
             val lo = low
             if (lo == null) {
                 val nxt = anchors.firstOrNull { it.i1 > after } ?: break
+                val h = heldHeight?.let { it + win.rise(after - win.w0, Anchor(nxt.i0 - win.w0, nxt.i1 - win.w0, nxt.kind)) }
                 after = nxt.i1
+                heldHeight = if (nxt.kind == AnchorKind.LOW) null else h
                 if (nxt.kind == AnchorKind.REST) {
+                    if (h != null && h >= cfg.anchors.floorMaxHeightM) { // false for NaN
+                        restEnd = nxt.i1 // still the lockout, whose low has left the window
+                        continue
+                    }
+                    heldHeight = null
                     if (inSet) events.add(endSet(nxt))
                     restEnd = nxt.i1
                     setStart = nxt.i1 + 1
@@ -594,6 +604,7 @@ class LiveAnalyser(
         setReps.add(rep)
         low = null
         after = top.i1
+        heldHeight = if (top.kind == AnchorKind.TOP_LOCKOUT) pos[(seg.iTop + seg.iTopEnd) / 2, 2] - pos[seg.iLow, 2] else null
         return events
     }
 
@@ -676,6 +687,7 @@ private class Window(
     val m: Motion,
     val forwardAt: (Int) -> DoubleArray, // local row -> its stretch's forward (θ plane)
     val massKg: Double,
+    val cfg: AnalysisConfig,
     val heightCheck: ((Double, Double) -> Unit)? = null,
 ) {
     /** [frameRows] on the window's stretches. */
@@ -700,7 +712,7 @@ private class Window(
         anchors.sort()
         val v = segmentVelocity(m.kin.aCom, imu.t, anchors)
         val pos = segmentPosition(v, imu.t, anchors)
-        return Integrated(v, pos, power(m.kin.aCom, v, massKg))
+        return Integrated(v, pos, cfg.powerOf(m.kin.aCom, v, imu.t, anchors, massKg))
     }
 
     /**
@@ -721,6 +733,19 @@ private class Window(
         val h = pos[mid - low, 2] - pos[0, 2]
         heightCheck?.invoke(h, withTop(low, top).let { it.pos[mid, 2] - it.pos[low, 2] })
         return h
+    }
+
+    /**
+     * How far the bell rose between local row [from], at rest, and the middle of the window
+     * [to]: 0 when [to] began by then, NaN when [from] is before this window.
+     */
+    fun rise(from: Int, to: Anchor): Double {
+        if (to.i0 <= from) return 0.0
+        if (from < 0) return Double.NaN
+        val mid = (to.i0 + to.i1) / 2
+        val a = listOf(Anchor(0, 0, AnchorKind.LOW), Anchor(to.i0 - from, to.i1 - from, to.kind))
+        val t = imu.t.copyOfRange(from, to.i1 + 1)
+        return segmentPosition(segmentVelocity(m.kin.aCom.slice(from, to.i1 + 1), t, a), t, a)[mid - from, 2]
     }
 
     /**

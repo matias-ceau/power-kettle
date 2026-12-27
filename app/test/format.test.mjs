@@ -159,6 +159,15 @@ test("controls: while a save is at work neither a second save nor a new recordin
   assert.equal(again.start, false);
 });
 
+test("controls: while a start is being written nothing can be saved, stopped or started", () => {
+  // Start was tapped with an older, saved recording still in the page. "Save again" now would save
+  // neither: the new one has no data yet, and the old one is let go when the start succeeds.
+  const c = controls({ ...idle, hasRecording: true, recording: true, starting: true });
+  assert.equal(c.stop, false);
+  assert.equal(c.stopShown, true);
+  assert.equal(c.start, false);
+});
+
 // ---- isChooserCancel: which Connect failures may stay silent ----------------------------------
 
 test("isChooserCancel: only closing the chooser is silent; other NotFoundErrors are shown", () => {

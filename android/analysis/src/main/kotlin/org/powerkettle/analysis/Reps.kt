@@ -87,7 +87,7 @@ fun withPutDownTops(imu: ImuData, calib: Calibration, m: Motion, massKg: Double,
     })
     if (anchors === m.anchors) return PutDownTops(m.anchors, m.v, m.pos, m.P)
     val v = segmentVelocity(m.kin.aCom, imu.t, anchors)
-    return PutDownTops(anchors, v, segmentPosition(v, imu.t, anchors), power(m.kin.aCom, v, massKg))
+    return PutDownTops(anchors, v, segmentPosition(v, imu.t, anchors), segmentPower(m.kin.aCom, v, imu.t, anchors, massKg))
 }
 
 /** [anchors] itself without [tops], else both, sorted (the anchors of [withPutDownTops]). */

@@ -60,7 +60,7 @@ class GapPullTest {
         assertRepsMatchTruth(sc, res)
         // the right-hand set is unaffected: its reps equal the Python oracle's (indices shift)
         val want = Oracle.json(sc, "result.json").jsonObject["reps"]!!.jsonArray.filter { hand(it) == "R" }
-        val got = res.summary()["reps"]!!.jsonArray.filter { hand(it) == "R" }
+        val got = analyseRun(scenarioRun(sc), cfg = PYTHON_CONFIG).summary()["reps"]!!.jsonArray.filter { hand(it) == "R" }
         assertEquals(8, want.size)
         assertEquals(want.size, got.size, "R reps")
         for (k in want.indices) Oracle.assertJsonClose(noIndex(want[k]), noIndex(got[k]), "$sc R rep $k")
@@ -113,7 +113,7 @@ class GapPullTest {
         Oracle.assertMatClose(Oracle.npy(oe, "motion/v.npy"), m.v, "$oe v", row = before)
         Oracle.assertMatClose(Oracle.npy(oe, "motion/pos.npy"), m.pos, "$oe pos", row = before)
 
-        val res = analyseRun(scenarioRun(oe))
+        val res = analyseRun(scenarioRun(oe), cfg = PYTHON_CONFIG)
         val ended = res.sets.flatMap { it.reps }.count { it.iEnd < restart }
         assertEquals(4, ended)
         val want = Oracle.json(oe, "result.json").jsonObject["reps"]!!.jsonArray
@@ -192,6 +192,6 @@ class GapPullTest {
     fun aBridgedGapChangesNothing() {
         val m = runChain("gap_bridged")
         assertTrue(detectAnchorsAndForwards(m.imu, m.q, m.kin, m.calib).second.none { it.afterGap }, "gap_bridged: no split")
-        Oracle.assertJsonClose(Oracle.json("gap_bridged", "result.json"), analyseRun(scenarioRun("gap_bridged")).summary(), "gap_bridged")
+        Oracle.assertJsonClose(Oracle.json("gap_bridged", "result.json"), analyseRun(scenarioRun("gap_bridged"), cfg = PYTHON_CONFIG).summary(), "gap_bridged")
     }
 }

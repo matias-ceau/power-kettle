@@ -75,10 +75,15 @@ object Recorder {
         it.resume(id, transport(simulated), simulated)
     }
 
-    /** Continues the newest unfinished session, if there is one. */
-    fun continueLatest(done: () -> Unit) = post {
-        val id = if (engine.activeSessionId == null) store.list().firstOrNull { !it.finished }?.id else null
+    /** Continues the session that was being recorded when the process died, if one was. */
+    fun continueInterrupted(done: () -> Unit) = post {
+        val id = if (engine.activeSessionId == null) store.interruptedId() else null
         if (id == null) done() else continueSession(id, done)
+    }
+
+    /** Runs [then], on the recorder thread, if a session was cut off by the end of the process. */
+    fun ifInterrupted(then: () -> Unit) = post {
+        if (engine.activeSessionId == null && store.interruptedId() != null) then()
     }
 
     /** The sessions but the one being recorded, newest first; [then] runs on the recorder thread. */

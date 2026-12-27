@@ -176,6 +176,8 @@ void test_battery_mv_from_pin() {
 
 ### Task 3: Loop watchdog
 
+**Status 2026-12-27:** steps 1 and 2 are done (asked for by the owner, ahead of B-2). Steps 3 and 4 need the box and are still to do.
+
 **Waits for:** B-2 passing on the firmware that will stay (after Task 1 is settled).
 
 **Why:** If `loop()` ever hangs, the box looks connected and sends nothing until it is switched off and on. With the watchdog the chip restarts after 5 s (`CONFIG_ESP_TASK_WDT_TIMEOUT_S=5`, `CONFIG_ESP_TASK_WDT_PANIC=y` in the pinned SDK), the page reconnects by itself and the recording goes on as a new run. `enableLoopWDT()` exists in the pinned core (`cores/esp32/esp32-hal.h`).

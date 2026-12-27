@@ -140,6 +140,13 @@ void check_stream_link(uint32_t now) {
   Serial.println("[ble] link lost: stream continues into the buffer");
 }
 
+// Said when the phone is back or stops, not at each erase: printing takes time
+// that the sensor's FIFO may not have then.
+void log_longest_erase() {
+  uint32_t us = flash.longest_erase_us();
+  if (us > 0) Serial.printf("[flash] longest sector erase %.1f ms\n", us / 1000.0);
+}
+
 void process_commands(uint32_t now) {
   QueuedCommand q;
   while (xQueueReceive(cmd_queue, &q, 0) == pdTRUE) {
@@ -162,12 +169,14 @@ void process_commands(uint32_t now) {
       case pk::Op::Stop:
         core->stop();
         Serial.println("[cmd] stop");
+        log_longest_erase();
         break;
       case pk::Op::Resume: {
         bool ok = core->resume(c.next_index);
         if (ok) stream_connection = live;
         Serial.printf("[cmd] resume from %u: %s\n", static_cast<unsigned>(c.next_index),
                       ok ? "sending" : "ignored, not streaming");
+        log_longest_erase();
         break;
       }
       case pk::Op::SetConfig:
@@ -312,6 +321,8 @@ void setup() {
   battery_mv = read_battery_mv();
   low_battery.update(battery_mv);
   Serial.printf("[boot] battery %u mV\n", battery_mv);
+  // Last: setup() does not feed it, and a slow start must not become a restart loop.
+  enableLoopWDT();  // restart the chip if loop() stops coming round for 5 s
 }
 
 void loop() {

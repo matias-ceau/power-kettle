@@ -202,7 +202,8 @@ n × i16[6]        ax, ay, az, gx, gy, gz  (raw counts)
   0x68, then 0x69, and retried every second until found; while streaming, 500 ms
   without a frame re-initialises the sensor and the stream carries on in the same run
   with the gap explicit in `first_index`; once a second, "no connection and not
-  advertising" twice in a row restarts advertising.
+  advertising" twice in a row restarts advertising; a watchdog restarts the chip if the
+  main loop does not come round for 5 s (the client then sees a new run).
 
 ## 5. Signal processing (`powerkettle` package)
 
@@ -263,6 +264,9 @@ with recordings (§9.2).
 - Power P(t) = m · (a_com + g ẑ) · v_com — force applied by the lifter on the
   bell, including lifting against gravity. Positive = driving, negative =
   absorbing.
+- (Algorithm 5, Kotlin only) a_com in P(t) is less its mean over the segment, the
+  constant that the detrend above takes out of v_com. An accelerometer offset turns
+  with the bell, so this removes only part of its effect.
 - Rotational kinetic energy is ignored (~6 J vs ~700 J per snatch, < 1 %).
 - This is power delivered **to the bell**, not the lifter's total metabolic cost.
 
@@ -336,7 +340,7 @@ All power metrics derive from **rep power**, so rest cannot dilute them.
 
 | Metric | Definition |
 |---|---|
-| Reps | by type and hand; plus "qualifying reps" above the power floor |
+| Reps | by type and hand; plus "qualifying reps" above the power floor (never one flagged `gap` or `implausible`) |
 | **Avg rep power** | mean of rep powers |
 | Best rep / Top-3 | max rep power; mean of 3 best |
 | Drop-off % | (best rep − mean of last 3) / best |

@@ -6,6 +6,9 @@ import java.util.Locale
 
 private const val HZ = 400.0
 
+/** The marker buttons: those of the record page (app/js/format.js), in its order. */
+val MARKERS = listOf("snatch L", "snatch R", "swing 2H", "swing L", "swing R", "rest", "overhead hold", "table lift")
+
 /** Below this a delay is the normal packet rhythm, not a backlog. */
 const val BEHIND_SHOWN = 800L
 
@@ -47,6 +50,9 @@ fun lossLines(s: SessionSummary): List<String> = buildList {
 }
 
 fun lossLines(p: Progress): List<String> = lossLines(p.gaps, p.missing, p.runs, p.lostBetweenRuns)
+
+/** What the notification that sounds says; null while there is no reason to call the lifter. */
+fun problemAlert(s: RecorderState): String? = s.storageProblem?.let { "Free some storage: $it" }
 
 fun linkText(s: RecorderState, nowMs: Double): String = when {
     s.storageProblem != null -> "Paused: nothing is being saved"

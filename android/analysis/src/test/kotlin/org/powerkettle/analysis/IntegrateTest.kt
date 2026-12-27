@@ -319,6 +319,23 @@ class IntegrateTest {
         assertTrue(p[2].isNaN())
     }
 
+    /** A constant acceleration error changes neither the velocity nor the power between two anchors. */
+    @Test
+    fun segmentPowerIgnoresAConstantError() {
+        val n = 201
+        val t = time(n)
+        val a = Mat(n, 3)
+        for (i in 0 until n) { a[i, 0] = PI * cos(PI * t[i]); a[i, 2] = 2 * PI * cos(PI * t[i]) } // v = 0 at 0, 1 and 2 s
+        val off = Mat(n, 3)
+        for (i in 0 until n) { off[i, 0] = a[i, 0] + 0.4; off[i, 1] = 0.2; off[i, 2] = a[i, 2] - 0.3 }
+        val anchors = listOf(anchor(0, 0, AnchorKind.LOW), anchor(100, 100, AnchorKind.TOP_SWING), anchor(200, 200, AnchorKind.LOW))
+        val want = segmentPower(a, segmentVelocity(a, t, anchors), t, anchors, 32.0)
+        val got = segmentPower(off, segmentVelocity(off, t, anchors), t, anchors, 32.0)
+        for (i in 0 until n) near(want[i], got[i], 1e-9, "row $i")
+        // the work is the energy gained: at rest at both ends, m g h (h = 2 * 2 / pi)
+        near(32.0 * G * 4 / PI, concentricPower(got, t, 0, 100), 0.1)
+    }
+
     @Test
     fun concentricPowerIsWorkOverDuration() {
         val t = time(101)

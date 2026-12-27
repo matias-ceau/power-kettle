@@ -15,6 +15,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +31,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -118,6 +122,7 @@ class MainActivity : ComponentActivity() {
             item { Header(state) }
             item { Controls(state) }
             state.session?.let { p -> item { Recording(state, p) } }
+            state.session?.takeIf { !it.stopping }?.let { p -> item { Markers(p) } }
             if (state.simulated && state.busy) item { SimulatedBox.Controls() }
             item { Text("Sessions", style = MaterialTheme.typography.titleMedium) }
             if (sessions.isEmpty()) item { Text("None yet") }
@@ -190,6 +195,33 @@ class MainActivity : ComponentActivity() {
                 Text("${p.runs} run${if (p.runs == 1) "" else "s"}, lost by the box: ${state.boxDropped}")
                 lossLines(p).forEach { Warning(it) }
                 if (state.badPackets > 0) Warning("${state.badPackets} unreadable packets were dropped")
+            }
+        }
+    }
+
+    /** One tap labels what comes next; the line above the buttons confirms it. */
+    @OptIn(ExperimentalLayoutApi::class)
+    @Composable
+    private fun Markers(p: Progress) {
+        var text by rememberSaveable { mutableStateOf("") }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val last = p.lastMarker?.let { "Last: ${it.text} at ${clock((it.atMs - p.startedMs) / 1000)}" }
+                Text(last ?: "Tap a marker before each set", Modifier.testTag("last-marker"))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (m in MARKERS) OutlinedButton(onClick = { Recorder.command { it.marker(m) } }) { Text(m) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(text, { text = it }, Modifier.weight(1f), label = { Text("Other marker") }, singleLine = true)
+                    Button(
+                        onClick = {
+                            val typed = text
+                            text = ""
+                            Recorder.command { it.marker(typed) }
+                        },
+                        enabled = text.isNotBlank(),
+                    ) { Text("Add") }
+                }
             }
         }
     }

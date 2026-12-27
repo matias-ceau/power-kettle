@@ -118,7 +118,7 @@ private fun work(reps: List<Rep>): Double {
 }
 
 private fun qualifying(reps: List<Rep>, powerFloorW: Double?): Int {
-    val ok = reps.filter { it.kind in POWER_KINDS && "gap" !in it.flags }
+    val ok = reps.filter { it.kind in POWER_KINDS && !unmeasured(it) }
     if (powerFloorW == null) return ok.size
     return ok.count { it.powerW.isFinite() && it.powerW >= powerFloorW }
 }

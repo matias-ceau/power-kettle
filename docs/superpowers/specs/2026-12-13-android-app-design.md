@@ -168,8 +168,9 @@ Home                         Recording                    Summary
   History and Settings. The app remembers the box after the first pairing and connects on its
   own when the box is on and the app is open; no device chooser after the first time.
 - **Start:** stand the bell upright for 2 s (the app says so, by voice if voice is on, and
-  confirms calibration), then lift. **No marker tapping.** The app detects snatch / swing and
-  the hand.
+  confirms calibration), then lift. **No marker tapping needed.** The app detects snatch / swing
+  and the hand. (Changed 2026-12-27: the recording screen has marker buttons for the validation
+  recordings, whose labels must not come from the analysis they are to check.)
 - **During the session**, screen on or locked: a persistent notification shows elapsed time,
   rep count and link state, with a Stop action. The recording screen shows elapsed time, set and
   rep count, last rep power, the last finished set, link state, and catch-up progress after a
@@ -306,8 +307,8 @@ plan:
    on the lifter's checklist.
 
 The validation recordings of `docs/hardware/recording-protocol.md` are then made with the app
-(relabelling sets in the summary instead of tapping markers), and the first tuning happens in
-the Kotlin analysis.
+(changed 2026-12-27: with marker buttons, not by relabelling
+sets in the summary), and the first tuning happens in the Kotlin analysis.
 
 ## 9. Answers from the lifter (2026-12-15)
 

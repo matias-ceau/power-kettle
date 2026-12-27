@@ -1,5 +1,7 @@
 #include "flash_ring.h"
 
+#include <esp_timer.h>
+
 #include "config.h"
 
 static_assert(sizeof(pk::Sample) == 12, "flash holds samples as 12 raw bytes");
@@ -18,7 +20,10 @@ bool PartitionFlash::begin() {
 
 bool PartitionFlash::erase(size_t sector) {
   if (part_ == nullptr) return false;
+  int64_t t0 = esp_timer_get_time();
   esp_err_t err = esp_partition_erase_range(part_, sector * kSectorBytes, kSectorBytes);
+  uint32_t took_us = static_cast<uint32_t>(esp_timer_get_time() - t0);
+  if (took_us > longest_erase_us_) longest_erase_us_ = took_us;
   return err == ESP_OK;
 }
 

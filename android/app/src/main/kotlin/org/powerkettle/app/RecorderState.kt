@@ -2,6 +2,9 @@ package org.powerkettle.app
 
 enum class Link { OFF, CONNECTING, CONNECTED, RETRY_WAIT }
 
+/** A label the lifter tapped, and when (phone time). */
+data class Marker(val text: String, val atMs: Double)
+
 /** The session being recorded, as the screen and the notification show it. */
 data class Progress(
     val id: String,
@@ -15,6 +18,8 @@ data class Progress(
     /** Estimated samples the box has taken and the phone does not have yet. */
     val behind: Long,
     val stopping: Boolean,
+    /** The last marker since the app started, for the lifter to check. */
+    val lastMarker: Marker? = null,
 )
 
 data class RecorderState(

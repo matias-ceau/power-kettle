@@ -358,6 +358,87 @@ class RecorderEngineTest {
     }
 
     @Test
+    fun markersAreInTheFileAtTheTimeOfTheTap() {
+        val w = world()
+        w.connect()
+        w.engine.marker("too early")
+        w.engine.start()
+        val id = w.state.session!!.id
+        w.advance(5000)
+        val t1 = w.nowMs
+        w.engine.marker("snatch L")
+        assertEquals("snatch L", w.state.session!!.lastMarker?.text)
+        w.advance(5000)
+        w.transport.dropFor(20_000)
+        w.advance(10_000)
+        val t2 = w.nowMs
+        w.engine.marker("  table lift 74 cm é ") // without a link too
+        w.engine.marker("   ")
+        w.advance(60_000)
+        stopAndWait(w)
+        assertEquals(listOf(t1 to "snatch L", t2 to "table lift 74 cm é"), w.recording(id).markers)
+        assertClean(w, id, 27_900)
+    }
+
+    @Test
+    fun aMarkerThatCannotBeSavedIsSaid() {
+        val disk = SmallDisk()
+        val w = world(disk)
+        val id = w.begin()
+        w.advance(5000)
+        disk.free = 0
+        w.engine.marker("lost with the write")
+        assertNotNull(w.state.storageProblem)
+        assertTrue("lost with the write" in w.state.message!!, w.state.message)
+        assertNull(w.state.session!!.lastMarker)
+        w.engine.marker("while paused")
+        assertTrue("while paused" in w.state.message!!)
+        disk.free = Long.MAX_VALUE
+        w.advance(5000)
+        w.engine.marker("again")
+        assertNull(w.state.message)
+        stopAndWait(w)
+        assertEquals(listOf("again"), w.recording(id).markers.map { it.second })
+    }
+
+    /** What a restart goes on with: the session that was being recorded, not another unfinished one. */
+    @Test
+    fun onlyTheSessionBeingRecordedIsActive() {
+        val w = world()
+        assertNull(w.store.interruptedId())
+        val old = w.begin()
+        w.advance(5000)
+        assertEquals(old, w.store.interruptedId())
+        w.kill()
+        assertEquals(old, w.store.interruptedId())
+        val new = w.begin()
+        w.advance(5000)
+        assertEquals(new, w.store.interruptedId())
+        stopAndWait(w)
+        assertFalse(w.summary(old).finished)
+        assertNull(w.store.interruptedId(), "the old unfinished session is not taken up by itself")
+        w.continueSession(old)
+        w.kill()
+        assertEquals(old, w.store.interruptedId())
+        w.engine.finishAfterKill(old)
+        assertNull(w.store.interruptedId())
+    }
+
+    @Test
+    fun aSessionStoppedWithAFullDiskIsNotTakenUpAgain() {
+        val disk = SmallDisk()
+        val w = world(disk)
+        val id = w.begin()
+        w.advance(5000)
+        disk.free = 0
+        w.advance(1000)
+        w.engine.stop()
+        assertNull(w.state.session)
+        assertFalse(w.summary(id).finished)
+        assertNull(w.store.interruptedId())
+    }
+
+    @Test
     fun twoSessionsOnOneConnection() {
         val w = world()
         val a = w.begin()

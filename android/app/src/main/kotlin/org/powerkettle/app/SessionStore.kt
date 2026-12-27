@@ -42,7 +42,8 @@ class OpenSession(val id: String, val startedMs: Double, val simulated: Boolean,
 
 /**
  * The sessions, one directory each: `raw.pkraw`, the only truth, and `session.json`, a summary
- * that is made again from the raw file when it is missing or unreadable.
+ * that is made again from the raw file when it is missing or unreadable. The file `active` beside
+ * them names the session being recorded.
  */
 class SessionStore(
     private val root: File,
@@ -110,6 +111,28 @@ class SessionStore(
             it.sync()
         }
         writeSummary(id)
+    }
+
+    /** Remembers [id] as the session being recorded, null: none is. */
+    fun setActive(id: String?) {
+        val file = File(root, ACTIVE)
+        file.delete() // first: if the new name cannot be written, the old one must not stand
+        if (id == null) return
+        try {
+            writeWhole(file, id.toByteArray())
+        } catch (e: IOException) {
+            // after a kill the lifter continues it from the list
+        }
+    }
+
+    /** The session that was being recorded when the process died, or that is being recorded now. */
+    fun interruptedId(): String? {
+        val id = try {
+            File(root, ACTIVE).readText()
+        } catch (e: IOException) {
+            return null
+        }
+        return list().firstOrNull { it.id == id && !it.finished }?.id
     }
 
     /** Makes `session.json` from the raw file. A failure costs nothing: [list] makes it again. */
@@ -228,6 +251,7 @@ class SessionStore(
     companion object {
         const val RAW = "raw.pkraw"
         const val SUMMARY = "session.json"
+        private const val ACTIVE = "active"
         private const val TMP = ".tmp"
         private const val META_STARTED = "started_ms"
         private const val META_SIMULATED = "simulated"
