@@ -20,6 +20,7 @@ const el = {
 };
 
 const STOP_WRITE_TIMEOUT_MS = 2000;
+const START_WRITE_TIMEOUT_MS = 10000; // Stop is off meanwhile, so a write that never ends must not hold it
 const STATUS_READ_PERIOD_MS = 1000;
 const JOURNAL_PERIOD_MS = 1000; // about this much of a recording is lost if the page dies
 const JOURNAL_LATE_MS = 1500;   // the timer is late (a hidden page's timers are): packets take over
@@ -29,6 +30,7 @@ const ble = new KettleBle();
 let recorder = null;      // exists from Start until the next Start: kept after saving, to save again
 let recording = false;    // streaming in progress (false after Stop)
 let saveStarted = false;  // a download or share of the stopped recording was started
+let starting = false;     // Start was tapped, `start` is being written: the previous recording is still kept
 let saving = false;       // Stop & save or Save again is at work (stop being written, share sheet open)
 let fileName = null;      // chosen at the first save, so that saving again writes the same name
 let startedAt = 0;        // performance.now() at Start
@@ -89,7 +91,7 @@ function render() {
   setText(el.connState, view.title);
 
   // Only the buttons that apply now are shown; `disabled` is set too, the click handlers rely on it.
-  const can = controls({ hasBluetooth, linkState, hasRecording: recorder !== null, recording, saveStarted, saving });
+  const can = controls({ hasBluetooth, linkState, hasRecording: recorder !== null, recording, saveStarted, saving, starting });
   el.connect.hidden = !can.connectShown;
   el.connect.disabled = !can.connect;
   setText(el.connect, can.connectLabel);
@@ -285,28 +287,32 @@ function logStarted() {
 
 el.start.addEventListener("click", async () => {
   if (saving || recording || (recorder && !saveStarted)) return;
-  el.start.disabled = true; // before the await: a second tap must not create another Recorder
   // The previous recording (a save of it was started) is let go only once the new one is running.
   const previous = { recorder, saveStarted, fileName, startedAt, journalId };
   recorder = new Recorder(buildMeta(navigator.userAgent));
   saveStarted = false;
   fileName = null;
   journalId = null; // nothing of the new recording goes to the safety copy before its own begin()
-  recording = true;
+  recording = true; // before the await: a second tap must not create another Recorder
+  starting = true;
   startedAt = performance.now();
   lastMarker = null;
   say("");
   logEvent({ e: "start" });
+  render();
   try {
     // Notifications are already enabled by ble.connect(); only now is `start` written.
-    await ble.send(encodeCommand("start"));
+    await withTimeout(ble.send(encodeCommand("start")), START_WRITE_TIMEOUT_MS);
   } catch (err) {
+    ble.send(encodeCommand("stop")).catch(() => {}); // should the start still get through
     ({ recorder, saveStarted, fileName, startedAt, journalId } = previous);
     recording = false;
+    starting = false;
     say(`Could not start: ${err.message}`, "error");
     render();
     return;
   }
+  starting = false;
   streamWatch.started(performance.now());
   acquireWakeLock();
   // The previous recording is let go now, in the safety copy too (a save of it was started).
@@ -373,7 +379,7 @@ async function saveFile(file) {
 
 // "Stop & save" while recording; afterwards the same button saves the kept recording (again).
 el.stop.addEventListener("click", async () => {
-  if (saving || !recorder) return;
+  if (saving || starting || !recorder) return;
   saving = true; // status notifications keep calling render(): the button must stay off meanwhile
   render();
   try {

@@ -88,15 +88,16 @@ export class StreamingWatch {
  * (Connect also while connecting, disabled). A stopped recording is kept until the next Start so
  * that it can be saved again: the page cannot see whether a download arrived. A new recording may
  * only begin once a save of the previous one was started, and never while a save is in progress.
+ * While a start is being written (`starting`) the page still holds both recordings: no save then.
  */
-export function controls({ hasBluetooth, linkState, hasRecording, recording, saveStarted, saving = false }) {
+export function controls({ hasBluetooth, linkState, hasRecording, recording, saveStarted, saving = false, starting = false }) {
   const stopped = hasRecording && !recording;
   return {
     connect: hasBluetooth && linkState === "disconnected",
     connectShown: hasBluetooth && (linkState === "disconnected" || linkState === "connecting"),
     connectLabel: linkState === "connecting" ? "Connecting..." : recording ? "Reconnect" : "Connect",
     start: linkState === "connected" && !recording && !saving && (!hasRecording || saveStarted),
-    stop: hasRecording && !saving,
+    stop: hasRecording && !saving && !starting,
     stopShown: hasRecording,
     stopLabel: !stopped ? "Stop & save" : saveStarted ? "Save again" : "Save file",
     mark: recording,
